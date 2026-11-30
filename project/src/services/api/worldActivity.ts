@@ -5,7 +5,7 @@ import { integer, record } from './world';
 export type ActivityScope = 'object' | 'world' | 'personal';
 export interface Activity {
   id: string; cursor: number; version: 1; type: string; server_time: number;
-  node_id?: number; world_id?: number; node_name?: string;
+  node_id?: number; world_id?: number; node_name?: string; rank?: number;
   actor?: { id: number; name: string } | null;
   items?: { code: string; name: string; quantity: number }[];
   notification_id?: number; unread_count?: number;
@@ -23,6 +23,7 @@ export function parseActivity(value: unknown): Activity {
   if (!['world.source.completed', 'world.mining.completed', 'world.construction.finished'].includes(base.type) || !Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
   return { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
+    rank: r.rank === undefined ? undefined : integer(r.rank, 1, 4),
     actor: actor ? { id: integer(actor.id, 1), name: text(actor.name) } : null,
     items: r.items.map(value => { const item = record(value); return { code: text(item.code), name: text(item.name), quantity: integer(item.quantity, 1) }; }) };
 }

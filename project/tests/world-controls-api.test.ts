@@ -38,6 +38,13 @@ const activityFixture = { id: 'event-1:object', cursor: 1, version: 1, type: 'wo
 const activityPageFixture = { items: [activityFixture], cursor: 1, next_cursor: null, reset: false, stream_enabled: true };
 it('validates activity version, scope fields and actual multi-resource output without interpreting HTML', () => {
   const page = parseActivityPage(activityPageFixture);
+  expect(page.items[0].rank).toBeUndefined();
+  for (const rank of [1, 2, 3, 4]) {
+    expect(parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, rank }] }).items[0].rank).toBe(rank);
+  }
+  for (const rank of [0, 5, 1.5, '2', null]) {
+    expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, rank }] })).toThrow();
+  }
   expect(activityText(page.items[0])).toBe('Пользователь <b>demix</b> добыл: Камень × 2, Руда × 1.');
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, version: 2 }] })).toThrow();
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, items: [{ code: 'x', name: 'x', quantity: -1 }] }] })).toThrow();
