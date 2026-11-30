@@ -5,17 +5,16 @@ import { useRouter } from 'vue-router';
 import { NButton, NPopover, NAlert, NCheckbox } from 'naive-ui';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import { faBell } from '@fortawesome/free-solid-svg-icons';
-import { useWorldActivity } from '@/hooks/useWorldActivity';
-import type { ActivityScope } from '@/services/api/worldActivity';
-import { notifications, notificationCount, readNotification, readAllNotifications, notificationBadge, type Notification } from '@/services/api/notificationCenter';
+import { subscribeSocket } from '@/services/worldSocket';
+import { notifications, notificationCount, parseInbox, readNotification, readAllNotifications, notificationBadge, type Notification } from '@/services/api/notificationCenter';
 import { notificationPreferences, configureNotification, type NotificationPreference } from '@/services/api/notificationCenter';
 const router = useRouter(), panel = ref<HTMLElement | null>(null), preferences = ref<NotificationPreference[]>([]);
 const categories: Record<string, string> = { construction: 'Строительство', cultivation: 'Урожай', production: 'Производство', npc: 'Работники', quest: 'Награды', progression: 'Развитие' };
 const store = useStore(), owner = computed(() => Number(store.getters['auth/user']?.id ?? 0)), session = computed(() => Number(store.state.auth.revision));
-const feed = useWorldActivity(computed<ActivityScope>(() => 'personal'), computed(() => null), session, owner);
 const open = ref(false), count = ref(0), items = ref<Notification[]>([]), next = ref<string | null>(null), busy = ref(false), error = ref('');
 const button = ref<InstanceType<typeof NButton> | null>(null);
 let epoch = 0, controller = new AbortController(), interval: ReturnType<typeof setInterval>, requestKey: string | null = null, listEpoch = 0;
+let unsubscribe = () => {}, live = false;
 async function load(more = false) {
   const version = epoch, request = ++listEpoch; busy.value = true; error.value = '';
   try {
@@ -28,9 +27,10 @@ async function load(more = false) {
   finally { if (version === epoch && request === listEpoch) busy.value = false; }
 }
 async function refresh() {
-  if (!owner.value || document.visibilityState === 'hidden') return;
+  if (live || !owner.value || document.visibilityState === 'hidden') return;
+  if (open.value) { await load(); return; }
   const version = epoch;
-  try { const value = await notificationCount(controller.signal); if (version === epoch) count.value = value; }
+  try { const value = await notificationCount(controller.signal); if (version === epoch && !live) count.value = value; }
   catch { /* The panel provides an explicit error and retry action. */ }
 }
 async function read(item: Notification) {
@@ -76,12 +76,24 @@ async function configure(preference: NotificationPreference, enabled: boolean) {
 }
 watch(open, value => { if (value) { void load(); void nextTick(() => panel.value?.focus()); } });
 watch([owner, session], () => {
+  unsubscribe(); live = false;
   epoch++; listEpoch++; controller.abort(); controller = new AbortController();
   clearInterval(interval); requestKey = null; open.value = false; items.value = []; preferences.value = []; count.value = 0; next.value = null; error.value = ''; busy.value = false;
-  if (owner.value) { void refresh(); interval = setInterval(() => { void refresh(); }, 30000); }
+  if (owner.value) {
+    unsubscribe = subscribeSocket('inbox', () => ({}), raw => {
+      const page = parseInbox(raw); live = true; count.value = page.unread_count;
+      if (open.value) {
+        listEpoch++; busy.value = false; error.value = '';
+        items.value = page.items; next.value = page.next_cursor;
+      }
+    }, revoked => {
+      live = false;
+      if (revoked) { count.value = 0; items.value = []; next.value = null; }
+    });
+    void refresh(); interval = setInterval(() => { void refresh(); }, 30000);
+  }
 }, { immediate: true });
-watch(() => feed.pending.value.length, value => { if (value) { feed.apply(); void refresh(); if (open.value) void load(); } });
-onScopeDispose(() => { epoch++; controller.abort(); clearInterval(interval); });
+onScopeDispose(() => { epoch++; unsubscribe(); controller.abort(); clearInterval(interval); });
 </script>
 <template lang="pug">
 n-popover(v-if="owner" v-model:show="open" trigger="click" placement="bottom-end" :show-arrow="false")

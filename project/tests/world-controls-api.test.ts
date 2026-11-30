@@ -16,6 +16,54 @@ import { configureApiSession } from '../src/services/httpClient';
 import * as activityApi from '../src/services/api/worldActivity';
 import { useWorldActivity } from '../src/hooks/useWorldActivity';
 import { effectScope, ref, nextTick } from 'vue';
+import { setSocketSession, subscribeSocket } from '../src/services/worldSocket';
+
+it('multiplexes tab subscriptions, resumes the cursor and lets a hidden tab lapse', async () => {
+  vi.useFakeTimers();
+  class Socket {
+    static OPEN = 1;
+    static instances: Socket[] = [];
+    readyState = 1;
+    frames: any[] = [];
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    onclose?: (event: { code: number }) => void;
+    constructor(public url: URL) { Socket.instances.push(this); }
+    send(json: string) { this.frames.push(JSON.parse(json)); }
+    close() { this.readyState = 3; this.onclose?.({ code: 1000 }); }
+    receive(value: object) { this.onmessage?.({ data: JSON.stringify(value) }); }
+  }
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location: new URL('http://localhost:5273/world/nodes/83') }));
+  vi.stubGlobal('WebSocket', Socket);
+  try {
+    setSocketSession('fixture');
+    let after = 4;
+    const inbox = vi.fn(), lost = vi.fn();
+    subscribeSocket('object', () => ({ node: 83, after }), value => { after = Number(value); }, lost);
+    subscribeSocket('inbox', () => ({}), inbox, lost);
+    const [first] = Socket.instances;
+    first.onopen?.(); first.receive({ ready: true });
+    expect(Socket.instances).toHaveLength(1);
+    expect(first.url.href).toBe('ws://localhost:5273/world-socket');
+    const subscriptions = first.frames.filter(f => f.op === 'sub');
+    expect(subscriptions.map(s => s.channel)).toEqual(['object', 'inbox']);
+    first.receive({ key: subscriptions[0].key, data: 12 });
+    first.receive({ key: subscriptions[1].key, data: { unread_count: 1 } });
+    expect(inbox).toHaveBeenCalledWith({ unread_count: 1 });
+    doc.visibilityState = 'hidden';
+    const pulses = first.frames.filter(f => f.op === 'pulse').length;
+    await vi.advanceTimersByTimeAsync(61000);
+    expect(first.frames.filter(f => f.op === 'pulse')).toHaveLength(pulses);
+    first.close(); await vi.advanceTimersByTimeAsync(2100);
+    const second = Socket.instances[1]; second.onopen?.(); second.receive({ ready: true });
+    expect(second.frames.find(f => f.channel === 'object').after).toBe(12);
+    setSocketSession('other-fixture');
+    second.receive({ key: subscriptions[1].key, data: { unread_count: 12 } });
+    expect(inbox).toHaveBeenCalledTimes(1);
+  } finally { setSocketSession(''); vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
 
 it('clears the previous account and ignores its late activity response', async () => {
   let finishOld: (value: ReturnType<typeof parseActivityPage>) => void = () => {};

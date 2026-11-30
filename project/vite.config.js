@@ -69,6 +69,10 @@ export default defineConfig(({mode}) => {
     strictPort: true,
     port: 5273,
     proxy: {
+      '/world-socket': {
+        target: 'ws://127.0.0.1:5275',
+        ws: true,
+      },
       '/world-events': {
         target: 'http://127.0.0.1:5274',
       },

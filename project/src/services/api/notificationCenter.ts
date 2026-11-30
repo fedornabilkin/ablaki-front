@@ -11,7 +11,10 @@ export function parseNotification(value: unknown): Notification {
     read_at: r.read_at === null ? null : integer(r.read_at), target: r.target as string | null };
 }
 export async function notifications(signal: AbortSignal, cursor?: string) {
-  const r = record((await readApi(url(), { signal, params: { cursor } })).data);
+  return parseInbox((await readApi(url(), { signal, params: { cursor } })).data);
+}
+export function parseInbox(data: unknown) {
+  const r = record(data);
   if (!Array.isArray(r.items) || r.items.length > 30) throw new Error('invalid-notifications');
   return { items: r.items.map(parseNotification), unread_count: integer(r.unread_count), next_cursor: r.next_cursor === null ? null : text(r.next_cursor) };
 }
