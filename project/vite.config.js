@@ -67,8 +67,11 @@ export default defineConfig(({mode}) => {
     },
     host: true,
     strictPort: true,
-    port: 5173,
+    port: 5273,
     proxy: {
+      '/world-events': {
+        target: 'http://127.0.0.1:5274',
+      },
       '/api/': {
         target: apiProxyTarget,
         changeOrigin: true,

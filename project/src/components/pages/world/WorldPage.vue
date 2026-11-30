@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WorldHero from './WorldHero.vue';
+import WorldActivityPanel from './WorldActivityPanel.vue';
 
 import WorldPresenceBadge from './WorldPresenceBadge.vue';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
@@ -256,6 +257,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
           world-finance-policy.world-finance-card(v-if="world.node.permissions.administer" :node-id="world.node.id" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command")
         p(v-else) Финансовые данные доступны владельцу объекта.
 
+    world-activity-panel(v-if="world.node && owner" :node-id="world.node.id" :world="world.node.type === 'WORLD'" :session="session" :owner="owner")
 </template>
 
 <style scoped>

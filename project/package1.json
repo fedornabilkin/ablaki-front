@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "build": "vite build",
-    "dev": "vite --port 5173 --host 0.0.0.0",
+    "dev": "vite --port 5273 --host 0.0.0.0",
     "test:unit": "vue-cli-service test:unit"
   },
   "dependencies": {

@@ -10,6 +10,58 @@ import { parseMining } from '../src/services/api/worldMining';
 import { build, gatherState, startOverview, templates } from '../src/services/api/simpleWorld';
 import { loadCharacterOverview, parseProgression } from '../src/services/api/worldCharacter';
 import { explorationPredecessors } from '../src/entities/world/mapSelection';
+import { parseActivityPage, activityText, activityStream } from '../src/services/api/worldActivity';
+import { notificationBadge, parseNotification } from '../src/services/api/notificationCenter';
+import { configureApiSession } from '../src/services/httpClient';
+import * as activityApi from '../src/services/api/worldActivity';
+import { useWorldActivity } from '../src/hooks/useWorldActivity';
+import { effectScope, ref, nextTick } from 'vue';
+
+it('clears the previous account and ignores its late activity response', async () => {
+  let finishOld: (value: ReturnType<typeof parseActivityPage>) => void = () => {};
+  const old = new Promise<ReturnType<typeof parseActivityPage>>(resolve => { finishOld = resolve; });
+  vi.spyOn(activityApi, 'activityHistory').mockReturnValueOnce(old).mockResolvedValue({ items: [], cursor: 2, next_cursor: null, reset: false, stream_enabled: false });
+  const scope = effectScope(), owner = ref(1), session = ref(1);
+  const feed = scope.run(() => useWorldActivity(ref('object'), ref(2), session, owner))!;
+  owner.value = 2; session.value++;
+  await nextTick(); await Promise.resolve();
+  finishOld(parseActivityPage(activityPageFixture));
+  await Promise.resolve(); await nextTick();
+  expect(feed.items.value).toEqual([]);
+  expect(feed.pending.value).toEqual([]);
+  scope.stop();
+});
+
+const activityFixture = { id: 'event-1:object', cursor: 1, version: 1, type: 'world.source.completed', server_time: 1,
+  node_id: 2, world_id: 1, node_name: 'Шахта', actor: { id: 3, name: '<b>demix</b>' },
+  items: [{ code: 'stone', name: 'Камень', quantity: 2 }, { code: 'ore', name: 'Руда', quantity: 1 }] };
+const activityPageFixture = { items: [activityFixture], cursor: 1, next_cursor: null, reset: false, stream_enabled: true };
+it('validates activity version, scope fields and actual multi-resource output without interpreting HTML', () => {
+  const page = parseActivityPage(activityPageFixture);
+  expect(activityText(page.items[0])).toBe('Пользователь <b>demix</b> добыл: Камень × 2, Руда × 1.');
+  expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, version: 2 }] })).toThrow();
+  expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, items: [{ code: 'x', name: 'x', quantity: -1 }] }] })).toThrow();
+  expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, node_id: '2' }] })).toThrow();
+});
+it('uses bounded notification badges and rejects external notification targets', () => {
+  expect([0, 1, 99, 100].map(notificationBadge)).toEqual(['', '1', '99', '99+']);
+  const row = { id: 1, type: 'construction', title: 'Готово', body: 'Готово', created_at: 1, read_at: null, target: null };
+  expect(parseNotification(row).target).toBeNull();
+  expect(() => parseNotification({ ...row, target: 'https://example.com' })).toThrow();
+  expect(() => parseNotification({ ...row, target: '//example.com' })).toThrow();
+});
+it('streams split UTF-8 and CRLF using the existing bearer session, with no token in URL', async () => {
+  configureApiSession(() => 'test-bearer', () => {});
+  const controller = new AbortController(), seen: unknown[] = [];
+  const bytes = new TextEncoder().encode('event: batch\r\ndata: ' + JSON.stringify(activityPageFixture) + '\r\n\r\n');
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new ReadableStream({
+    start(stream) { for (const byte of bytes) stream.enqueue(new Uint8Array([byte])); stream.close(); },
+  }), { headers: { 'Content-Type': 'text/event-stream' } }));
+  await activityStream('object', 2, 0, controller.signal, (event, page) => { seen.push([event, page]); controller.abort(); });
+  expect(seen).toEqual([['batch', parseActivityPage(activityPageFixture)]]);
+  expect(fetchMock).toHaveBeenCalledWith('/world-events?scope=object&after=0&node_id=2', expect.objectContaining({ headers: { Accept: 'text/event-stream', Authorization: 'Bearer test-bearer' } }));
+  configureApiSession(() => '', () => {});
+});
 
 const header = { id: 1, kind: 'backpack', name: 'Рюкзак', node_id: null, container_inventory_id: null, capacity: 100, revision: 3 };
 function page(number: number, revision = 3) {
