@@ -1,18 +1,20 @@
-import { onScopeDispose, ref, watch, type Ref } from 'vue';
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { loadPresence, parsePresence, visitNode, type CharacterLocation, type Destination } from '@/services/api/worldPresence';
 import { worldError } from '@/services/api/world';
 import { subscribeSocket } from '@/services/worldSocket';
 
 export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { enter?: boolean } = {}) {
   const enabled = ref(false), counts = ref<Record<number, number>>({}), current = ref<CharacterLocation | null>(null);
-  const destination = ref<Destination | null>(null), serverTime = ref<number>(), busy = ref(false), error = ref('');
+  const destination = ref<Destination | null>(null), serverTime = ref<number>(), busy = ref(false);
+  const commandError = ref(''), readError = ref('');
+  const error = computed(() => commandError.value || readError.value);
   let generation = 0, controller: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   let arrival: ReturnType<typeof setTimeout> | undefined, unsubscribe = () => {};
   let depart: () => Promise<void> = async () => {};
   watch([node, session], ([id]) => {
     const token = ++generation; controller?.abort(); clearTimeout(timer); clearTimeout(arrival); unsubscribe();
     controller = new AbortController(); const signal = controller.signal;
-    counts.value = {}; current.value = null; enabled.value = false; destination.value = null; serverTime.value = undefined; busy.value = false; error.value = '';
+    counts.value = {}; current.value = null; enabled.value = false; destination.value = null; serverTime.value = undefined; busy.value = false; commandError.value = ''; readError.value = '';
     depart = async () => {};
     if (!id) return;
     let entering = options.enter !== false, live = false, subscribed = false, sequence = 0;
@@ -21,6 +23,7 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
         state.current.revision === current.value.revision && state.serverTime !== undefined && serverTime.value !== undefined && state.serverTime < serverTime.value))) return false;
       enabled.value = state.enabled; current.value = state.current; counts.value = state.counts;
       destination.value = state.destination ?? null; serverTime.value = state.serverTime;
+      readError.value = '';
       clearTimeout(arrival);
       if (state.current.journey && state.serverTime !== undefined) {
         const delay = Math.min(2147483000, Math.max(1000, (state.current.journey.arrives_at - state.serverTime) * 1000));
@@ -30,12 +33,12 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
     }
     depart = async () => {
       if (busy.value || !enabled.value || !current.value || !destination.value) return;
-      busy.value = true; error.value = '';
+      busy.value = true; commandError.value = '';
       sequence++;
       try {
         const moved = await visitNode(id, current.value.revision, false, signal);
         if (token === generation && (!current.value || moved.revision >= current.value.revision)) current.value = moved;
-      } catch (cause) { if (token === generation) error.value = worldError(cause); }
+      } catch (cause) { if (token === generation) commandError.value = worldError(cause); }
       finally {
         if (token === generation) { busy.value = false; await refresh(true); }
       }
@@ -70,7 +73,9 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
             if (revoked) { counts.value = {}; current.value = null; enabled.value = false; destination.value = null; clearTimeout(arrival); }
           });
         }
-      } catch { /* A read may be retried. Never repeat an ambiguous departure. */ }
+      } catch (cause) {
+        if (token === generation && request === sequence && !signal.aborted) readError.value = worldError(cause);
+      }
       finally { if (token === generation && request === sequence) { clearTimeout(timer); timer = setTimeout(refresh, 30000); } }
     }
     void refresh();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createRequestKey } from '@/services/requestKey';
 import { computed, ref, watch, onScopeDispose, nextTick } from 'vue';
 import { useStore } from 'vuex';
 import { useRouter } from 'vue-router';
@@ -47,8 +48,8 @@ async function read(item: Notification) {
 async function readAll() {
   if (busy.value) return;
   const version = epoch; busy.value = true; error.value = '';
-  requestKey ??= crypto.randomUUID();
   try {
+    requestKey ??= createRequestKey();
     await readAllNotifications(requestKey);
     if (version !== epoch) return;
     requestKey = null; await load();

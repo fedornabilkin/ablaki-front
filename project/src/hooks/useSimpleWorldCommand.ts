@@ -1,3 +1,4 @@
+import { createRequestKey } from '@/services/requestKey';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { isAxiosError } from 'axios';
 import { command } from '@/services/api/simpleWorld';
@@ -28,7 +29,13 @@ export function useSimpleWorldCommand(scope: Ref<string>, session: Ref<number>) 
   }
   function submit(path: string, body: Record<string, unknown> = {}) {
     if (pending.value || !allowed.test(path)) return Promise.resolve(undefined);
-    return send({ path, body: JSON.parse(JSON.stringify(body)), key: crypto.randomUUID() });
+    let key: string;
+    try { key = createRequestKey(); }
+    catch {
+      error.value = 'Не удалось подготовить запрос. Обновите страницу и попробуйте ещё раз.';
+      return Promise.resolve(undefined);
+    }
+    return send({ path, body: JSON.parse(JSON.stringify(body)), key });
   }
   function restore() {
     epoch++; busy.value = false; error.value = ''; pending.value = null;

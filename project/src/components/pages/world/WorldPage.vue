@@ -211,6 +211,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
         world-page-actions(:node="world.node" @snapshot="progressSnapshot = $event")
         world-node-extensions(slot="header" v-bind="extensionProps" @changed="changed([world.node.id])")
     world-travel(v-if="presence.destination.value && presence.current.value" :current="presence.current.value" :destination="presence.destination.value" :destination-label="world.node.status === 'constructing' ? (parentName || 'стройплощадка') : world.node.label" :server-time="presence.serverTime.value" :busy="presence.busy.value" :error="presence.error.value" @go="presence.go")
+    p(v-else-if="presence.error.value" role="alert") {{ presence.error.value }}
     world-start-panel(:node="world.node" :writable="Boolean(world.capabilities?.world_write)" :owner="owner" :session="session" :revision="world.dataRevision" @changed="changed([world.node.id])")
     .world-object-tabs
       world-action-bar.world-mode-nav(label="Разделы мира" :items="primaryViews.map(view => ({ id: view, to: tabLink(view), ...viewDetails[view], active: activeView === view }))")

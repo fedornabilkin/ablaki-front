@@ -83,6 +83,17 @@ describe('character presence lifecycle', () => {
     await vi.advanceTimersByTimeAsync(60000);
     expect(calls.visit).toHaveBeenCalledTimes(1);
   });
+  it('shows a failed initial location read and clears the message when polling recovers', async () => {
+    calls.load.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(state(83));
+    calls.visit.mockResolvedValue({ node_id: 83, revision: 1 });
+    const { result } = setup();
+    await flush();
+    expect(result.current.value).toBeNull();
+    expect(result.error.value).not.toBe('');
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(result.error.value).toBe('');
+    expect(result.current.value?.node_id).toBe(83);
+  });
   it('moves once on entry and uses a heartbeat for subsequent refreshes', async () => {
     calls.load.mockResolvedValue(state(83)); calls.visit.mockResolvedValue({ node_id: 83, revision: 2 });
     setup(); await flush();

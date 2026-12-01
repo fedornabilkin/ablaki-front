@@ -1,3 +1,4 @@
+import { createRequestKey } from '@/services/requestKey';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record } from './world';
@@ -43,6 +44,6 @@ export function parsePresence(data: unknown) {
   return { enabled: row.enabled, current: location(row.current), counts, destination, serverTime: row.server_time == null ? undefined : integer(row.server_time) };
 }
 export async function visitNode(node: number, revision: number, heartbeat: boolean, signal?: AbortSignal) {
-  const key = crypto.randomUUID();
+  const key = createRequestKey();
   return location(record((await apiClient.post(url(node), { revision, heartbeat, request_key: key }, { signal })).data).current);
 }

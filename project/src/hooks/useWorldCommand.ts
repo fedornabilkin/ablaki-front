@@ -1,3 +1,4 @@
+import { createRequestKey } from '@/services/requestKey';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { isAxiosError } from 'axios';
 import { isWorldCommandPath, parseRevisions, sendWorldCommand, worldError } from '@/services/api/world';
@@ -107,8 +108,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
   }
   function submit(path: string, payload: Record<string, unknown>, quote: WorldQuote) {
     if (busy.value || pending.value) return Promise.resolve();
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    const request_key = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    const request_key = createRequestKey();
     const command = JSON.parse(JSON.stringify({ path, body: { ...payload, quote_id: quote.quote_id, expected_revisions: quote.expected_revisions, request_key } })) as PendingCommand;
     return send(command);
   }
