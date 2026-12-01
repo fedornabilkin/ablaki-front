@@ -21,7 +21,8 @@ function parseOffer(value: unknown) {
 export function parseKitchen(value: unknown) {
   const row = record(value), meal = record(row.meal);
   if (typeof row.meal_used !== 'boolean' || meal.timezone !== 'Europe/Moscow') throw new Error('invalid-world-response');
+  const elixir = row.elixir_offer == null ? null : record(row.elixir_offer);
   return { nodeId: integer(row.node_id, 1, 2147483647), current: window(meal.current), next: window(meal.next), used: row.meal_used,
-    offer: parseOffer(row.offer), health: parseHealth(row.health), serverTime: integer(row.server_time) };
+    offer: parseOffer(row.offer), elixir: elixir && { price: investmentAmount(elixir.unit_price), seconds: integer(elixir.dose_seconds, 1) }, health: parseHealth(row.health), serverTime: integer(row.server_time) };
 }
 export async function loadKitchen(node: number) { return parseKitchen((await readApi(config.makeApiUrl(`v1/world/economy/kitchen/${node}`))).data); }

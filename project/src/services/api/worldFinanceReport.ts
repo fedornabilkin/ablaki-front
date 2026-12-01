@@ -9,7 +9,7 @@ const text = (value: unknown, max: number): string => typeof value === 'string' 
 const totalAmount = (value: unknown, signed = false): string => typeof value === 'string' && (signed ? /^-?(0|[1-9]\d{0,39})\.\d{4}$/ : /^(0|[1-9]\d{0,39})\.\d{4}$/).test(value) ? value : invalid();
 export const financeKinds: Record<string, string> = {
   personal_investment: 'Вложение личных Cr', treasury_collection: 'Сбор казны в бюджет', parent_payment: 'Отчисление родительскому объекту', treasury_loss: 'Потеря казны',
-  order_payment: 'Оплата заказа', meal_purchase: 'Питание в столовой', premises_purchase: 'Покупка помещения', garden_purchase: 'Покупка огорода', garden_expansion: 'Открытие грядок', equipment_expansion: 'Открытие мест оборудования', building_repair: 'Ремонт здания',
+  order_payment: 'Оплата заказа', elixir_purchase: 'Покупка эликсира', meal_purchase: 'Питание в столовой', premises_purchase: 'Покупка помещения', garden_purchase: 'Покупка огорода', garden_expansion: 'Открытие грядок', equipment_expansion: 'Открытие мест оборудования', building_repair: 'Ремонт здания',
 };
 export const financeDirections = { incoming: 'Поступление', outgoing: 'Списание', internal: 'Внутренний перевод' };
 export const financeTotals = {

@@ -2,6 +2,7 @@
 import WorldHero from './WorldHero.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
 
+import WorldTravel from './WorldTravel.vue';
 import WorldPresenceBadge from './WorldPresenceBadge.vue';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
 import AppFacts from '@/components/AppFacts.vue';
@@ -42,7 +43,13 @@ const nodeId = computed(() => route.params.id === undefined ? null : Number(rout
 const invalidId = computed(() => nodeId.value !== null && (!Number.isSafeInteger(nodeId.value) || nodeId.value < 1 || nodeId.value > 2147483647));
 const session = computed(() => Number(auth.state.auth.revision));
 const owner = computed(() => Number(auth.getters['auth/user']?.id ?? 0));
-const presence = useWorldPresence(computed(() => world.node?.status === 'active' && world.capabilities?.world_write && (!nodeId.value || world.node.id === nodeId.value) ? world.node.id : null), session);
+const presenceNode = computed(() => {
+  const place = world.node;
+  if (!place || !world.capabilities?.world_write || (nodeId.value && place.id !== nodeId.value)) return null;
+  if (place.status === 'constructing') return place.parent_id;
+  return place.status === 'active' ? place.id : null;
+});
+const presence = useWorldPresence(presenceNode, session);
 const mapSelection = ref<{ x: number; y: number }[]>([]);
 const purchasedRoom = ref<number | null>(null);
 const activeWork = ref<Build | null>(null), workError = ref('');
@@ -193,7 +200,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   template(v-else)
     n-alert(closable v-if="world.error" type="error" role="alert") {{ world.error }}
     world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? `/world/nodes/${world.node.parent_id}` : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
-      world-presence-badge(v-if="presence.enabled.value" :count="presence.counts.value[world.node.id] || 0" :here="presence.current.value?.node_id === world.node.id")
+      world-presence-badge(v-if="presence.enabled.value && world.node.id === presenceNode" :count="presence.counts.value[world.node.id] || 0" :here="presence.current.value?.node_id === world.node.id")
       span.world-node-reference(:aria-label="`${nodeKind} №${world.node.id}`")
         span.world-node-kind {{ nodeKind }} ·
         | №{{ world.node.id }}
@@ -203,6 +210,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
       template(#actions)
         world-page-actions(:node="world.node" @snapshot="progressSnapshot = $event")
         world-node-extensions(slot="header" v-bind="extensionProps" @changed="changed([world.node.id])")
+    world-travel(v-if="presence.destination.value && presence.current.value" :current="presence.current.value" :destination="presence.destination.value" :destination-label="world.node.status === 'constructing' ? (parentName || 'стройплощадка') : world.node.label" :server-time="presence.serverTime.value" :busy="presence.busy.value" :error="presence.error.value" @go="presence.go")
     world-start-panel(:node="world.node" :writable="Boolean(world.capabilities?.world_write)" :owner="owner" :session="session" :revision="world.dataRevision" @changed="changed([world.node.id])")
     .world-object-tabs
       world-action-bar.world-mode-nav(label="Разделы мира" :items="primaryViews.map(view => ({ id: view, to: tabLink(view), ...viewDetails[view], active: activeView === view }))")

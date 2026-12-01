@@ -25,16 +25,17 @@ async function load() {
   catch (cause) { if (current === generation) error.value = worldError(cause); }
   finally { if (current === generation) loading.value = false; }
 }
-async function eat(code?: string, buy = false) {
+async function eat(code?: string, buy = false, elixir = false) {
   if (!state.value) return; const current = generation;
   const { current: window, offer, health } = state.value;
   if (buy && (!offer || !window)) return;
   const purchase = buy && offer && window ? { purchase: { unit_price: offer.price, starts_at: window.startsAt } } : {};
   notice.value = '';
-  const result = code ? await runner.submit('economy/food', { code, health_revision: health.revision, kitchen_node_id: props.nodeId, ...purchase }) : await runner.retry();
+  const buyingElixir = elixir || (!code && runner.pending.value?.path === 'economy/buy-elixir');
+  const result = elixir && state.value.elixir ? await runner.submit('economy/buy-elixir', { node_id: props.nodeId, unit_price: state.value.elixir.price }) : code ? await runner.submit('economy/food', { code, health_revision: health.revision, kitchen_node_id: props.nodeId, ...purchase }) : await runner.retry();
   if (current !== generation) return;
   if (result) {
-    notice.value = result.paid_cr ? `Порция съедена. Оплачено ${formatExactCredits(result.paid_cr)} Cr.` : 'Приём пищи завершён. Порция списана из рюкзака.';
+    notice.value = buyingElixir ? `Эликсир в рюкзаке. Оплачено ${formatExactCredits(result.paid_cr)} Cr.` : result.paid_cr ? `Порция съедена. Оплачено ${formatExactCredits(result.paid_cr)} Cr.` : 'Приём пищи завершён. Порция списана из рюкзака.';
     emit('changed');
   }
   if (!runner.pending.value) void load();
@@ -61,6 +62,11 @@ world-panel.kitchen-panel(:aria-label="state?.offer ? 'Меню столовой
         strong {{ state.offer.name }}
         span +{{ state.offer.restore }} HP · {{ formatExactCredits(state.offer.price) }} Cr за порцию
         n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="!writable || !open || runner.busy.value || !!runner.pending.value || loading" @click="eat(state.offer.code, true)") Купить и поесть
+    .kitchen-menu(v-if="state.elixir")
+      article
+        strong Эликсир автоматизации
+        span {{ state.elixir.seconds / 3600 }} ч автономной работы · {{ formatExactCredits(state.elixir.price) }} Cr
+        n-button(:theme-overrides="worldActionButtonTheme" :disabled="!writable || runner.busy.value || !!runner.pending.value || loading" @click="eat(undefined, false, true)") Купить эликсир
     h4(v-if="state.offer") Еда из своего рюкзака
     .kitchen-menu
       article(v-for="food in state.health.foods" :key="food.code")

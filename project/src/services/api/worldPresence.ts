@@ -2,11 +2,29 @@ import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record } from './world';
 
-export interface CharacterLocation { node_id: number | null; revision: number }
+interface Position { world_id: number; x: number; y: number }
+interface Journey { target_node_id: number; from: Position; to: Position; started_at: number; arrives_at: number }
+export interface CharacterLocation { node_id: number | null; revision: number; position?: Position | null; journey?: Journey | null; speed_m_s?: number }
+export interface Destination { node_id: number; position: Position; distance_m: number; duration_seconds: number; speed_m_s: number }
 const url = (node: number) => config.makeApiUrl(`v1/world/nodes/${integer(node, 1)}/presence`);
+function point(value: unknown): Position {
+  const p = record(value);
+  return { world_id: integer(p.world_id, 1), x: integer(p.x_mm, -Number.MAX_SAFE_INTEGER) / 1000, y: integer(p.y_mm, -Number.MAX_SAFE_INTEGER) / 1000 };
+}
 function location(value: unknown): CharacterLocation {
   const row = record(value);
-  return { node_id: row.node_id === null ? null : integer(row.node_id, 1), revision: integer(row.revision) };
+  const current: CharacterLocation = { node_id: row.node_id === null ? null : integer(row.node_id, 1), revision: integer(row.revision) };
+  if (row.position !== undefined) {
+    current.position = row.position === null ? null : point(row.position);
+    current.speed_m_s = integer(row.speed_mm_s, 1) / 1000;
+    if (row.journey != null) {
+      const j = record(row.journey);
+      const start = integer(j.started_at);
+      current.journey = { target_node_id: integer(j.target_node_id, 1), from: point(j.from), to: point(j.to), started_at: start, arrives_at: integer(j.arrives_at, start + 1) };
+      if (current.node_id !== null || !current.position || current.position.world_id !== current.journey.from.world_id || current.position.world_id !== current.journey.to.world_id) throw new Error('invalid-presence-response');
+    }
+  }
+  return current;
 }
 export async function loadPresence(node: number, signal?: AbortSignal) {
   return parsePresence((await readApi(url(node), { signal })).data);
@@ -16,7 +34,13 @@ export function parsePresence(data: unknown) {
   if (typeof row.enabled !== 'boolean' || !Array.isArray(row.items)) throw new Error('invalid-presence-response');
   const counts: Record<number, number> = {};
   for (const value of row.items) { const item = record(value); counts[integer(item.node_id, 1)] = integer(item.count); }
-  return { enabled: row.enabled, current: location(row.current), counts };
+  let destination: Destination | null = null;
+  if (row.destination != null) {
+    const d = record(row.destination);
+    destination = { node_id: integer(d.node_id, 1), position: point(d.position), distance_m: integer(d.distance_mm) / 1000,
+      duration_seconds: integer(d.duration_seconds), speed_m_s: integer(d.speed_mm_s, 1) / 1000 };
+  }
+  return { enabled: row.enabled, current: location(row.current), counts, destination, serverTime: row.server_time == null ? undefined : integer(row.server_time) };
 }
 export async function visitNode(node: number, revision: number, heartbeat: boolean, signal?: AbortSignal) {
   const key = crypto.randomUUID();
