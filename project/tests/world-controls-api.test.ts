@@ -10,7 +10,8 @@ import { parseMining } from '../src/services/api/worldMining';
 import { build, gatherState, startOverview, templates } from '../src/services/api/simpleWorld';
 import { loadCharacterOverview, parseProgression } from '../src/services/api/worldCharacter';
 import { explorationPredecessors } from '../src/entities/world/mapSelection';
-import { parseActivityPage, activityText, activityStream } from '../src/services/api/worldActivity';
+import { narrateActivity } from '../src/entities/world/activityStory';
+import { parseActivityPage, activityStream } from '../src/services/api/worldActivity';
 import { notificationBadge, parseNotification } from '../src/services/api/notificationCenter';
 import { configureApiSession } from '../src/services/httpClient';
 import * as activityApi from '../src/services/api/worldActivity';
@@ -93,10 +94,36 @@ it('validates activity version, scope fields and actual multi-resource output wi
   for (const rank of [0, 5, 1.5, '2', null]) {
     expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, rank }] })).toThrow();
   }
-  expect(activityText(page.items[0])).toBe('Пользователь <b>demix</b> добыл: Камень × 2, Руда × 1.');
+  expect(narrateActivity(page.items[0])).toBe('<b>demix</b> заканчивает работу на участке «Шахта». На этот раз добыча — два камня и руда.');
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, version: 2 }] })).toThrow();
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, items: [{ code: 'x', name: 'x', quantity: -1 }] }] })).toThrow();
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, node_id: '2' }] })).toThrow();
+});
+it('tells the same story on replay and keeps personal and collective work distinct', () => {
+  const [event] = parseActivityPage(activityPageFixture).items;
+  expect(narrateActivity({ ...event, cursor: 9, rank: 3 })).toBe(narrateActivity(event));
+  expect(narrateActivity({ ...event, actor: null, items: [] })).toBe('Работа на участке «Шахта» завершена.');
+  expect(narrateActivity({ ...event, actor: { id: 3, name: '' }, node_name: '', items: [] })).toBe('Работа на участке завершена.');
+  const collective = narrateActivity({ ...event, type: 'world.mining.completed' });
+  expect(collective).toBe('Из шахты «Шахта» поступает новая партия сырья. В ней — два камня и руда.');
+  expect(narrateActivity({ ...event, type: 'world.construction.finished', node_name: 'Лесной приют' })).toBe('Там, где шла стройка, теперь стоит «Лесной приют».');
+  expect(narrateActivity({ ...event, type: 'notification.created' })).toBe('Пришло личное уведомление.');
+});
+it('keeps resource quantities and user-defined names in the narrative', () => {
+  const [event] = parseActivityPage(activityPageFixture).items;
+  const items = [{ code: 'hide', name: 'Шкура', quantity: 2 }, { code: 'stone', name: 'Камень', quantity: 21 },
+    { code: 'log', name: 'Бревно', quantity: 11 }, { code: 'custom', name: 'Лунный осколок', quantity: 3 }];
+  expect(narrateActivity({ ...event, items })).toContain('две шкуры, 21 камень, 11 брёвен и «Лунный осколок» (3 ед.)');
+  expect(narrateActivity({ ...event, items: [{ code: 'ore', name: 'Железная руда', quantity: 22 }] })).toContain('22 единицы железной руды');
+});
+it('keeps a page readable for a new v1 event type without displaying its payload', () => {
+  const page = parseActivityPage({ ...activityPageFixture, cursor: 2, items: [
+    { ...activityFixture, type: 'world.future', body: 'Скрытый текст' }, { ...activityFixture, id: 'next', cursor: 2 },
+  ] });
+  expect(page.items[0]).toEqual({ id: activityFixture.id, cursor: 1, type: 'world.future', version: 1, server_time: 1 });
+  expect(narrateActivity(page.items[0])).toBe('В хронике появилась новая запись.');
+  expect(page.items[1].id).toBe('next');
+  expect(page.cursor).toBe(2);
 });
 it('uses bounded notification badges and rejects external notification targets', () => {
   expect([0, 1, 99, 100].map(notificationBadge)).toEqual(['', '1', '99', '99+']);

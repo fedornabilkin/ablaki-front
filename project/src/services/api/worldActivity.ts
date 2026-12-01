@@ -19,8 +19,11 @@ export function parseActivity(value: unknown): Activity {
   const r = record(value);
   if (r.version !== 1) throw new Error('invalid-activity-version');
   const base = { id: text(r.id, 100), cursor: integer(r.cursor, 1), version: 1 as const, type: text(r.type), server_time: integer(r.server_time) };
+  if (!base.type || !base.id) throw new Error('invalid-activity');
   if (r.type === 'notification.created') return { ...base, notification_id: integer(r.notification_id, 1), unread_count: integer(r.unread_count) };
-  if (!['world.source.completed', 'world.mining.completed', 'world.construction.finished'].includes(base.type) || !Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
+  // A new fact in a v1 page must not hide its known neighbours or expose unknown fields.
+  if (!['world.source.completed', 'world.mining.completed', 'world.construction.finished'].includes(base.type)) return base;
+  if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
   return { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
     rank: r.rank === undefined ? undefined : integer(r.rank, 1, 4),
@@ -61,9 +64,4 @@ export async function activityStream(scope: ActivityScope, node: number | null, 
       }
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-}
-export function activityText(event: Activity): string {
-  if (event.type === 'world.construction.finished') return `Завершено строительство: ${event.node_name}.`;
-  const resources = event.items?.map(item => `${item.name} × ${item.quantity}`).join(', ') ?? '';
-  return event.actor ? `Пользователь ${event.actor.name} добыл: ${resources}.` : `В шахте добыто: ${resources}.`;
 }

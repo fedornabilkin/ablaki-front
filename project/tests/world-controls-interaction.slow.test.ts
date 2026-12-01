@@ -38,6 +38,8 @@ import WorldBuildResults from '../src/components/pages/world/WorldBuildResults.v
 import WorldCharacterProgress from '../src/components/pages/world/WorldCharacterProgress.vue';
 import WorldCharacterButton from '../src/components/pages/world/WorldCharacterButton.vue';
 import WorldCharacterPage from '../src/components/pages/world/WorldCharacterPage.vue';
+import WorldActivityPanel from '../src/components/pages/world/WorldActivityPanel.vue';
+import * as activityApi from '../src/services/api/worldActivity';
 import { checklistKey, parseChecklist } from '../src/entities/world/checklist';
 import type { StorageView } from '../src/services/api/worldStorage';
 import type { WorldNode } from '../src/entities/world/types';
@@ -109,6 +111,7 @@ clientView(WorldBuildResults, 'components/pages/world/WorldBuildResults.vue');
 clientView(WorldCharacterProgress, 'components/pages/world/WorldCharacterProgress.vue');
 clientView(WorldCharacterButton, 'components/pages/world/WorldCharacterButton.vue');
 clientView(WorldCharacterPage, 'components/pages/world/WorldCharacterPage.vue');
+clientView(WorldActivityPanel, 'components/pages/world/WorldActivityPanel.vue');
 const quote = { quote_id: 'a'.repeat(32), expected_revisions: {}, server_time: 1, expires_at: 99999999, terms: {} };
 const node: WorldNode = { id: 1, type: 'PLOT', label: 'Усадьба', name: 'Усадьба', code: '', root_id: 1, parent_id: null, status: 'active', visibility: 'private', revision: 1, portable: false, coordinates: { x: 0, y: 0 }, child_count: 0, descendant_count: 0, population_total: 0, owned_by_me: true, footprint: null, details: {}, permissions: { administer: false, manage: true, storage: true }, actions: [] };
 let apps: { unmount: () => void }[] = [];
@@ -126,6 +129,24 @@ beforeEach(() => {
 });
 afterEach(() => { apps.forEach(app => app.unmount()); apps = []; vi.useRealTimers(); vi.unstubAllGlobals(); });
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+it('renders the chronicle as plain text with exact quantities in the details', async () => {
+  const history = vi.spyOn(activityApi, 'activityHistory').mockResolvedValue({
+    items: [{ id: 'event-1:object', cursor: 1, version: 1, server_time: 100, type: 'world.source.completed',
+      node_id: 4, node_name: 'Шахта', actor: { id: 7, name: '<b>demix</b>' }, rank: 3,
+      items: [{ code: 'stone', name: 'Камень', quantity: 2 }] }],
+    cursor: 1, next_cursor: null, reset: false, stream_enabled: false,
+  });
+  try {
+    const view = mount(WorldActivityPanel, () => ({ nodeId: 4, session: 1, owner: 7 }));
+    await flushView();
+    const narrative = findView(view.root, n => n.tag === 'p')!;
+    expect(viewText(narrative)).toContain('<b>demix</b> заканчивает работу');
+    expect(narrative.props.innerHTML).toBeUndefined();
+    const details = findView(view.root, n => n.tag === 'details')!;
+    expect(viewText(details)).toContain('Камень × 2');
+    expect(viewText(details)).toContain('Ранг 3');
+  } finally { history.mockRestore(); }
+});
 describe('selected object child thumbnails', () => {
   const page = (items: WorldNode[], total = items.length) => ({ items, total, pageSize: 8, currentPage: 1, pageCount: Math.ceil(total / 8) });
   it('hides the preview for an empty object without a request', async () => {
