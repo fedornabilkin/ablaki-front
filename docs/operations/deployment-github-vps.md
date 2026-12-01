@@ -45,6 +45,8 @@
 | WS URL, если сервис подключён | `VITE_WS_URL` | `TEST_VITE_WS_URL` | Repository variables; необязательные |
 | Frontend origin без пути | `FRONTEND_HEALTHCHECK_URL` | `TEST_FRONTEND_HEALTHCHECK_URL` | Соответствующий environment или Repository variables |
 
+Шлюз событий мира на тесте доступен через nginx API на `ws://94.250.251.94:3180/world-socket`. Сборка для test берёт адрес шлюза из выбранного `TEST_VITE_API_URL`. Для локальной разработки используется маршрут Vite на порту 5273.
+
 Точные test variables: `TEST_VITE_API_URL=http://94.250.251.94:3180/`, `TEST_FRONTEND_HEALTHCHECK_URL=http://94.250.251.94:3181`. Production сохраняет HTTPS для frontend и API. HTTP разрешён только для target `test`; если test позже использует HTTPS frontend, его API также должен использовать HTTPS.
 
 API URL обязательны. Все `VITE_*` публичны и попадают в сборку, поэтому пароли и серверные токены в них хранить нельзя. Пустая test variable не заменяется production значением. Отсутствующие test secrets также приводят к остановке, а не к использованию production ключей.

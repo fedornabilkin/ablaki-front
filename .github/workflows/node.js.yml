@@ -143,6 +143,7 @@ jobs:
           VITE_STAT_MOCK: '0'
           VITE_CITY_MOCK: '0'
           VITE_WS_URL: ${{ vars[needs.configuration.outputs.ws_variable] }}
+          VITE_WORLD_SOCKET_ORIGIN: ${{ needs.configuration.outputs.target == 'test' && env.VITE_API_URL || '' }}
 
       - name: Upload frontend artifact
         if: steps.plan.outputs.publish == 'true'

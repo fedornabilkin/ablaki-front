@@ -57,13 +57,15 @@ it('multiplexes tab subscriptions, resumes the cursor and lets a hidden tab laps
     const pulses = first.frames.filter(f => f.op === 'pulse').length;
     await vi.advanceTimersByTimeAsync(61000);
     expect(first.frames.filter(f => f.op === 'pulse')).toHaveLength(pulses);
+    vi.stubEnv('VITE_WORLD_SOCKET_ORIGIN', 'http://stage.example:3180/');
     first.close(); await vi.advanceTimersByTimeAsync(2100);
     const second = Socket.instances[1]; second.onopen?.(); second.receive({ ready: true });
+    expect(second.url.href).toBe('ws://stage.example:3180/world-socket');
     expect(second.frames.find(f => f.channel === 'object').after).toBe(12);
     setSocketSession('other-fixture');
     second.receive({ key: subscriptions[1].key, data: { unread_count: 12 } });
     expect(inbox).toHaveBeenCalledTimes(1);
-  } finally { setSocketSession(''); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  } finally { setSocketSession(''); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); }
 });
 
 it('clears the previous account and ignores its late activity response', async () => {

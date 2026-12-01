@@ -27,7 +27,7 @@ function subscribe(key: number, entry: Subscription) {
 function connect() {
   retry = undefined;
   if (socket || !subscriptions.size || typeof WebSocket === 'undefined') return;
-  const url = new URL('/world-socket', window.location.href);
+  const url = new URL('/world-socket', import.meta.env.VITE_WORLD_SOCKET_ORIGIN || window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = new WebSocket(url);
   socket = ws;
