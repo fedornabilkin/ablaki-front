@@ -12,6 +12,9 @@ export interface Activity {
   resource?: { code: string; name: string };
   labor_budget?: string;
   unit_price?: string;
+  meal_code?: 'breakfast' | 'lunch' | 'dinner';
+  starts_at?: number;
+  ends_at?: number;
   notification_id?: number; unread_count?: number;
 }
 export interface ActivityPage { items: Activity[]; cursor: number; next_cursor: string | null; reset: boolean; stream_enabled: boolean }
@@ -28,7 +31,7 @@ export function parseActivity(value: unknown): Activity {
   // A new fact in a v1 page must not hide its known neighbours or expose unknown fields.
   if (!['world.source.completed', 'world.mining.completed', 'world.construction.started', 'world.construction.finished',
     'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested',
-    'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed'].includes(base.type)) return base;
+    'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed', 'world.canteen.serving'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
   const event: Activity = { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
@@ -36,11 +39,17 @@ export function parseActivity(value: unknown): Activity {
     actor: actor ? { id: integer(actor.id, 1), name: text(actor.name) } : null,
     items: r.items.map(value => { const item = record(value); return { code: text(item.code), name: text(item.name), quantity: integer(item.quantity, 1) }; }) };
   if (base.type === 'world.build.hiring' || base.type === 'world.repair.hiring') event.labor_budget = investmentAmount(r.labor_budget);
-  if (base.type === 'world.mine.stock-arrived' || base.type === 'world.sale.listed') {
+  if (base.type === 'world.mine.stock-arrived' || base.type === 'world.sale.listed' || base.type === 'world.canteen.serving') {
     const resource = record(r.resource);
     event.resource = { code: text(resource.code), name: text(resource.name) };
   }
-  if (base.type === 'world.sale.listed') event.unit_price = investmentAmount(r.unit_price);
+  if (base.type === 'world.sale.listed' || base.type === 'world.canteen.serving') event.unit_price = investmentAmount(r.unit_price);
+  if (base.type === 'world.canteen.serving') {
+    if (r.meal_code !== 'breakfast' && r.meal_code !== 'lunch' && r.meal_code !== 'dinner') throw new Error('invalid-activity');
+    event.meal_code = r.meal_code;
+    event.starts_at = integer(r.starts_at);
+    event.ends_at = integer(r.ends_at, event.starts_at + 1);
+  }
   return event;
 }
 export function parseActivityPage(value: unknown): ActivityPage {

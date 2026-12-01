@@ -1,6 +1,7 @@
 import { readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record } from './world';
+import { investmentAmount } from '@/entities/world/credits';
 import { parseHealth } from './worldMvp';
 function window(value: unknown) {
   if (value === null) return null;
@@ -10,10 +11,17 @@ function window(value: unknown) {
   if (endsAt <= startsAt) throw new Error('invalid-world-response');
   return { code: String(r.code), name: r.name, startsAt, endsAt };
 }
+function parseOffer(value: unknown) {
+  if (value == null) return null;
+  const row = record(value);
+  if (typeof row.code !== 'string' || !/^[a-z][a-z0-9-]{0,79}$/.test(row.code) ||
+      typeof row.name !== 'string' || !row.name || row.name.length > 255) throw new Error('invalid-world-response');
+  return { code: row.code, name: row.name, price: investmentAmount(row.unit_price), restore: integer(row.restore_hp, 1, 100) };
+}
 export function parseKitchen(value: unknown) {
   const row = record(value), meal = record(row.meal);
   if (typeof row.meal_used !== 'boolean' || meal.timezone !== 'Europe/Moscow') throw new Error('invalid-world-response');
   return { nodeId: integer(row.node_id, 1, 2147483647), current: window(meal.current), next: window(meal.next), used: row.meal_used,
-    health: parseHealth(row.health), serverTime: integer(row.server_time) };
+    offer: parseOffer(row.offer), health: parseHealth(row.health), serverTime: integer(row.server_time) };
 }
 export async function loadKitchen(node: number) { return parseKitchen((await readApi(config.makeApiUrl(`v1/world/economy/kitchen/${node}`))).data); }

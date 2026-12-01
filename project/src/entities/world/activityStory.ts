@@ -38,6 +38,7 @@ export function opportunityLink(type: string): string | undefined {
     case 'world.build.hiring': return 'Посмотреть условия стройки';
     case 'world.repair.hiring': return 'Посмотреть условия ремонта';
     case 'world.mine.stock-arrived': return 'Посмотреть запасы склада';
+    case 'world.canteen.serving': return 'Посмотреть меню столовой';
     case 'world.sale.listed': return 'Посмотреть товары и цены';
   }
 }
@@ -66,6 +67,13 @@ export function narrateActivity(event: Activity): string {
       const stock = place ? `На складе ${place}` : 'На складе шахты';
       const resource = event.resource?.name || event.resource?.code;
       return resource ? `${stock} пополнение. Среди запасов появился новый ресурс — «${resource}».` : `${stock} пополнение.`;
+    }
+    case 'world.canteen.serving': {
+      const meal = event.meal_code && { breakfast: 'завтраку', lunch: 'обеду', dinner: 'ужину' }[event.meal_code];
+      const dish = event.resource?.name;
+      const menu = dish && event.unit_price ? ` В меню — «${dish}», ${priceText(event.unit_price)} за порцию.` : '';
+      const venue = event.node_name === 'Общественная столовая' ? 'В общественной столовой' : `В столовой${place ? ' ' + place : ''}`;
+      return `${venue} накрыли столы${meal ? ' к ' + meal : ''}.${menu}`;
     }
     case 'world.sale.listed': {
       const resource = event.resource?.name || event.resource?.code;

@@ -8,6 +8,7 @@ import { loadKitchen } from '@/services/api/worldKitchen';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { useServerClock } from '@/hooks/useServerClock';
 import { worldError } from '@/services/api/world';
+import { formatExactCredits } from '@/entities/world/credits';
 import { worldActionButtonTheme } from '@/entities/world/theme';
 import WorldCountdown from './WorldCountdown.vue';
 import WorldHelpHint from './WorldHelpHint.vue';
@@ -24,21 +25,30 @@ async function load() {
   catch (cause) { if (current === generation) error.value = worldError(cause); }
   finally { if (current === generation) loading.value = false; }
 }
-async function eat(code?: string) {
+async function eat(code?: string, buy = false) {
   if (!state.value) return; const current = generation;
-  const result = code ? await runner.submit('economy/food', { code, health_revision: state.value.health.revision, kitchen_node_id: props.nodeId }) : await runner.retry();
-  if (result && current === generation) { notice.value = 'Приём пищи завершён. Порция списана из рюкзака.'; emit('changed'); void load(); }
+  const { current: window, offer, health } = state.value;
+  if (buy && (!offer || !window)) return;
+  const purchase = buy && offer && window ? { purchase: { unit_price: offer.price, starts_at: window.startsAt } } : {};
+  notice.value = '';
+  const result = code ? await runner.submit('economy/food', { code, health_revision: health.revision, kitchen_node_id: props.nodeId, ...purchase }) : await runner.retry();
+  if (current !== generation) return;
+  if (result) {
+    notice.value = result.paid_cr ? `Порция съедена. Оплачено ${formatExactCredits(result.paid_cr)} Cr.` : 'Приём пищи завершён. Порция списана из рюкзака.';
+    emit('changed');
+  }
+  if (!runner.pending.value) void load();
 }
 watch(() => [props.nodeId, props.session, props.owner], () => { state.value = null; notice.value = ''; nextWindowCheck = 0; void load(); }, { immediate: true });
 watch(now, () => { if (now.value >= nextWindowCheck && !loading.value && state.value && ((state.value.current && now.value >= state.value.current.endsAt) || (!state.value.current && state.value.next && now.value >= state.value.next.startsAt))) { nextWindowCheck = now.value + 10; void load(); } });
 onScopeDispose(() => { generation++; });
 </script>
 <template lang="pug">
-world-panel.kitchen-panel(aria-label="Полевая кухня")
-  world-section-heading.kitchen-heading(title="Полевая кухня" icon="utensils" level="h3")
+world-panel.kitchen-panel(:aria-label="state?.offer ? 'Меню столовой' : 'Полевая кухня'")
+  world-section-heading.kitchen-heading(:title="state?.offer ? 'Меню столовой' : 'Полевая кухня'" icon="utensils" level="h3")
     world-help-hint(label="Расписание питания")
       p Завтрак 06:00–10:00 · обед 12:00–16:00 · ужин 18:00–22:00, время Москвы.
-      p Один приём пищи в каждом окне на всех кухнях мира. Выберите готовую порцию из рюкзака; здесь она восстанавливает больше здоровья. Ограничение повторов еды из рюкзака не применяется, пищевое расстройство и ночная болезнь сохраняются до выздоровления.
+      p Один приём пищи в каждом окне на всех кухнях мира. Блюда из рюкзака здесь восстанавливают больше здоровья. Ограничение повторов еды из рюкзака не применяется, пищевое расстройство и ночная болезнь сохраняются до выздоровления.
   n-alert(closable v-if="error || runner.error.value" type="error") {{ error || runner.error.value }}
   n-button(v-if="error" :disabled="loading" @click="load") Повторить загрузку кухни
   n-spin(v-if="loading && !state" size="small")
@@ -46,6 +56,12 @@ world-panel.kitchen-panel(aria-label="Полевая кухня")
     strong {{ state.current ? `${state.current.name}${state.used ? ' уже использован' : ''}` : 'Сейчас перерыв' }}
     world-stat.kitchen-health(label="Здоровье" icon="plus") {{ state.health.hp }} / {{ state.health.maximum }}
     p(v-if="!open && state.next") {{ state.next.name }} через #[world-countdown(:until="state.next.startsAt" :server-time="state.serverTime")]
+    .kitchen-menu(v-if="state.offer")
+      article
+        strong {{ state.offer.name }}
+        span +{{ state.offer.restore }} HP · {{ formatExactCredits(state.offer.price) }} Cr за порцию
+        n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="!writable || !open || runner.busy.value || !!runner.pending.value || loading" @click="eat(state.offer.code, true)") Купить и поесть
+    h4(v-if="state.offer") Еда из своего рюкзака
     .kitchen-menu
       article(v-for="food in state.health.foods" :key="food.code")
         strong {{ food.name }}

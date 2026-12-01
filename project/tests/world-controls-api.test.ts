@@ -141,6 +141,16 @@ it('distinguishes a shared labor fund, a stock arrival and a priced offer', () =
   expect(stories[3]).toContain('цена за единицу — 0,0125 Cr');
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...rows[3], unit_price: '-1' }] })).toThrow();
 });
+it('narrates a canteen invitation with its meal, location, dish and exact price', () => {
+  const fact = { ...activityFixture, type: 'world.canteen.serving', node_name: 'У реки', meal_code: 'lunch', starts_at: 20, ends_at: 30,
+    resource: { code: 'world-cooked-carrot', name: 'Печёная морковь' }, unit_price: '8.0000' };
+  const page = (row: typeof fact) => parseActivityPage({ ...activityPageFixture, items: [row] }).items[0];
+  const event = page(fact);
+  expect(narrateActivity(event)).toBe('В столовой «У реки» накрыли столы к обеду. В меню — «Печёная морковь», 8 Cr за порцию.');
+  expect(opportunityLink(event.type)).toBe('Посмотреть меню столовой');
+  expect(() => page({ ...fact, ends_at: 20 })).toThrow();
+  expect(() => page({ ...fact, meal_code: 'unknown' })).toThrow();
+});
 it.each([
   ['world.construction.started', 'стройплощадка', 2],
   ['world.repair.started', 'заказ на работы', 4],
