@@ -5,7 +5,7 @@ import WorldDisclosure from './WorldDisclosure.vue';
 import WorldActionBar from './WorldActionBar.vue';
 import { worldActionButtonTheme, worldNeutralButtonTheme } from '@/entities/world/theme';
 import { computed, onScopeDispose, ref, watch } from 'vue';
-import { NAlert, NButton, NSelect, NCheckbox, NSpin } from 'naive-ui';
+import { NAlert, NButton, NSelect, NCheckbox, NInputNumber, NSpin } from 'naive-ui';
 import { loadMining, parseMining, type MiningState } from '@/services/api/worldMining';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { usePageVisibility } from '@/hooks/usePageVisibility';
@@ -28,6 +28,7 @@ function selectDestination(value: string) { if (value === 'backpack' || value ==
 const storageOptions = computed(() => state.value?.output_storages ?? []);
 const hasMiniStorage = computed(() => storageOptions.value.some(storage => storage.kind === 'stockpile'));
 const effectiveDestination = computed(() => state.value?.output_destination ?? (state.value?.action_code && storageOptions.value.find(storage => storage.id === state.value?.output_storage_id)?.kind === 'stockpile' ? 'mini_storage' : selectedDestination.value));
+const places = ref<number | null>(1);
 const hireEnabled = ref(false), hireReward = ref('1'), saved = ref('');
 const selectedAction = ref<string | null>(null);
 const selected = computed(() => state.value?.actions?.find(action => action.code === (state.value?.action_code ?? selectedAction.value)) ?? state.value?.actions?.[0]);
@@ -35,7 +36,7 @@ const options = computed(() => state.value?.actions?.map(action => ({ value: act
 const runner = useSimpleWorldCommand(computed(() => `${props.owner}.${props.nodeId}.mining`), computed(() => props.session));
 const pendingSettings = computed(() => runner.pending.value?.path.endsWith('/settings') ?? false);
 const normalizedHireReward = computed(() => { try { return investmentAmount(hireReward.value.trim().replace(',', '.')); } catch { return null; } });
-const employmentBlocked = computed(() => !props.writable || !state.value?.employment?.owner || runner.busy.value || (!!runner.pending.value && !pendingSettings.value) || (!runner.pending.value && !normalizedHireReward.value));
+const employmentBlocked = computed(() => !props.writable || !state.value?.employment?.owner || runner.busy.value || (!!runner.pending.value && !pendingSettings.value) || (!runner.pending.value && (!normalizedHireReward.value || places.value == null)));
 const checking = ref(false);
 const visible = usePageVisibility();
 const foreground = computed(() => visible.value && props.active !== false);
@@ -66,8 +67,8 @@ async function load() {
       state.value = result; error.value = '';
       synchronizingWork.value = result.working; nextHeartbeatAt = 0;
       if (!result.action_code && !result.output_storages?.some(storage => storage.kind === 'stockpile')) selectedDestination.value = 'backpack';
-      if (result.employment?.owner && (!previous || previous.enabled !== result.employment.enabled || (previous.base_reward_cr ?? previous.reward_cr) !== (result.employment.base_reward_cr ?? result.employment.reward_cr))) {
-        hireEnabled.value = result.employment.enabled; hireReward.value = result.employment.base_reward_cr ?? result.employment.reward_cr;
+      if (result.employment?.owner && (!previous || previous.places !== result.employment.places || previous.enabled !== result.employment.enabled || (previous.base_reward_cr ?? previous.reward_cr) !== (result.employment.base_reward_cr ?? result.employment.reward_cr))) {
+        places.value = result.employment.places ?? 1; hireEnabled.value = result.employment.enabled; hireReward.value = result.employment.base_reward_cr ?? result.employment.reward_cr;
       }
     }
   }
@@ -89,7 +90,7 @@ async function act(action: 'start' | 'heartbeat' | 'stop', retry = false) {
 async function saveEmployment(retry = false) {
   if (employmentBlocked.value || (retry && !pendingSettings.value) || (!retry && runner.pending.value)) return;
   const current = generation; saved.value = '';
-  const result = retry ? await runner.retry() : await runner.submit(`objects/${props.nodeId}/mining/settings`, {enabled: hireEnabled.value, reward_cr: normalizedHireReward.value});
+  const result = retry ? await runner.retry() : await runner.submit(`objects/${props.nodeId}/mining/settings`, {enabled: hireEnabled.value, reward_cr: normalizedHireReward.value, ...(state.value?.employment?.places == null ? {} : { places: places.value })});
   if (result && !disposed && current === generation) { saved.value = 'Условия оплачиваемой работы сохранены.'; await load(); changed(); }
 }
 watch(() => [props.nodeId, props.session, props.owner], () => { generation++; reading.value = false; synchronizingWork.value = false; state.value = null; selectedDestination.value = 'backpack'; selectedAction.value = null; error.value = ''; saved.value = ''; if (foreground.value) void load(); }, { immediate: true });
@@ -138,6 +139,9 @@ world-panel.mining-panel(inset aria-label="Получение ресурсов")
     n-checkbox(v-model:checked="hireEnabled" :disabled="runner.busy.value || !!runner.pending.value") Разрешить оплачиваемую добычу
     label Базовая оплата партии
       world-credit-input(v-model:value="hireReward" exact :disabled="runner.busy.value || !!runner.pending.value")
+    label(v-if="state.employment.places != null")
+      span Рабочие места
+      n-input-number(v-model:value="places" :min="0" :max="100" :precision="0" :disabled="runner.busy.value || !!runner.pending.value")
     p(v-if="(state.employment.reward_multiplier ?? 1) > 1") Оплата партии: #[world-credits(:value="state.employment.reward_cr")].
     p.mining-unavailable(v-if="!normalizedHireReward" role="status") Укажите оплату больше нуля, не более четырёх знаков после запятой.
     n-button(:theme-overrides="worldActionButtonTheme" :loading="runner.busy.value && pendingSettings" :disabled="employmentBlocked" @click="saveEmployment(pendingSettings)") {{ pendingSettings ? 'Повторить сохранение' : 'Сохранить условия' }}

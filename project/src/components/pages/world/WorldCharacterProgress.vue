@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WorldSectionHeading from './WorldSectionHeading.vue';
+import WorldAutomationDiary from './WorldAutomationDiary.vue';
 import WorldStat from './WorldStat.vue';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { NButton, NProgress, NSpin } from 'naive-ui';
@@ -43,6 +44,7 @@ section.character-progress(aria-label="Состояние персонажа")
           dt {{ track.name }}
           dd Уровень {{ track.level }} · {{ track.xp }} XP
       p(v-else) Пока нет опыта.
+  world-automation-diary(:session="session")
   small Исследуйте карту, изготавливайте вещи и выполняйте задания. Уровень исследователя повышается на карте.
 </template>
 <style scoped>

@@ -173,6 +173,11 @@ describe('food and meal contracts', () => {
     expect(parseKitchen(kitchen())).toMatchObject({ nodeId: 12, used: false, current: { code: 'breakfast', endsAt: 200 }, next: { code: 'lunch', startsAt: 300 } });
     expect(parseKitchen({ ...kitchen(), meal_used: true, meal: { ...kitchen().meal, current: null } })).toMatchObject({ used: true, current: null, next: { code: 'lunch' } });
   });
+  it('keeps the bot elixir available during a kitchen break and rejects invalid offers', () => {
+    const closed = { ...kitchen(), meal: { ...kitchen().meal, current: null }, elixir_offer: { unit_price: '12.0000', dose_seconds: 14400 } };
+    expect(parseKitchen(closed)).toMatchObject({ current: null, elixir: { price: '12.0000', seconds: 14400 } });
+    expect(() => parseKitchen({ ...closed, elixir_offer: { ...closed.elixir_offer, dose_seconds: 0 } })).toThrow();
+  });
   it('rejects malformed windows and repeat limits before displaying an action', () => {
     expect(() => parseKitchen({ ...kitchen(), meal: { ...kitchen().meal, timezone: 'UTC' } })).toThrow();
     expect(() => parseKitchen({ ...kitchen(), meal_used: 'false' })).toThrow();
