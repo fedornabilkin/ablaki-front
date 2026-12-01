@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import AppPopover from '@/components/AppPopover.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import { computed, onScopeDispose, ref, watch } from 'vue';
-import { NModal, NButton, NProgress, NAlert } from 'naive-ui';
-import { worldModalTheme, worldActionButtonTheme } from '@/entities/world/theme';
+import { NButton, NProgress, NAlert } from 'naive-ui';
+import { worldActionButtonTheme } from '@/entities/world/theme';
 import CraftGatherButton from '../craft/CraftGatherButton.vue';
 import { gatherState } from '@/services/api/simpleWorld';
 import { useGatherCountdown, type GatherState } from '@/hooks/useGatherCountdown';
@@ -42,12 +41,10 @@ onScopeDispose(() => { disposed = true; generation++; });
 <template lang="pug">
 .world-hero-gather
   craft-gather-button.world-action(:available="state?.gather_available ?? true" :remaining="state?.gather_remaining" :limit="state?.gather_limit" :exhausted="state?.gather_exhausted" :minimum="state?.gather_minimum" :disabled="!state || !writable || runner.busy.value" :countdown="countdown" @gather="open = true")
-  span.gather-feedback
-    app-popover(v-if="error || runner.error.value || runner.pending.value" trigger="click" placement="bottom")
-      template(#trigger)
-        button.gather-error(:class="{ 'world-action': !!runner.pending.value }" type="button" :aria-label="runner.pending.value ? 'Повторить сбор сырья' : 'Ошибка сбора сырья'" :disabled="runner.busy.value" @click="runner.pending.value && !runner.busy.value ? gather() : undefined")
-          font-awesome-icon(:icon="runner.busy.value ? 'spinner' : 'exclamation-circle'" :spin="runner.busy.value")
-      | {{ error || runner.error.value || 'Ответ ещё не получен. Нажмите, чтобы повторить тот же запрос.' }}
+  template(v-if="!open")
+    p.gather-feedback(v-if="error || runner.error.value" role="alert") {{ runner.error.value || error }}
+    n-button(v-if="runner.pending.value" size="small" :disabled="runner.busy.value" @click="gather") Повторить сбор
+    n-button(v-else-if="error" size="small" @click="load") Обновить данные сбора
   app-dialog(icon="cubes" v-model:show="open" title="Ежедневный сбор сырья" :style="{ width: 'min(32rem, 94vw)' }")
     n-alert.gather-receipt(v-if="receipt" type="success" closable @close="receipt = ''") Получено: {{ receipt }}
     p Стартовый запас постепенно уменьшается. Построенная добыча сокращает соответствующую выдачу вдвое. После исчерпания запаса остаётся по одной единице каждого ресурса, включая песок и глину, раз в сутки.
@@ -59,11 +56,12 @@ onScopeDispose(() => { disposed = true; generation++; });
       li(v-for="item in state?.gather_items ?? []" :key="item.name")
         span {{ item.name }}
         strong ×{{ item.quantity }}
-    n-alert(v-if="state?.gather_reason || runner.error.value" type="warning" closable) {{ state?.gather_reason || runner.error.value }}
+    n-alert(v-if="runner.error.value || error || state?.gather_reason" type="warning" role="alert") {{ runner.error.value || error || state?.gather_reason }}
     n-button(:theme-overrides="worldActionButtonTheme" type="primary" :loading="runner.busy.value" :disabled="!writable || runner.busy.value || (!runner.pending.value && (!state?.gather_available || state?.gather_can_claim === false))" @click="gather") {{ runner.pending.value ? 'Повторить запрос' : 'Собрать в рюкзак' }}
 </template>
 <style scoped>
 .gather-receipt { margin-bottom: 1rem; }
 .gather-items { padding: 0; list-style: none; display: grid; gap: .4rem; }.gather-items li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem .6rem; background: var(--bg-surface); border-radius: .4rem; }
-.world-hero-gather { display: flex; align-items: flex-start; gap: .4rem; }.gather-feedback { flex: 0 0 1.2rem; width: 1.2rem; }.gather-error { border: 0; background: transparent; color: #e66a68; cursor: pointer; padding: 0; }
+.world-hero-gather { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .4rem; min-width: 0; }
+.gather-feedback { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; color: var(--text-primary); }
 </style>
