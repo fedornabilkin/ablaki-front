@@ -8,7 +8,7 @@ export function classifyChanges(paths) {
   if (paths === null) return { checks: true, publish: true };
   let checks = false, publish = false;
   for (const path of paths) {
-    if (/^(docs\/|agreements\/)/.test(path) || ['AGENTS.md', 'README.md', '.gitignore'].includes(path)) continue;
+    if (/^(docs\/|agreements\/)/.test(path) || /^[^/]+\.md$/.test(path) || ['project/README.md', '.gitignore'].includes(path)) continue;
     checks = true;
     if (!path.startsWith('project/tests/') && !/^deploy\/[^/]+\.test\.mjs$/.test(path)) publish = true;
   }
@@ -61,9 +61,18 @@ export async function publishedFromActions({ repository, token, target, runId },
   throw new Error('No successful publication found');
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+async function releasePlan() {
+  const event = process.env.GITHUB_EVENT_NAME;
+  const forced = process.env.FORCE_FULL === 'true';
+  if (event === 'push' && !forced) {
+    const paths = changedFiles(process.env.PUSH_BEFORE);
+    if (paths !== null && !classifyChanges(paths).checks) {
+      console.log('Documentation-only push; skipping the frontend release.');
+      return { checks: false, publish: false, base: '', changed_files: paths.length };
+    }
+  }
   let base = '';
-  if (process.env.GITHUB_EVENT_NAME !== 'pull_request') {
+  if (!forced && event !== 'pull_request') {
     try {
       base = await publishedBase(process.env.PUBLISHED_URL, process.env.DEPLOY_TARGET, process.env.VITE_API_URL, process.env.PRODUCTION_API_URL);
     } catch {
@@ -72,9 +81,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       } catch { console.log('Published version unavailable; keep the complete build and checks.'); }
     }
   }
-  const paths = process.env.FORCE_FULL === 'true' ? null : changedFiles(base);
+  const paths = changedFiles(base);
   const selection = classifyChanges(paths);
-  const values = { ...selection, publish: selection.publish && process.env.DEPLOY_ENABLED === 'true', base: paths === null ? '' : base };
+  return { ...selection, publish: selection.publish && process.env.DEPLOY_ENABLED === 'true', base: paths === null ? '' : base, changed_files: paths?.length ?? null };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  const { changed_files, ...values } = await releasePlan();
   appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(values).map(([key, value]) => `${key}=${value}\n`).join(''));
-  console.log(JSON.stringify({ ...values, changed_files: paths?.length ?? null }));
+  console.log(JSON.stringify({ ...values, changed_files }));
 }
