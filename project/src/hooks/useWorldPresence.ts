@@ -4,7 +4,7 @@ import { worldError } from '@/services/api/world';
 import { subscribeSocket } from '@/services/worldSocket';
 
 export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { enter?: boolean } = {}) {
-  const enabled = ref(false), counts = ref<Record<number, number>>({}), current = ref<CharacterLocation | null>(null);
+  const enabled = ref(false), groundEnabled = ref(false), counts = ref<Record<number, number>>({}), current = ref<CharacterLocation | null>(null);
   const destination = ref<Destination | null>(null), serverTime = ref<number>(), busy = ref(false);
   const commandError = ref(''), readError = ref('');
   const error = computed(() => commandError.value || readError.value);
@@ -14,14 +14,14 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
   watch([node, session], ([id]) => {
     const token = ++generation; controller?.abort(); clearTimeout(timer); clearTimeout(arrival); unsubscribe();
     controller = new AbortController(); const signal = controller.signal;
-    counts.value = {}; current.value = null; enabled.value = false; destination.value = null; serverTime.value = undefined; busy.value = false; commandError.value = ''; readError.value = '';
+    counts.value = {}; current.value = null; enabled.value = false; groundEnabled.value = false; destination.value = null; serverTime.value = undefined; busy.value = false; commandError.value = ''; readError.value = '';
     depart = async () => {};
     if (!id) return;
     let entering = options.enter !== false, live = false, subscribed = false, sequence = 0;
     function apply(state: Awaited<ReturnType<typeof loadPresence>>) {
       if (token !== generation || (current.value && (state.current.revision < current.value.revision ||
         state.current.revision === current.value.revision && state.serverTime !== undefined && serverTime.value !== undefined && state.serverTime < serverTime.value))) return false;
-      enabled.value = state.enabled; current.value = state.current; counts.value = state.counts;
+      enabled.value = state.enabled; groundEnabled.value = state.groundEnabled; current.value = state.current; counts.value = state.counts;
       destination.value = state.destination ?? null; serverTime.value = state.serverTime;
       readError.value = '';
       clearTimeout(arrival);
@@ -70,7 +70,7 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
             apply(parsePresence(raw)); live = true;
           }, revoked => {
             live = false;
-            if (revoked) { counts.value = {}; current.value = null; enabled.value = false; destination.value = null; clearTimeout(arrival); }
+            if (revoked) { counts.value = {}; current.value = null; enabled.value = false; groundEnabled.value = false; destination.value = null; clearTimeout(arrival); }
           });
         }
       } catch (cause) {
@@ -81,5 +81,5 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
     void refresh();
   }, { immediate: true });
   onScopeDispose(() => { generation++; unsubscribe(); controller?.abort(); clearTimeout(timer); clearTimeout(arrival); });
-  return { enabled, counts, current, destination, serverTime, busy, error, go: () => depart() };
+  return { enabled, groundEnabled, counts, current, destination, serverTime, busy, error, go: () => depart() };
 }

@@ -42,7 +42,7 @@ function mount(targetQuantity = 100, change?: (state: CraftState) => void) {
   const pointer = (x: number, y: number) => ({button: 0, pointerId: 1, clientX: x, clientY: y, currentTarget: slot});
   return {root, slot, app, command, submit, state, blocked, pointer};
 }
-describe('inventory drag to trash', () => {
+describe('inventory drag and drop', () => {
   it('repairs the selected chest only when its server requirements allow it', async () => {
     for (const reasons of [[], ['Не хватает: Saw']]) {
       const view = mount(90, state => {
@@ -102,10 +102,9 @@ describe('inventory drag to trash', () => {
     expect(view.submit).toHaveBeenCalledExactlyOnceWith({action:'buy_slots', id:0, quantity:2, unit_price:30, total_price:70});
     view.app.unmount();
   });
-  it('keeps trash in cell 51 and merges into a matching non-full stack by dragging', async () => {
+  it('merges into a matching non-full stack by dragging', async () => {
     const view = mount(90);
-    const basket = find(view.root, node => node.props.title === 'Корзина')!;
-    expect(basket.parent!.props.class).toBe('trash-cell');
+    expect(find(view.root, node => node.props.title === 'Корзина')).toBeUndefined();
     const target = find(view.root, node => node.props['aria-label'] === 'Log: 90 шт.')!;
     target.parent!.getBoundingClientRect = () => ({left: 100, right: 180, top: 200, bottom: 280});
     view.slot.props.onPointerdown(view.pointer(10, 10));
@@ -125,23 +124,6 @@ describe('inventory drag to trash', () => {
     view.slot.props.onPointerup(view.pointer(140, 240));
     expect(view.command).not.toHaveBeenCalled(); view.app.unmount();
   });
-  it('requires confirmation and discards exactly the dragged stack, not its aggregate', async () => {
-    const view = mount();
-    const basket = find(view.root, node => node.props.title === 'Корзина')!;
-    const basketParent = basket.parent, basketOrder = basket.parent!.props.class;
-    view.slot.props.onPointerdown(view.pointer(10, 10));
-    view.slot.props.onPointermove(view.pointer(350, 650));
-    await nextTick();
-    expect(find(view.root, node => node.props.title === 'Корзина')).toBe(basket);
-    expect(basket.parent).toBe(basketParent); expect(basket.parent!.props.class).toBe(basketOrder);
-    view.slot.props.onPointerup(view.pointer(350, 650));
-    await nextTick();
-    expect(view.command).not.toHaveBeenCalled();
-    const confirm = find(view.root, n => !!n.props['data-confirm-button']);
-    expect(confirm).toBeTruthy(); confirm!.props.onClick();
-    expect(view.command).toHaveBeenCalledExactlyOnceWith('discard', 5, 3, 8);
-    view.app.unmount();
-  });
   it('opens item details alongside the grid on a slot click', async () => {
     const view = mount();
     view.slot.props.onClick({detail: 1}); await nextTick();
@@ -150,7 +132,7 @@ describe('inventory drag to trash', () => {
     expect(details?.parent).toBe(find(view.root, node => node.props.class === 'craft-inventory'));
     expect(view.command).not.toHaveBeenCalled(); view.app.unmount();
   });
-  it('does not delete on drop outside trash, pointer cancellation, or while blocked', async () => {
+  it('does not delete on drop outside inventory slots, pointer cancellation, or while blocked', async () => {
     const view = mount();
     view.slot.props.onPointerdown(view.pointer(10, 10)); view.slot.props.onPointermove(view.pointer(50, 50)); view.slot.props.onPointerup(view.pointer(50, 50));
     view.slot.props.onPointerdown(view.pointer(10, 10)); view.slot.props.onPointermove(view.pointer(350, 650)); view.slot.props.onPointercancel(); view.slot.props.onPointerup(view.pointer(350, 650));

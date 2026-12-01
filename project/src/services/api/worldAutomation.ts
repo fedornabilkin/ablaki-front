@@ -10,6 +10,8 @@ export const phases: Record<string, string> = {
   tool_repaired: 'Починил инструмент', missing_tool: 'Нужен исправный инструмент', blocked: 'Работа временно недоступна',
   no_elixir: 'Эликсиры закончились', dose: 'Использовал эликсир', hired: 'Занял рабочее место',
   source_completed: 'Завершил партию добычи', build_completed: 'Завершил строительные работы',
+  elixir_received: 'Получил эликсир автоматизации',
+  build_paid: 'Оплата строительных работ', repair_paid: 'Оплата ремонта',
   released: 'Рабочее место освобождено', paused: 'Автоматизация приостановлена',
 };
 export function parseAutomation(value: unknown) {

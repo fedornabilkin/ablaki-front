@@ -56,7 +56,7 @@ vi.mock('vuex', () => ({ useStore: () => ({ state: { auth: { revision: 1 } }, ge
 vi.mock('../src/hooks/useWorldCommand', () => ({ useWorldCommand: (_session: unknown, _owner: unknown, completed: unknown) => { mocks.runner.completed = completed; return mocks.runner; } }));
 vi.mock('../src/hooks/useSimpleWorldCommand', () => ({ useSimpleWorldCommand: () => mocks.runner }));
 // Presence has its own tests; these control scenarios use a renderer without document.
-vi.mock('../src/hooks/useWorldPresence', () => ({ useWorldPresence: () => ({ enabled: ref(false), counts: ref({}), current: ref(null), error: ref('') }) }));
+vi.mock('../src/hooks/useWorldPresence', () => ({ useWorldPresence: () => ({ enabled: ref(false), groundEnabled: ref(false), counts: ref({}), current: ref(null), error: ref('') }) }));
 // These child panels are outside the scenarios below; avoid empty SSR-only client renders.
 vi.mock('../src/components/pages/world/WorldRepairPanel.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/components/pages/world/WorldNightsPanel.vue', () => ({ default: { render: () => null } }));

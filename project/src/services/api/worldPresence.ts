@@ -41,7 +41,7 @@ export function parsePresence(data: unknown) {
     destination = { node_id: integer(d.node_id, 1), position: point(d.position), distance_m: integer(d.distance_mm) / 1000,
       duration_seconds: integer(d.duration_seconds), speed_m_s: integer(d.speed_mm_s, 1) / 1000 };
   }
-  return { enabled: row.enabled, current: location(row.current), counts, destination, serverTime: row.server_time == null ? undefined : integer(row.server_time) };
+  return { enabled: row.enabled, groundEnabled: row.ground_enabled === true, current: location(row.current), counts, destination, serverTime: row.server_time == null ? undefined : integer(row.server_time) };
 }
 export async function visitNode(node: number, revision: number, heartbeat: boolean, signal?: AbortSignal) {
   const key = createRequestKey();
