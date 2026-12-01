@@ -1,3 +1,4 @@
+import { createRequestKey } from '@/services/requestKey';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { isAxiosError } from 'axios';
 import { craftError, loadCraft, sendCraft, type CraftState, type CraftCommand, type CraftAction, type CraftInput } from '@/services/api/classicCraft';
@@ -51,8 +52,7 @@ export function useClassicCraft(session: Ref<number>, refreshAccount: () => Prom
   }
   function submit(input: CraftInput) {
     if (busy.value || pending.value) return Promise.resolve();
-    const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
-    return send({...input, request_key: Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('')});
+    return send({...input, request_key: createRequestKey()});
   }
   const retry = () => pending.value ? send(pending.value) : Promise.resolve();
   watch(session, () => { revision++; state.value = null; busy.value = false; loading.value = false; pending.value = null; error.value = ''; notice.value = ''; });
