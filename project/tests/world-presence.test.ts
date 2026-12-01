@@ -19,9 +19,11 @@ describe('character presence lifecycle', () => {
     const { parsePresence } = await vi.importActual<typeof import('../src/services/api/worldPresence')>('../src/services/api/worldPresence');
     const from = { world_id: 7, x_mm: -3000, y_mm: 1000 }, to = { world_id: 7, x_mm: 5000, y_mm: 1000 };
     const data = { enabled: true, server_time: 102, items: [], current: { node_id: null, revision: 3, speed_mm_s: 1500,
-      position: { ...from, x_mm: -333 }, journey: { target_node_id: 83, from, to, started_at: 100, arrives_at: 106 } },
+      position: { ...from, x_mm: -333 }, journey: { target_node_id: 83, target_node_name: 'Стоянка бота', from, to, started_at: 100, arrives_at: 106 } },
       destination: { node_id: 83, position: to, distance_mm: 5333, speed_mm_s: 1500, duration_seconds: 4 } };
     const parsed = parsePresence(data);
+    expect(parsed.current.journey?.target_node_name).toBe('Стоянка бота');
+    expect(parsePresence({ ...data, current: { node_id: 83, node_name: 'Стоянка бота', revision: 4 } }).current.node_name).toBe('Стоянка бота');
     expect(parsed.current.position).toEqual({ world_id: 7, x: -0.333, y: 1 });
     expect(parsed.current.speed_m_s).toBe(1.5);
     expect(parsed.destination?.distance_m).toBe(5.333);

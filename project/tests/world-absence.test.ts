@@ -32,7 +32,7 @@ describe('absence report', () => {
   it('keeps a personal find readable after access to its location is revoked', () => {
     const row = { ...fact, section: 'personal', node_id: null, place: null, kind: 'world.item.found',
       event: { version: 1, cursor: 9, items: [{ code: 'ore', name: 'Руда', quantity: 1 }] } };
-    expect(story(parseAbsence({ ...dto, items: [row] })!.entries[0])).toContain('В пути вам попадается находка');
+    expect(story(parseAbsence({ ...dto, items: [row] })!.entries[0])).toContain('Путник замечает находку в пути');
   });
   it('requires an explicit receipt and fetches subsequent pages from the same period', async () => {
     const first = parseAbsence({ ...dto, total: 2, next: '9.0.400.1.9' })!;

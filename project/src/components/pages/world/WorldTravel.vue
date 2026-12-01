@@ -8,6 +8,7 @@ const props = defineProps<{ current: CharacterLocation; destination: Destination
 defineEmits<{ go: [] }>();
 const now = useServerClock(computed(() => props.serverTime));
 const journey = computed(() => props.current.journey);
+const targetName = computed(() => journey.value?.target_node_id === props.destination.node_id ? props.destinationLabel : journey.value?.target_node_name);
 const position = computed(() => {
   const path = journey.value;
   if (!path) return props.current.position;
@@ -28,15 +29,41 @@ function duration(seconds: number) {
 </script>
 <template lang="pug">
 section.world-travel(aria-label="Перемещение персонажа")
-  p(v-if="position") Координаты: {{ metres.format(position.x) }}, {{ metres.format(position.y) }} м · Скорость {{ metres.format(current.speed_m_s ?? destination.speed_m_s) }} м/с
-  p(v-if="journey") Цель — #[router-link(:to="`/world/nodes/${journey.target_node_id}`") {{ journey.target_node_id === destination.node_id ? destinationLabel : 'объект №' + journey.target_node_id }}] · {{ duration(Math.max(0, journey.arrives_at - now)) }} до прибытия
-  p(v-else-if="current.node_id && current.node_id !== destination.node_id") Сейчас в #[router-link(:to="`/world/nodes/${current.node_id}`") объекте №{{ current.node_id }}]
+  span.metric(v-if="position" tabindex="0" data-tip="Координаты персонажа")
+    font-awesome-icon(icon="crosshairs" aria-label="Координаты персонажа" role="img")
+    | {{ metres.format(position.x) }}, {{ metres.format(position.y) }} м
+  span.metric(v-if="position" tabindex="0" data-tip="Скорость движения")
+    font-awesome-icon(icon="shoe-prints" aria-label="Скорость движения" role="img")
+    | {{ metres.format(current.speed_m_s ?? destination.speed_m_s) }} м/с
+  template(v-if="journey")
+    router-link.metric(v-if="targetName" :to="'/world/nodes/' + journey.target_node_id" data-tip="Пункт назначения")
+      font-awesome-icon(icon="flag" aria-label="Пункт назначения" role="img")
+      | {{ targetName }}
+    span.metric(tabindex="0" data-tip="До прибытия")
+      font-awesome-icon(icon="clock" aria-label="До прибытия" role="img")
+      | {{ duration(Math.max(0, journey.arrives_at - now)) }}
+  span.metric(v-else-if="current.node_id === destination.node_id" tabindex="0" data-tip="Местонахождение персонажа")
+    font-awesome-icon(icon="map" aria-label="Местонахождение персонажа" role="img")
+    | {{ destinationLabel }}
+  router-link.metric(v-else-if="current.node_id && current.node_name" :to="'/world/nodes/' + current.node_id" data-tip="Местонахождение персонажа")
+    font-awesome-icon(icon="map" aria-label="Местонахождение персонажа" role="img")
+    | {{ current.node_name }}
   template(v-if="current.node_id !== destination.node_id && journey?.target_node_id !== destination.node_id")
-    span До «{{ destinationLabel }}» · {{ lengthLabel(distance) }} · {{ duration(estimate) }}
-    n-button(size="small" :loading="busy" @click="$emit('go')") {{ journey ? 'Изменить маршрут' : 'Идти сюда' }}
+    span.metric(tabindex="0" :data-tip="'Расстояние до «' + destinationLabel + '»'")
+      font-awesome-icon(icon="compass" :aria-label="'Расстояние до «' + destinationLabel + '»'" role="img")
+      | {{ lengthLabel(distance) }}
+    span.metric(tabindex="0" :data-tip="'Время пути до «' + destinationLabel + '»'")
+      font-awesome-icon(icon="clock" aria-label="Время пути" role="img")
+      | {{ duration(estimate) }}
+    n-button(size="small" circle :loading="busy" :title="journey ? 'Изменить маршрут' : 'Идти сюда'" :aria-label="journey ? 'Изменить маршрут' : 'Идти сюда'" @click="$emit('go')")
+      template(#icon)
+        font-awesome-icon(icon="arrow-right" aria-hidden="true")
   p(v-if="error" role="alert") {{ error }}
 </template>
 <style scoped>
 .world-travel { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; font-variant-numeric: tabular-nums; }
 .world-travel p { margin: 0; }
+.metric { position: relative; display: inline-flex; align-items: center; gap: .35rem; }
+.metric svg { color: var(--text-muted); }
+.metric:hover::after, .metric:focus-visible::after { content: attr(data-tip); position: absolute; z-index: 3; left: 0; bottom: calc(100% + .25rem); width: max-content; max-width: min(13rem, 55vw); padding: .25rem .5rem; border: 1px solid var(--border); border-radius: .35rem; background: var(--bg-surface); color: var(--text); font-size: .8rem; }
 </style>

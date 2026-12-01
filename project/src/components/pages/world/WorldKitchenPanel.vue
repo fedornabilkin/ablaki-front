@@ -64,7 +64,7 @@ world-panel.kitchen-panel(:aria-label="state?.offer ? 'Меню столовой
         n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="!writable || !open || runner.busy.value || !!runner.pending.value || loading" @click="eat(state.offer.code, true)") Купить и поесть
     .kitchen-menu(v-if="state.elixir")
       article
-        strong Эликсир автоматизации
+        strong Эликсир самостоятельности
         span {{ state.elixir.seconds / 3600 }} ч автономной работы · {{ formatExactCredits(state.elixir.price) }} Cr
         n-button(:theme-overrides="worldActionButtonTheme" :disabled="!writable || runner.busy.value || !!runner.pending.value || loading" @click="eat(undefined, false, true)") Купить эликсир
     h4(v-if="state.offer") Еда из своего рюкзака

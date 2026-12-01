@@ -10,7 +10,7 @@ import { parseMining } from '../src/services/api/worldMining';
 import { build, gatherState, startOverview, templates } from '../src/services/api/simpleWorld';
 import { loadCharacterOverview, parseProgression } from '../src/services/api/worldCharacter';
 import { explorationPredecessors } from '../src/entities/world/mapSelection';
-import { narrateActivity, opportunityLink } from '../src/entities/world/activityStory';
+import { narrateActivity } from '../src/entities/world/activityStory';
 import { parseActivityPage, activityStream } from '../src/services/api/worldActivity';
 import { notificationBadge, parseNotification } from '../src/services/api/notificationCenter';
 import { configureApiSession } from '../src/services/httpClient';
@@ -77,7 +77,7 @@ it('clears the previous account and ignores its late activity response', async (
   finishOld(parseActivityPage(activityPageFixture));
   await Promise.resolve(); await nextTick();
   expect(feed.items.value).toEqual([]);
-  expect(feed.pending.value).toEqual([]);
+  expect(feed.freshIds.value.size).toBe(0);
   scope.stop();
 });
 
@@ -85,8 +85,36 @@ const activityFixture = { id: 'event-1:object', cursor: 1, version: 1, type: 'wo
   node_id: 2, world_id: 1, node_name: 'Шахта', actor: { id: 3, name: '<b>demix</b>' },
   items: [{ code: 'stone', name: 'Камень', quantity: 2 }, { code: 'ore', name: 'Руда', quantity: 1 }] };
 const activityPageFixture = { items: [activityFixture], cursor: 1, next_cursor: null, reset: false, stream_enabled: true };
+it('shows a descendant in an empty chronicle, retains it during pagination and replaces it over the socket', async () => {
+  const first = { ...activityFixture, id: 'first:object', cursor: 2 };
+  const later = { ...activityFixture, id: 'later:object', cursor: 3 };
+  const socket = vi.spyOn(await import('../src/services/worldSocket'), 'subscribeSocket').mockReturnValue(() => {});
+  const pages = vi.spyOn(activityApi, 'activityHistory')
+    .mockResolvedValueOnce(parseActivityPage({ ...activityPageFixture, items: [], spotlight: first, cursor: 2, next_cursor: '2:1' }))
+    .mockResolvedValueOnce(parseActivityPage(activityPageFixture));
+  const scope = effectScope();
+  try {
+    const feed = scope.run(() => useWorldActivity(ref('world'), ref(1), ref(1), ref(1)))!;
+    await nextTick();
+    expect(feed.items.value.map(event => event.id)).toEqual([first.id]);
+    await feed.more();
+    expect(feed.items.value.map(event => event.id)).toEqual([first.id, activityFixture.id]);
+    const receive = socket.mock.calls[0][2];
+    receive({ ...activityPageFixture, items: [], spotlight: later, cursor: 3 });
+    expect(feed.items.value.map(event => event.id)).toEqual([later.id, activityFixture.id]);
+    expect(feed.freshIds.value.has(later.id)).toBe(true);
+    feed.markSeen(later.id);
+    receive({ ...activityPageFixture, items: [], spotlight: later, cursor: 3 });
+    expect(feed.freshIds.value.size).toBe(0);
+    receive({ ...activityPageFixture, items: [], spotlight: activityFixture, cursor: 3 });
+    expect(feed.items.value.map(event => event.id)).toEqual([activityFixture.id]);
+    receive({ ...activityPageFixture, items: [], spotlight: null, cursor: 3 });
+    expect(feed.items.value.map(event => event.id)).toEqual([activityFixture.id]);
+  } finally { scope.stop(); pages.mockRestore(); socket.mockRestore(); }
+});
 it('validates activity version, scope fields and actual multi-resource output without interpreting HTML', () => {
   const page = parseActivityPage(activityPageFixture);
+  expect(parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, display_mode: 'force' }] }).items[0].display_mode).toBe('force');
   expect(page.items[0].rank).toBeUndefined();
   for (const rank of [1, 2, 3, 4]) {
     expect(parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, rank }] }).items[0].rank).toBe(rank);
@@ -132,20 +160,19 @@ it('distinguishes a shared labor fund, a stock arrival and a priced offer', () =
     { type: 'world.mine.stock-arrived', resource }, { type: 'world.sale.listed', resource, unit_price: '0.0125' },
   ].map((details, i) => ({ ...activityFixture, id: String(i), node_name: 'У реки', items: [], actor: null, ...details }));
   const { items } = parseActivityPage({ ...activityPageFixture, items: rows });
-  expect(items.map(event => opportunityLink(event.type))).toEqual(['Посмотреть условия стройки', 'Посмотреть условия ремонта', 'Посмотреть запасы склада', 'Посмотреть товары и цены']);
   const stories = items.map(narrateActivity);
   expect(stories[0]).toContain('10 Cr');
   expect(stories[1]).toContain('2,5 Cr');
   expect(stories[2]).toContain('новый ресурс — «Железная руда»');
   expect(stories[2]).not.toContain('цен');
-  expect(stories[3]).toContain('цена за единицу — 0,0125 Cr');
+  expect(stories[3]).toContain('За штуку просят 0,0125 Cr');
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...rows[3], unit_price: '-1' }] })).toThrow();
 });
 it.each([
-  ['world.character.arrived', 'Стоянка бота', 'demix приходит на стоянку бота.'],
-  ['world.character.departed', 'Стоянка бота', 'demix покидает стоянку бота.'],
-  ['world.character.arrived', 'У реки', 'demix приходит в локацию «У реки».'],
-  ['world.character.departed', 'У реки', 'demix покидает локацию «У реки».'],
+  ['world.character.arrived', 'Стоянка бота', 'На стоянку бота приходит demix.'],
+  ['world.character.departed', 'Стоянка бота', 'demix оставляет позади стоянку бота.'],
+  ['world.character.arrived', 'У реки', '«У реки» встречает путника по имени demix.'],
+  ['world.character.departed', 'У реки', 'demix оставляет позади «У реки».'],
 ])('narrates %s at %s from a movement fact', (type, node_name, story) => {
   const fact = { ...activityFixture, type, node_name, rank: 4, actor: { id: 1, name: 'demix' }, items: [] };
   const [event] = parseActivityPage({ ...activityPageFixture, items: [fact] }).items;
@@ -157,7 +184,6 @@ it('narrates a canteen invitation with its meal, location, dish and exact price'
   const page = (row: typeof fact) => parseActivityPage({ ...activityPageFixture, items: [row] }).items[0];
   const event = page(fact);
   expect(narrateActivity(event)).toBe('В столовой «У реки» накрыли столы к обеду. В меню — «Печёная морковь», 8 Cr за порцию.');
-  expect(opportunityLink(event.type)).toBe('Посмотреть меню столовой');
   expect(() => page({ ...fact, ends_at: 20 })).toThrow();
   expect(() => page({ ...fact, meal_code: 'unknown' })).toThrow();
 });

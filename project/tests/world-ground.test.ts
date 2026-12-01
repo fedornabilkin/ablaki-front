@@ -51,6 +51,6 @@ describe('public ground', () => {
     const event = parseActivity({ id: 'evt', cursor: 9, version: 1, type: 'world.dump.scavenged', server_time: 100,
       node_id: 11, world_id: 1, node_name: 'Общественная свалка', actor: { id: 9, name: 'demix' },
       items: [{ code: 'classic-plank', name: 'Доска', quantity: 2 }] });
-    expect(narrateActivity(event)).toContain('demix побирается на общественной свалке');
+    expect(narrateActivity(event)).toContain('demix перебирает вещи на общественной свалке');
   });
 });

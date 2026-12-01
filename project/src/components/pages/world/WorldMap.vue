@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserAvatar from '@/components/user/UserAvatar.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
 import { computed, onScopeDispose, ref, watch } from 'vue';
@@ -281,6 +282,8 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .world-map-layout
   .world-map-main
     .world-map-window
+      .world-map-owner(v-if="node.owner?.user" role="group" aria-label="Владелец карты")
+        user-avatar(:user="node.owner.user" :size="30" :show-rating="false")
       .map-opening-indicator(v-if="openingNode !== null" role="status" aria-live="polite" aria-busy="true")
         n-spin(size="small")
         span Открываем объект…
@@ -318,7 +321,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
           text(v-else-if="myCampsite(child)" :x="size / 2" y="69" text-anchor="middle" class="map-home-label") Ваша стоянка
           text(v-else-if="statuses[child.status]" :x="size / 2" y="69" text-anchor="middle" class="map-cell-status") {{ statuses[child.status] }}
           text(x="7" y="82" class="map-coordinate") {{ child.coordinates.x }}, {{ child.coordinates.y }}
-          g(v-if="presence?.[child.id] ?? child.presence_count" :aria-label="`Сейчас здесь: ${presence?.[child.id] ?? child.presence_count}`")
+          g(v-if="(presence?.[child.id] ?? child.presence_count) !== undefined" :aria-label="`Персонажей в объекте и его ветке: ${presence?.[child.id] ?? child.presence_count}`")
             font-awesome-icon(icon="users" x="56" y="72" width="12" height="12" aria-hidden="true")
             text(x="70" y="82" class="map-coordinate") {{ presence?.[child.id] ?? child.presence_count }}
           circle(v-if="locationId === undefined ? child.is_here : locationId === child.id" cx="12" cy="13" r="5" class="map-location" aria-label="Вы здесь")
@@ -391,7 +394,8 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 
 <style scoped>
 .map-cultivation { padding-top: .75rem; border-top: 1px solid var(--border); }.map-predecessor-notice { font-size: .8rem; color: var(--text-muted); }
-.world-map-window { position: relative; }.map-opening-indicator { position: absolute; z-index: 2; top: .65rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; padding: .6rem .9rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); color: var(--text); box-shadow: 0 4px 16px #0003; white-space: nowrap; pointer-events: none; }
+.world-map-owner { grid-row: 1; justify-self: start; font-size: .8125rem; }
+.world-map-window { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); }.map-opening-indicator { position: absolute; z-index: 2; top: .65rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; padding: .6rem .9rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); color: var(--text); box-shadow: 0 4px 16px #0003; white-space: nowrap; pointer-events: none; }
 .map-cell-information :deep(.map-selection-help) { position: absolute; right: 0; top: 0; }.map-cell-information:has(.map-selection-help) { padding-right: 1.8rem; }
 .world-map-layout { display: grid; gap: .75rem; align-items: start; min-width: 0; }
 .world-map-side { display: grid; gap: .75rem; min-width: 0; }
@@ -401,7 +405,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .world-map-main { min-width: 0; display: grid; gap: .65rem; }
 .world-map-window { height: auto; aspect-ratio: 1; max-height: 32rem; padding: .5rem; border-block: 1px solid var(--border); background: linear-gradient(145deg, var(--bg-base), var(--bg-surface)); overflow: hidden; }
 .world-map-shortcuts { padding-inline: .75rem; }
-.world-map-board { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; user-select: none; }
+.world-map-board { grid-row: 2; min-height: 0; display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; user-select: none; }
 .world-map-board:focus, .map-object:focus { outline: none; }
 .world-map-board:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .map-object:focus-visible rect { stroke-width: 4; }

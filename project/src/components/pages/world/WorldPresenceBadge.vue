@@ -2,7 +2,7 @@
 defineProps<{ count: number; here?: boolean }>();
 </script>
 <template lang="pug">
-span.world-presence(:title="`${here ? 'Вы здесь. ' : ''}Сейчас здесь: ${count}`" :aria-label="`${here ? 'Вы здесь. ' : ''}Сейчас здесь: ${count}`")
+span.world-presence(:title="`${here ? 'Вы здесь. ' : ''}Персонажей в объекте и его ветке: ${count}`" :aria-label="`${here ? 'Вы здесь. ' : ''}Персонажей в объекте и его ветке: ${count}`")
   span.location-dot(v-if="here" aria-hidden="true")
   span.world-presence-label(v-if="here") Вы здесь
   font-awesome-icon(icon="users" aria-hidden="true")

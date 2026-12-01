@@ -10,7 +10,12 @@ export const phases: Record<string, string> = {
   tool_repaired: 'Починил инструмент', missing_tool: 'Нужен исправный инструмент', blocked: 'Работа временно недоступна',
   no_elixir: 'Эликсиры закончились', dose: 'Использовал эликсир', hired: 'Занял рабочее место',
   source_completed: 'Завершил партию добычи', build_completed: 'Завершил строительные работы',
-  elixir_received: 'Получил эликсир автоматизации',
+  elixir_received: 'Получил эликсир самостоятельности',
+  supply_travel: 'Идёт за ежедневными ресурсами', gather: 'Собрал ежедневные ресурсы',
+  food_travel: 'Идёт за продуктами или к месту работы с едой', dig: 'Вскопал грядку', sow: 'Посадил семена',
+  water: 'Полил грядку', harvest: 'Собрал урожай', cancel: 'Убрал погибший урожай', cook: 'Приготовил еду',
+  make_seeds: 'Подготовил семена', fetch_harvest: 'Забрал продукты со склада', crop_growing: 'Ждёт созревания урожая',
+  food_recovery: 'Ждёт следующего безопасного приёма пищи', needs_help: 'Нужна помощь игрока', resumed: 'Вернулся к самостоятельным действиям',
   build_paid: 'Оплата строительных работ', repair_paid: 'Оплата ремонта',
   released: 'Рабочее место освобождено', paused: 'Автоматизация приостановлена',
 };
@@ -19,13 +24,13 @@ export function parseAutomation(value: unknown) {
   if (r.enabled === false) return null;
   if (r.enabled !== true || typeof r.phase !== 'string' || !Array.isArray(r.diary) || r.diary.length > 30) throw new Error('invalid-world-response');
   const node = (v: unknown) => v == null ? null : integer(v, 1);
-  return { doses: integer(r.doses), until: integer(r.until_at), phase: r.phase, job: node(r.job_node), serverTime: integer(r.server_time),
+  return { doses: integer(r.doses), until: integer(r.until_at), phase: r.phase, job: node(r.job_node), jobName: typeof r.job_name === 'string' ? r.job_name : undefined, serverTime: integer(r.server_time),
     diary: r.diary.map(value => {
       const row = record(value);
       if (typeof row.kind !== 'string') throw new Error('invalid-world-response');
       const facts = row.facts ? record(row.facts) : {};
       return { quantity: facts.quantity == null ? null : integer(facts.quantity, 1),
-        earned: facts.earned_cr == null ? null : creditAmount(facts.earned_cr), kind: row.kind, at: integer(row.created_at), node: node(row.node_id) };
+        earned: facts.earned_cr == null ? null : creditAmount(facts.earned_cr), kind: row.kind, at: integer(row.created_at), node: node(row.node_id), nodeName: typeof row.node_name === 'string' ? row.node_name : undefined };
     }) };
 }
 export async function loadAutomation() {

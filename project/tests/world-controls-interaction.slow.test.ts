@@ -77,7 +77,7 @@ vi.mock('../src/services/api/worldGarden', () => ({ loadGarden: mocks.garden, pr
 vi.mock('../src/services/api/worldEquipmentExpansion', () => ({ loadEquipmentExpansion: mocks.equipment, previewEquipmentExpansion: mocks.equipmentPreview }));
 vi.mock('../src/services/api/worldCultivation', () => ({ loadCultivation: mocks.cultivation, loadCrops: mocks.crops, previewCultivation: mocks.cultivationPreview }));
 vi.mock('../src/services/api/worldCampsite', () => ({ loadCampsiteSupplies: mocks.supplies, previewCampsiteSupplies: mocks.suppliesPreview }));
-vi.mock('../src/services/api/world', () => ({ loadWorldChildren: mocks.children, loadWorldNavigation: mocks.navigation, loadWorldOnboarding: mocks.onboarding, loadExplorer: mocks.explorer, previewProfession: async () => quote, previewMapCells: mocks.mapPreview, worldError: () => 'Ошибка запроса' }));
+vi.mock('../src/services/api/world', async (original) => ({ ...await original<typeof import('../src/services/api/world')>(), loadWorldChildren: mocks.children, loadWorldNavigation: mocks.navigation, loadWorldOnboarding: mocks.onboarding, loadExplorer: mocks.explorer, previewProfession: async () => quote, previewMapCells: mocks.mapPreview, worldError: () => 'Ошибка запроса' }));
 
 clientView(WorldMiningPanel, 'components/pages/world/WorldMiningPanel.vue');
 clientView(WorldHeroGather, 'components/pages/world/WorldHeroGather.vue');
@@ -129,7 +129,8 @@ beforeEach(() => {
 });
 afterEach(() => { apps.forEach(app => app.unmount()); apps = []; vi.useRealTimers(); vi.unstubAllGlobals(); });
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
-it('renders the chronicle as plain text with exact quantities in the details', async () => {
+it('renders one plain-text row per event with a timestamp and an icon to change scope', async () => {
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
   const history = vi.spyOn(activityApi, 'activityHistory').mockResolvedValue({
     items: [{ id: 'event-1:object', cursor: 1, version: 1, server_time: 100, type: 'world.source.completed',
       node_id: 4, node_name: 'Шахта', actor: { id: 7, name: '<b>demix</b>' }, rank: 3,
@@ -141,16 +142,59 @@ it('renders the chronicle as plain text with exact quantities in the details', a
   try {
     const view = mount(WorldActivityPanel, () => ({ nodeId: 4, session: 1, owner: 7 }));
     await flushView();
-    const narrative = findView(view.root, n => n.tag === 'p')!;
+    const narrative = findView(view.root, n => n.props.class === 'event-story' && viewText(n).includes('demix'))!;
     expect(viewText(narrative)).toContain('<b>demix</b> заканчивает работу');
     expect(narrative.props.innerHTML).toBeUndefined();
-    const details = findView(view.root, n => n.tag === 'details')!;
-    expect(viewText(details)).toContain('Камень × 2');
-    expect(viewText(details)).toContain('Ранг 3');
-    expect(viewText(findView(view.root, n => n.props.to === '/world/nodes/8#map')!)).toContain('Посмотреть условия стройки');
-    expect(viewText(findView(view.root, n => n.props.href === '#map')!)).toContain('Посмотреть запасы склада');
+    expect(findView(view.root, n => n.tag === 'ol')!.children.filter(n => n.tag === 'li')).toHaveLength(3);
+    expect(findView(view.root, n => n.tag === 'time')!.props.datetime).toBe(new Date(102000).toISOString());
+    expect(findView(view.root, n => n.tag === 'details' || n.props.to || n.props.href)).toBeUndefined();
+    const toggle = findView(view.root, n => n.props['aria-label'] === 'Личная хроника')!;
+    await toggle.props.onClick(); await flushView();
+    expect(history.mock.lastCall?.[0]).toBe('personal');
   } finally { history.mockRestore(); }
 });
+it('shows live public stories immediately and fades them only after a visible reading interval', async () => {
+  vi.useFakeTimers();
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('document', doc);
+  let onIntersection: (changes: { target: object; isIntersecting: boolean; intersectionRatio: number }[]) => void;
+  const observe = vi.fn();
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: typeof onIntersection) { onIntersection = callback; }
+    observe = observe; unobserve = vi.fn(); disconnect = vi.fn();
+  });
+  const page = { items: [], cursor: 0, next_cursor: null, reset: false, stream_enabled: true };
+  const history = vi.spyOn(activityApi, 'activityHistory').mockResolvedValue(page);
+  const socket = vi.spyOn(await import('../src/services/worldSocket'), 'subscribeSocket').mockReturnValue(() => {});
+  try {
+    const view = mount(WorldActivityPanel, () => ({ publicFeed: true, session: 0 }));
+    await flushView();
+    expect(history.mock.calls[0].slice(0, 2)).toEqual(['chronicle', null]);
+    expect(findView(view.root, n => n.props['aria-label'] === 'Личная хроника')).toBeUndefined();
+    const receive = socket.mock.calls[0][2];
+    const batch = { ...page, cursor: 5, items: [{ id: 'five', cursor: 5, version: 1, type: 'world.character.arrived', server_time: 100,
+      node_id: 4, world_id: 1, node_name: 'Стоянка бота', actor: { id: 2, name: 'demix' }, items: [] }] };
+    receive(batch); await flushView();
+    const row = findView(view.root, n => n.tag === 'li')!;
+    expect(viewText(row)).toContain('На стоянку бота приходит demix.');
+    const startOfStory = findView(row, n => n.tag === 'time')!;
+    expect(observe).toHaveBeenCalledWith(startOfStory);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(row.props.class).toContain('is-new');
+    onIntersection!([{ target: startOfStory, isIntersecting: true, intersectionRatio: 1 }]);
+    await vi.advanceTimersByTimeAsync(750);
+    doc.visibilityState = 'hidden'; doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(row.props.class).toContain('is-new');
+    doc.visibilityState = 'visible'; doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(1500); await flushView();
+    expect(row.props.class).not.toContain('is-new');
+    receive(batch); await flushView();
+    expect(row.props.class).not.toContain('is-new');
+    expect(findView(view.root, n => n.tag === 'ol')!.children.filter(n => n.tag === 'li')).toHaveLength(1);
+  } finally { history.mockRestore(); socket.mockRestore(); }
+});
+
 describe('selected object child thumbnails', () => {
   const page = (items: WorldNode[], total = items.length) => ({ items, total, pageSize: 8, currentPage: 1, pageCount: Math.ceil(total / 8) });
   it('hides the preview for an empty object without a request', async () => {
@@ -1209,7 +1253,8 @@ describe('topic 82 world controls', () => {
     expect(viewText(claim)).not.toContain('Собрать');
     claim.props.onClick(); await flushView();
     expect(mocks.runner.submit).toHaveBeenCalledWith('objects/1/gather');
-    expect(viewText(view.root)).toContain('Получено: Бревно ×14');
+    expect(viewText(view.root)).toContain('Сырьё собрано в рюкзак.');
+    expect(findView(view.root, n => n.tag === 'li' && n.props['aria-label'] === 'Бревно ×14')).toBeDefined();
     const cooldown = findView(view.root, n => n.tag === 'button' && String(n.props['aria-label']).startsWith('Сырьё собрано.'))!;
     expect(viewText(cooldown).trim()).toMatch(/^\d{2}:\d{2}:\d{2}$/);
   });

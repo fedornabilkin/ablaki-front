@@ -33,16 +33,6 @@ function describeResource(item: NonNullable<Activity['items']>[number]): string 
   return item.quantity === 1 ? name : `${name} (${item.quantity} ед.)`;
 }
 
-export function opportunityLink(type: string): string | undefined {
-  switch (type) {
-    case 'world.build.hiring': return 'Посмотреть условия стройки';
-    case 'world.repair.hiring': return 'Посмотреть условия ремонта';
-    case 'world.mine.stock-arrived': return 'Посмотреть запасы склада';
-    case 'world.canteen.serving': return 'Посмотреть меню столовой';
-    case 'world.sale.listed': return 'Посмотреть товары и цены';
-  }
-}
-
 function priceText(amount: string): string {
   return amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',') + ' Cr';
 }
@@ -50,33 +40,39 @@ function priceText(amount: string): string {
 /** Narrate the visible fact in the historical present. Keep the same reading on replay. */
 export function narrateActivity(event: Activity): string {
   const place = event.node_name ? `«${event.node_name}»` : '';
+  const traveler = event.actor?.name || 'Путник';
   const site = place ? `на участке ${place}` : 'на участке';
   const contents = list.format((event.items ?? []).map(describeResource));
   // Event IDs survive pagination, reconnects and changes to the delivery cursor.
   const alternate = Array.from(event.id).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1;
   switch (event.type) {
+    case 'world.supply.gathered':
+      return `${traveler} пополняет дорожные припасы${place ? ' на стоянке ' + place : ''}.${contents ? ' В рюкзаке прибавилось запасов — ' + contents + '.' : ''}`;
     case 'world.dump.scavenged':
-      return `${event.actor?.name || 'Кто-то'} побирается на общественной свалке. Сегодняшняя добыча — ${contents}.`;
+      return `${traveler} перебирает вещи на общественной свалке.${contents ? ' Среди них есть находка — ' + contents + '.' : ''}`;
     case 'world.item.found':
-      return `${place ? 'У объекта ' + place : 'В пути'} вам попадается находка. В рюкзак отправляется ${contents}.`;
+      return `${traveler} замечает находку${place ? ' у места ' + place : ' в пути'}.${contents ? ' Теперь в рюкзаке — ' + contents + '.' : ''}`;
     case 'world.item.left':
-      return `${place ? 'У объекта ' + place : 'В пути'} вам попадается ${contents}. В рюкзаке тесно, и находка остаётся на земле.`;
+      return `${traveler} замечает на земле находку${place ? ' у места ' + place : ''}. В рюкзаке тесно${contents ? ', и на земле остаётся добыча — ' + contents : ', и находку приходится оставить'}.`;
     case 'world.item.lost':
-      return `${place ? 'По дороге к объекту ' + place : 'В пути'} из полного рюкзака выпадает ${contents}. Вещь осталась у места прибытия.`;
+      return `${traveler} теряет часть поклажи${place ? ' по дороге к месту ' + place : ' в пути'}.${contents ? ' Там, где закончился путь, осталась потеря — ' + contents + '.' : ''}`;
     case 'world.character.arrived':
     case 'world.character.departed': {
-      const who = event.actor?.name || 'Персонаж';
       const camp = /^стоянка(\s.*|$)/iu.exec(event.node_name ?? '');
-      const location = camp ? `стоянку${camp[1]}` : `локацию${place ? ' ' + place : ''}`;
-      if (event.type === 'world.character.departed') return `${who} покидает ${location}.`;
-      return `${who} приходит ${camp ? 'на' : 'в'} ${location}.`;
+      if (event.type === 'world.character.departed') {
+        const behind = camp ? 'стоянку' + camp[1] : place || 'место привала';
+        return `${traveler} оставляет позади ${behind}.`;
+      }
+      if (camp) return `На стоянку${camp[1]} приходит ${traveler}.`;
+      if (!place) return `${traveler} добирается до места назначения.`;
+      return alternate ? `${place} встречает путника по имени ${traveler}.` : `${traveler} добирается до цели — ${place}.`;
     }
     case 'world.build.hiring':
     case 'world.repair.hiring': {
       const location = place ? ` ${place}` : '';
-      const opening = event.type === 'world.build.hiring' ? `На стройплощадке${location} открыли набор помощников.`
-        : `Для ремонта объекта${location} понадобились помощники.`;
-      const pay = event.labor_budget ? ` На оплату выделено ${priceText(event.labor_budget)}. Доля помощника зависит от выполненной работы.` : '';
+      const opening = event.type === 'world.build.hiring' ? `На стройке${location} ждут тех, кто готов взяться за работу.`
+        : `Для ремонта${location} ищут умелые руки.`;
+      const pay = event.labor_budget ? ` На всех отложено ${priceText(event.labor_budget)}. Каждый получит долю за свой труд.` : '';
       return opening + pay;
     }
     case 'world.mine.stock-arrived': {
@@ -93,8 +89,8 @@ export function narrateActivity(event: Activity): string {
     }
     case 'world.sale.listed': {
       const resource = event.resource?.name || event.resource?.code;
-      const offer = resource && event.unit_price ? ` Товар — «${resource}», цена за единицу — ${priceText(event.unit_price)}.` : '';
-      return `В продаже${place ? ' на складе ' + place : ''} появилась новая партия.${offer}`;
+      const offer = resource && event.unit_price ? ` Теперь здесь можно купить «${resource}». За штуку просят ${priceText(event.unit_price)}.` : '';
+      return `На складе${place ? ' ' + place : ''} выставили на продажу новую партию.${offer}`;
     }
     case 'world.source.completed': {
       const who = event.actor?.name;
@@ -114,7 +110,7 @@ export function narrateActivity(event: Activity): string {
     case 'world.construction.started':
       return place ? `На карте появляется новая стройплощадка — ${place}.` : 'На карте появляется новая стройплощадка.';
     case 'world.repair.started':
-      return place ? `Приходит черёд ремонта. Для объекта ${place} открыт заказ на работы.` : 'Открыт новый заказ на ремонт.';
+      return place ? `Пришло время привести в порядок ${place}. Здесь открыт заказ на работы.` : 'Открыт новый заказ на ремонт.';
     case 'world.building.repaired':
       return place ? `Ремонт позади. ${place} снова в порядке.` : 'Ремонт позади. Прочность объекта восстановлена.';
     case 'world.crop.dig':

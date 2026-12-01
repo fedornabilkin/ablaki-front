@@ -1,4 +1,4 @@
-type Channel = 'world' | 'object' | 'inbox' | 'presence' | 'online';
+type Channel = 'world' | 'object' | 'personal' | 'chronicle' | 'inbox' | 'presence' | 'online';
 type Subscription = {
   channel: Channel;
   params: () => { node?: number; after?: number };
@@ -8,12 +8,14 @@ type Subscription = {
 const subscriptions = new Map<number, Subscription>();
 let token = '', socket: WebSocket | null = null, ready = false, sequence = 0, failures = 0;
 let retry: ReturnType<typeof setTimeout> | undefined, pulseTimer: ReturnType<typeof setInterval> | undefined;
-let lastActivity = 0, lastPulse = 0;
+let lastActivity = 0, lastPulse = 0, lastVisit = 0;
 const noteActivity = () => { lastActivity = Date.now(); };
 function pulse() {
-  if (!ready || document.visibilityState !== 'visible' || Date.now() - lastPulse < 15000) return;
+  if (!token || !ready || document.visibilityState !== 'visible' || Date.now() - lastPulse < 15000) return;
   lastPulse = Date.now();
-  send({ op: 'pulse', active: lastPulse - lastActivity < 300000 });
+  const visit = lastActivity > lastVisit && lastPulse - lastVisit >= 60000;
+  send({ op: 'pulse', active: lastPulse - lastActivity < 300000, visit });
+  if (visit) lastVisit = lastPulse;
 }
 function visibility() { if (document.visibilityState === 'visible') { noteActivity(); pulse(); } }
 function send(frame: object) {
@@ -24,13 +26,13 @@ function subscribe(key: number, entry: Subscription) {
 }
 function connect() {
   retry = undefined;
-  if (!token || socket || !subscriptions.size || typeof WebSocket === 'undefined') return;
+  if (socket || !subscriptions.size || typeof WebSocket === 'undefined') return;
   const url = new URL('/world-socket', window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = new WebSocket(url);
   socket = ws;
   const deadline = setTimeout(() => { if (!ready && socket === ws) ws.close(); }, 12000);
-  ws.onopen = () => { if (socket === ws) send({ op: 'auth', token }); };
+  ws.onopen = () => { if (socket === ws) send(token ? { op: 'auth', token } : { op: 'guest' }); };
   ws.onmessage = event => {
     if (socket !== ws) return;
     try {
@@ -61,7 +63,7 @@ export function setSocketSession(next: string) {
   clearTimeout(retry); retry = undefined; clearInterval(pulseTimer);
   const old = socket; socket = null; ready = false; old?.close();
   for (const entry of subscriptions.values()) entry.down(true);
-  subscriptions.clear(); token = next; failures = 0;
+  subscriptions.clear(); token = next; failures = 0; lastVisit = 0;
   if (typeof window === 'undefined') return;
   for (const event of ['pointerdown', 'keydown', 'scroll']) window.removeEventListener(event, noteActivity);
   document.removeEventListener('visibilitychange', visibility);
@@ -73,7 +75,7 @@ export function setSocketSession(next: string) {
 }
 
 export function subscribeSocket(channel: Channel, params: Subscription['params'], receive: Subscription['receive'], down: Subscription['down']) {
-  if (!token) return () => {};
+  if (!token && channel !== 'online' && channel !== 'chronicle') return () => {};
   const key = ++sequence, entry = { channel, params, receive, down };
   subscriptions.set(key, entry);
   if (ready) subscribe(key, entry); else if (!socket && !retry) connect();

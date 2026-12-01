@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { NButton, NPopover, NAlert } from 'naive-ui';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import { faBell, faCheckDouble, faGear, faRotateRight } from '@fortawesome/free-solid-svg-icons';
@@ -7,6 +7,7 @@ import { notificationBadge } from '@/services/api/notificationCenter';
 import { useNotificationInbox } from '@/store/notificationInbox';
 import NotificationItem from '@/components/user/NotificationItem.vue';
 const inbox = useNotificationInbox();
+const visibleItems = computed(() => inbox.items.filter(item => item.type !== 'absence' || item.read_at === null));
 const panel = ref<HTMLElement | null>(null), button = ref<InstanceType<typeof NButton> | null>(null);
 watch(() => inbox.open, value => { if (value) void nextTick(() => panel.value?.focus()); });
 function close() { inbox.open = false; void nextTick(() => button.value?.$el?.focus()); }
@@ -15,7 +16,7 @@ function close() { inbox.open = false; void nextTick(() => button.value?.$el?.fo
 n-popover(v-if="inbox.owner" v-model:show="inbox.open" trigger="click" placement="bottom-end" :show-arrow="false" :content-style="{ padding: 0 }")
   template(#trigger)
     n-button.bell-button(ref="button" quaternary circle :aria-label="`Уведомления: ${inbox.count} непрочитанных`" :aria-expanded="inbox.open")
-      span.bell-symbol(aria-hidden="true")
+      span.bell-symbol(:class="{ 'has-unread': inbox.count > 0 }" aria-hidden="true")
         font-awesome-icon(:icon="faBell")
         span.notification-badge(v-if="inbox.count") {{ notificationBadge(inbox.count) }}
   section.notification-panel(ref="panel" tabindex="-1" aria-label="Уведомления" @keydown.esc.stop.prevent="close")
@@ -29,14 +30,15 @@ n-popover(v-if="inbox.owner" v-model:show="inbox.open" trigger="click" placement
     n-button(v-if="inbox.loadError" circle size="small" title="Повторить загрузку уведомлений" aria-label="Повторить загрузку уведомлений" :loading="inbox.loading" @click="inbox.load()")
       template(#icon)
         font-awesome-icon(:icon="faRotateRight" aria-hidden="true")
-    p(v-if="!inbox.items.length && !inbox.loading && !inbox.loadError") Уведомлений пока нет.
-    notification-item(v-for="item in inbox.items" :key="item.id" :item="item" @navigate="inbox.open = false")
+    p(v-if="!visibleItems.length && !inbox.loading && !inbox.loadError") Уведомлений пока нет.
+    notification-item(v-for="item in visibleItems" :key="item.id" :item="item" @navigate="inbox.open = false")
     n-button(v-if="inbox.next" size="small" :loading="inbox.loading" @click="inbox.load(true)") Показать ещё
     router-link.all-link(to="/notification" @click="inbox.open = false") Все уведомления
 </template>
 <style scoped>
 .bell-button { width: 2.75rem; height: 2.75rem; }
-.bell-symbol { position: relative; display: inline-flex; font-size: 1.5rem; }
+.bell-symbol { position: relative; display: inline-flex; font-size: 1rem; }
+.bell-symbol.has-unread { font-size: 1.5rem; }
 .notification-badge { position: absolute; top: -.45rem; right: -.65rem; display: grid; place-items: center; min-width: 1.125rem; height: 1.125rem; padding-inline: .18rem; box-sizing: border-box; border-radius: 999px; background: #c62837; color: white; box-shadow: 0 0 0 2px var(--bg-surface); font-size: .6875rem; font-weight: 700; line-height: 1; }
 .notification-panel { box-sizing: border-box; width: min(25rem, calc(100vw - 2rem)); max-height: min(70dvh, 40rem); padding: .5rem .75rem; overflow-y: auto; overscroll-behavior-y: contain; overflow-wrap: anywhere; }
 .notification-heading { display: flex; align-items: center; gap: .25rem; padding-bottom: .35rem; }

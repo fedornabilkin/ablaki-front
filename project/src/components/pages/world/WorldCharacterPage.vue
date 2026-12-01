@@ -88,12 +88,11 @@ main.container.character-page
     section.character-card(v-if="membership")
       h2 Заселение и ночлег
       p {{ membership.joined ? 'В мире с ' + date(membership.joined_at) : 'Вы ещё не вступили в мир' }}
-      p(v-if="home") Стоянка №{{ home }}
       nav.character-residence(v-if="residence" aria-label="Место жительства")
         router-link(v-for="place in [...residence.breadcrumbs, residence.node]" :key="place.id" :to="`/world/nodes/${place.id}`") {{ place.label }}
       p(v-if="mvp") Личный баланс: #[world-credits(:value="mvp.personalCredits ?? '0'")]
       p(v-if="mvp?.targetStartCredits") Стартовые средства: #[world-credits(:value="mvp.targetStartCredits")] · {{ mvp.starterPaid ? 'получены' : 'ещё не получены' }}
-      router-link(v-if="housing?.current" :to="`/world/nodes/${housing.current.node_id}`") Ночлег: {{ housing.current.kind === 'house' ? 'дом' : 'шалаш' }} №{{ housing.current.node_id }}
+      router-link(v-if="housing?.current" :to="`/world/nodes/${housing.current.node_id}`") Ночлег: {{ housing.current.node_name || (housing.current.kind === 'house' ? 'дом' : 'шалаш') }}
       p(v-else) Ночлег не назначен.
       template(v-if="nights?.enabled")
         p {{ nights.protection_forecast ? 'Ближайшая ночь защищена' : 'Для ближайшей ночи нужна защита' }}

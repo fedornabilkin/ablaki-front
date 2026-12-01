@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import WorldHero from './WorldHero.vue';
-import WorldAbsence from './WorldAbsence.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
 
 import WorldGround from './WorldGround.vue';
@@ -13,7 +12,6 @@ import WorldActionBar from './WorldActionBar.vue';
 import WorldNextGoal from './WorldNextGoal.vue';
 import WorldWorkspace from './WorldWorkspace.vue';
 import type { MvpState } from '@/services/api/worldMvp';
-import UserAvatar from '@/components/user/UserAvatar.vue';
 import WorldWorkspaceNav from './WorldWorkspaceNav.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
 import { computed, onScopeDispose, ref, watch } from 'vue';
@@ -202,7 +200,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   template(v-else)
     n-alert(closable v-if="world.error" type="error" role="alert") {{ world.error }}
     world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? `/world/nodes/${world.node.parent_id}` : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
-      world-presence-badge(v-if="presence.enabled.value && world.node.id === presenceNode" :count="presence.counts.value[world.node.id] || 0" :here="presence.current.value?.node_id === world.node.id")
+      world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="(presence.current.value ? presence.current.value.node_id === world.node.id : world.node.is_here)")
       span.world-node-reference(:aria-label="`${nodeKind} №${world.node.id}`")
         span.world-node-kind {{ nodeKind }} ·
         | №{{ world.node.id }}
@@ -212,7 +210,6 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
       template(#actions)
         world-page-actions(:node="world.node" @snapshot="progressSnapshot = $event")
         world-node-extensions(slot="header" v-bind="extensionProps" @changed="changed([world.node.id])")
-    world-absence(v-if="owner" :owner="owner" :session="session")
     world-travel(v-if="presence.destination.value && presence.current.value" :current="presence.current.value" :destination="presence.destination.value" :destination-label="world.node.status === 'constructing' ? (parentName || 'стройплощадка') : world.node.label" :server-time="presence.serverTime.value" :busy="presence.busy.value" :error="presence.error.value" @go="presence.go")
     p(v-else-if="presence.error.value" role="alert") {{ presence.error.value }}
     world-ground(v-if="owner && presence.groundEnabled.value && world.capabilities?.storage_v2 && presence.current.value?.node_id === world.node.id" :key="owner + ':' + world.node.id" :node-id="world.node.id" :owner="owner" :session="session" @changed="changed([world.node.id])")
@@ -231,10 +228,6 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
       section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
         .world-panel-heading
-          .world-map-heading
-            .world-map-owner(v-if="world.node.owner?.user" aria-label="Владелец объекта")
-              span.world-owner-label Владелец
-              user-avatar(:user="world.node.owner.user" :size="30" :show-rating="false")
           .world-map-tools
             n-button.world-refresh(size="small" :loading="world.loading" :disabled="world.loading || commandBusy || !!pendingCommand" title="Обновить карту и данные объекта" aria-label="Обновить" @click="changed([world.node.id])")
               template(#icon)
@@ -289,9 +282,6 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 .world-map-panel > .world-panel-heading { padding: .25rem .75rem .65rem; }
 .world-tab-panel { display: grid; gap: 1rem; }
 .world-panel-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; }
-.world-map-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; min-width: 0; }
-.world-map-owner { display: flex; align-items: center; gap: .5rem; min-width: 0; font-size: .8125rem; }
-.world-owner-label { display: none; color: var(--text-muted); }
 .world-map-tools { display: flex; align-items: center; gap: .25rem; margin-left: auto; }
 .world-refresh { min-width: 2.75rem; min-height: 2.75rem; padding-inline: .6rem; }
 .world-refresh :deep(.n-button__icon) { margin-right: 0; }
@@ -311,5 +301,5 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   .world-storage-card { grid-column: 1 / -1; }
   .world-inline-links { display: flex; flex-wrap: wrap; align-items: center; }
 }
-@media(min-width: 64rem) { .world-owner-label, .world-extra-view > span { display: inline; } }
+@media(min-width: 64rem) { .world-extra-view > span { display: inline; } }
 </style>

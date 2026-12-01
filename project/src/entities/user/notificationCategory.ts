@@ -1,6 +1,8 @@
-import { faBell, faHammer, faIndustry, faSeedling, faStar, faTrophy, faUsers } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faClockRotateLeft, faHammer, faIndustry, faSeedling, faStar, faTriangleExclamation, faTrophy, faUsers } from '@fortawesome/free-solid-svg-icons';
 
 const categories = new Map([
+  ['absence', { label: 'За время отсутствия', icon: faClockRotateLeft }],
+  ['autonomy', { label: 'Помощь персонажу', icon: faTriangleExclamation }],
   ['construction', { label: 'Строительство', icon: faHammer }],
   ['cultivation', { label: 'Урожай', icon: faSeedling }],
   ['production', { label: 'Производство', icon: faIndustry }],

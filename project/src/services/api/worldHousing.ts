@@ -10,7 +10,7 @@ export function parseLodgingAssignment(value: unknown) {
   if (value === null) return null;
   const r = record(value);
   if (r.kind !== 'shelter' && r.kind !== 'house') invalid();
-  return { kind: r.kind as 'shelter' | 'house', node_id: id(r.node_id), interval_id: id(r.interval_id), started_at: integer(r.started_at) };
+  return { kind: r.kind as 'shelter' | 'house', node_id: id(r.node_id), node_name: typeof r.node_name === 'string' ? r.node_name : undefined, interval_id: id(r.interval_id), started_at: integer(r.started_at) };
 }
 export async function loadHousing(node: number) {
   const r = record((await readApi(url(node, 'housing'))).data);

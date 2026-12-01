@@ -4,8 +4,8 @@ import config from '@/config/config';
 import { integer, record } from './world';
 
 interface Position { world_id: number; x: number; y: number }
-interface Journey { target_node_id: number; from: Position; to: Position; started_at: number; arrives_at: number }
-export interface CharacterLocation { node_id: number | null; revision: number; position?: Position | null; journey?: Journey | null; speed_m_s?: number }
+interface Journey { target_node_id: number; target_node_name?: string; from: Position; to: Position; started_at: number; arrives_at: number }
+export interface CharacterLocation { node_id: number | null; node_name?: string; revision: number; position?: Position | null; journey?: Journey | null; speed_m_s?: number }
 export interface Destination { node_id: number; position: Position; distance_m: number; duration_seconds: number; speed_m_s: number }
 const url = (node: number) => config.makeApiUrl(`v1/world/nodes/${integer(node, 1)}/presence`);
 function point(value: unknown): Position {
@@ -15,6 +15,7 @@ function point(value: unknown): Position {
 function location(value: unknown): CharacterLocation {
   const row = record(value);
   const current: CharacterLocation = { node_id: row.node_id === null ? null : integer(row.node_id, 1), revision: integer(row.revision) };
+  if (typeof row.node_name === 'string') current.node_name = row.node_name;
   if (row.position !== undefined) {
     current.position = row.position === null ? null : point(row.position);
     current.speed_m_s = integer(row.speed_mm_s, 1) / 1000;
@@ -22,6 +23,7 @@ function location(value: unknown): CharacterLocation {
       const j = record(row.journey);
       const start = integer(j.started_at);
       current.journey = { target_node_id: integer(j.target_node_id, 1), from: point(j.from), to: point(j.to), started_at: start, arrives_at: integer(j.arrives_at, start + 1) };
+      if (typeof j.target_node_name === 'string') current.journey.target_node_name = j.target_node_name;
       if (current.node_id !== null || !current.position || current.position.world_id !== current.journey.from.world_id || current.position.world_id !== current.journey.to.world_id) throw new Error('invalid-presence-response');
     }
   }

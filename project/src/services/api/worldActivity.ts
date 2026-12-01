@@ -3,10 +3,11 @@ import { readApi, streamApi } from '@/services/httpClient';
 import { integer, record } from './world';
 import { investmentAmount } from '@/entities/world/credits';
 
-export type ActivityScope = 'object' | 'world' | 'personal';
+export type ActivityScope = 'object' | 'world' | 'personal' | 'chronicle';
 export interface Activity {
   id: string; cursor: number; version: 1; type: string; server_time: number;
   node_id?: number; world_id?: number; node_name?: string; rank?: number;
+  display_mode?: 'ranked' | 'force' | 'local' | 'mute';
   actor?: { id: number; name: string } | null;
   items?: { code: string; name: string; quantity: number }[];
   resource?: { code: string; name: string };
@@ -17,7 +18,7 @@ export interface Activity {
   ends_at?: number;
   notification_id?: number; unread_count?: number;
 }
-export interface ActivityPage { items: Activity[]; cursor: number; next_cursor: string | null; reset: boolean; stream_enabled: boolean }
+export interface ActivityPage { items: Activity[]; spotlight?: Activity | null; cursor: number; next_cursor: string | null; reset: boolean; stream_enabled: boolean }
 const text = (value: unknown, max = 255): string => {
   if (typeof value !== 'string' || value.length > max) throw new Error('invalid-activity');
   return value;
@@ -33,13 +34,16 @@ export function parseActivity(value: unknown): Activity {
     'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested',
     'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed', 'world.canteen.serving',
     'world.dump.scavenged', 'world.item.found', 'world.item.left', 'world.item.lost',
-    'world.character.arrived', 'world.character.departed'].includes(base.type)) return base;
+    'world.character.arrived', 'world.character.departed', 'world.supply.gathered'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
   const event: Activity = { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
     rank: r.rank === undefined ? undefined : integer(r.rank, 1, 4),
     actor: actor ? { id: integer(actor.id, 1), name: text(actor.name) } : null,
     items: r.items.map(value => { const item = record(value); return { code: text(item.code), name: text(item.name), quantity: integer(item.quantity, 1) }; }) };
+  if (r.display_mode === 'ranked' || r.display_mode === 'force' || r.display_mode === 'local' || r.display_mode === 'mute') {
+    event.display_mode = r.display_mode;
+  }
   if (base.type === 'world.build.hiring' || base.type === 'world.repair.hiring') event.labor_budget = investmentAmount(r.labor_budget);
   if (base.type === 'world.mine.stock-arrived' || base.type === 'world.sale.listed' || base.type === 'world.canteen.serving') {
     const resource = record(r.resource);
@@ -57,10 +61,12 @@ export function parseActivity(value: unknown): Activity {
 export function parseActivityPage(value: unknown): ActivityPage {
   const r = record(value);
   if (!Array.isArray(r.items) || r.items.length > 30 || typeof r.reset !== 'boolean' || typeof r.stream_enabled !== 'boolean') throw new Error('invalid-activity');
-  return { items: r.items.map(parseActivity), cursor: integer(r.cursor), next_cursor: r.next_cursor === null ? null : text(r.next_cursor, 33), reset: r.reset, stream_enabled: r.stream_enabled };
+  return { items: r.items.map(parseActivity), spotlight: r.spotlight == null ? null : parseActivity(r.spotlight), cursor: integer(r.cursor), next_cursor: r.next_cursor === null ? null : text(r.next_cursor, 33), reset: r.reset, stream_enabled: r.stream_enabled };
 }
 export async function activityHistory(scope: ActivityScope, node: number | null, signal: AbortSignal, cursor?: string, after?: number) {
-  return parseActivityPage((await readApi(config.makeApiUrl('v1/world/activity'), { signal, params: { scope, node_id: node ?? undefined, cursor, after } })).data);
+  const isPublic = scope === 'chronicle';
+  return parseActivityPage((await readApi(config.makeApiUrl(isPublic ? 'v1/world/chronicle' : 'v1/world/activity'),
+    { signal, params: isPublic ? { cursor, after } : { scope, node_id: node ?? undefined, cursor, after } })).data);
 }
 /** Incremental SSE decoder: handles split UTF-8, CRLF, bounded frames and cancellation. */
 export async function activityStream(scope: ActivityScope, node: number | null, after: number, signal: AbortSignal, receive: (event: string, page: ActivityPage | null) => void) {
