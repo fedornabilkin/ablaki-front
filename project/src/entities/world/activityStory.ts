@@ -58,11 +58,11 @@ export function narrateActivity(event: Activity): string {
     case 'world.dump.scavenged':
       return `${event.actor?.name || 'Кто-то'} побирается на общественной свалке. Сегодняшняя добыча — ${contents}.`;
     case 'world.item.found':
-      return `У объекта ${place} вам попадается находка. В рюкзак отправляется ${contents}.`;
+      return `${place ? 'У объекта ' + place : 'В пути'} вам попадается находка. В рюкзак отправляется ${contents}.`;
     case 'world.item.left':
-      return `У объекта ${place} вам попадается ${contents}. В рюкзаке тесно, и находка остаётся на земле.`;
+      return `${place ? 'У объекта ' + place : 'В пути'} вам попадается ${contents}. В рюкзаке тесно, и находка остаётся на земле.`;
     case 'world.item.lost':
-      return `По дороге к объекту ${place} из полного рюкзака выпадает ${contents}. Вещь осталась у места прибытия.`;
+      return `${place ? 'По дороге к объекту ' + place : 'В пути'} из полного рюкзака выпадает ${contents}. Вещь осталась у места прибытия.`;
     case 'world.build.hiring':
     case 'world.repair.hiring': {
       const location = place ? ` ${place}` : '';

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WorldHero from './WorldHero.vue';
+import WorldAbsence from './WorldAbsence.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
 
 import WorldGround from './WorldGround.vue';
@@ -211,6 +212,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
       template(#actions)
         world-page-actions(:node="world.node" @snapshot="progressSnapshot = $event")
         world-node-extensions(slot="header" v-bind="extensionProps" @changed="changed([world.node.id])")
+    world-absence(v-if="owner" :owner="owner" :session="session")
     world-travel(v-if="presence.destination.value && presence.current.value" :current="presence.current.value" :destination="presence.destination.value" :destination-label="world.node.status === 'constructing' ? (parentName || 'стройплощадка') : world.node.label" :server-time="presence.serverTime.value" :busy="presence.busy.value" :error="presence.error.value" @go="presence.go")
     p(v-else-if="presence.error.value" role="alert") {{ presence.error.value }}
     world-ground(v-if="owner && presence.groundEnabled.value && world.capabilities?.storage_v2 && presence.current.value?.node_id === world.node.id" :key="owner + ':' + world.node.id" :node-id="world.node.id" :owner="owner" :session="session" @changed="changed([world.node.id])")
