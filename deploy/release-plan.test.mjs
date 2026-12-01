@@ -1,16 +1,44 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { classifyChanges, changedFiles, publishedBase, publishedFromActions } from './release-plan.mjs';
 
 test('documentation skips publishing; tests still run; unknown base keeps all checks', () => {
-  assert.deepEqual(classifyChanges(['docs/plan/a.md', 'AGENTS.md']), { checks: false, publish: false });
+  assert.deepEqual(classifyChanges(['docs/plan/a.md', 'agreements/deployment.md', 'PLAN.md', 'AGENTS.md', 'project/README.md']), { checks: false, publish: false });
   assert.deepEqual(classifyChanges(['project/tests/auth.test.ts', 'deploy/release-plan.test.mjs']), { checks: true, publish: false });
-  for (const paths of [null, ['project/src/World.vue'], ['deploy/frontend-deploy.sh'], ['new-file']])
+  for (const paths of [null, ['README.md', 'project/src/World.vue'], ['project/public/help.md'], ['deploy/frontend-deploy.sh'], ['new-file']])
     assert.deepEqual(classifyChanges(paths), { checks: true, publish: true });
+});
+
+test('a docs-only push skips deployment even without a published SHA; mixed pushes and manual releases still build', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'frontend-docs-push-'));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const plan = (event, before, force = false) => {
+    const output = join(cwd, 'outputs');
+    writeFileSync(output, '');
+    execFileSync(process.execPath, [fileURLToPath(new URL('./release-plan.mjs', import.meta.url))], {
+      cwd: join(cwd, 'project'), env: { ...process.env, GITHUB_EVENT_NAME: event, PUSH_BEFORE: before, GITHUB_OUTPUT: output,
+        DEPLOY_ENABLED: 'true', FORCE_FULL: String(force), PUBLISHED_URL: '', GH_TOKEN: '' },
+    });
+    return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=')));
+  };
+  try {
+    git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid');
+    mkdirSync(join(cwd, 'project'));
+    writeFileSync(join(cwd, 'project/app.js'), 'first'); git('add', 'project'); git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    writeFileSync(join(cwd, 'project/app.js'), 'second'); git('commit', '-qam', 'code');
+    const beforeDocs = git('rev-parse', 'HEAD');
+    writeFileSync(join(cwd, 'README.md'), 'manual'); git('add', 'README.md'); git('commit', '-qm', 'docs');
+    assert.deepEqual(plan('push', beforeDocs), { checks: 'false', publish: 'false', base: '' });
+    assert.equal(plan('push', base).publish, 'true');
+    assert.equal(plan('push', '0'.repeat(40)).publish, 'true');
+    assert.equal(plan('workflow_dispatch', beforeDocs, true).publish, 'true');
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 test('published marker must be a successful SHA on an isolated environment', async () => {
   const sha = 'a'.repeat(40), fetcher = async () => ({ ok: true, text: async () => sha });

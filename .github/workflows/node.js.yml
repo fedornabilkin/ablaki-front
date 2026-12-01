@@ -102,6 +102,7 @@ jobs:
         id: plan
         run: node ../automation/deploy/release-plan.mjs
         env:
+          PUSH_BEFORE: ${{ github.event.before }}
           PUBLISHED_URL: ${{ vars[needs.configuration.outputs.health_variable] }}
           DEPLOY_ENABLED: ${{ needs.configuration.outputs.deploy_enabled }}
           FORCE_FULL: ${{ inputs.force_full }}
