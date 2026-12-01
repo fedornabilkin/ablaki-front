@@ -125,6 +125,24 @@ it('keeps a page readable for a new v1 event type without displaying its payload
   expect(page.items[1].id).toBe('next');
   expect(page.cursor).toBe(2);
 });
+it.each([
+  ['world.construction.started', 'стройплощадка', 2],
+  ['world.repair.started', 'заказ на работы', 4],
+  ['world.building.repaired', 'снова в порядке', 3],
+  ['world.crop.dig', 'вскопана', 4],
+  ['world.crop.sow', 'семена уже в земле', 4],
+  ['world.crop.harvested', 'собран урожай', 3],
+] as const)('reads and narrates %s in initial history and live batches', (type, phrase, rank) => {
+  const row = { ...activityFixture, type, rank, actor: null, items: [], node_name: 'У реки' };
+  const [event] = parseActivityPage({ ...activityPageFixture, items: [row] }).items;
+  expect(event.node_id).toBe(2);
+  expect(event.rank).toBe(rank);
+  const story = narrateActivity(event);
+  expect(story).toContain(phrase);
+  expect(story).toContain('«У реки»');
+  expect(narrateActivity({ ...event, cursor: 9 })).toBe(story);
+  expect(narrateActivity({ ...event, node_name: '' })).not.toContain('«»');
+});
 it('uses bounded notification badges and rejects external notification targets', () => {
   expect([0, 1, 99, 100].map(notificationBadge)).toEqual(['', '1', '99', '99+']);
   const row = { id: 1, type: 'construction', title: 'Готово', body: 'Готово', created_at: 1, read_at: null, target: null };

@@ -56,6 +56,18 @@ export function narrateActivity(event: Activity): string {
     case 'world.construction.finished':
       if (!place) return 'Там, где шла стройка, теперь стоит новая постройка.';
       return alternate ? `Там, где шла стройка, теперь стоит ${place}.` : `Стройка подошла к концу. Так в мире появляется ${place}.`;
+    case 'world.construction.started':
+      return place ? `На карте появляется новая стройплощадка — ${place}.` : 'На карте появляется новая стройплощадка.';
+    case 'world.repair.started':
+      return place ? `Приходит черёд ремонта. Для объекта ${place} открыт заказ на работы.` : 'Открыт новый заказ на ремонт.';
+    case 'world.building.repaired':
+      return place ? `Ремонт позади. ${place} снова в порядке.` : 'Ремонт позади. Прочность объекта восстановлена.';
+    case 'world.crop.dig':
+      return `Земля на грядке${place ? ' ' + place : ''} вскопана и готова к посеву.`;
+    case 'world.crop.sow':
+      return `На грядке${place ? ' ' + place : ''} семена уже в земле. Здесь ждут первых всходов.`;
+    case 'world.crop.harvested':
+      return `С грядки${place ? ' ' + place : ''} собран урожай. До следующего посева земля свободна.`;
     case 'notification.created':
       return 'Пришло личное уведомление.';
     default:

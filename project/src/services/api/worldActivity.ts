@@ -22,7 +22,8 @@ export function parseActivity(value: unknown): Activity {
   if (!base.type || !base.id) throw new Error('invalid-activity');
   if (r.type === 'notification.created') return { ...base, notification_id: integer(r.notification_id, 1), unread_count: integer(r.unread_count) };
   // A new fact in a v1 page must not hide its known neighbours or expose unknown fields.
-  if (!['world.source.completed', 'world.mining.completed', 'world.construction.finished'].includes(base.type)) return base;
+  if (!['world.source.completed', 'world.mining.completed', 'world.construction.started', 'world.construction.finished',
+    'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
   return { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
