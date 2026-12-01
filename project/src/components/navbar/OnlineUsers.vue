@@ -30,20 +30,20 @@ async function refreshCount() {
   } catch { /* Keep the last count through temporary network failures. */ }
   finally { countPending = false; }
 }
-const ping = createPresenceHeartbeat(async () => {
+const ping = createPresenceHeartbeat(async visit => {
   const revision = store.state.auth.revision;
-  const result = await heartbeat();
+  const result = await heartbeat(visit);
   if (!disposed && revision === store.state.auth.revision) { count.value = result.count; windowSeconds.value = result.windowSeconds; }
 });
-function pulse() {
-  if (disposed || live) return;
+function pulse(visit = false) {
+  if (disposed || (live && !visit)) return;
   const visible = document.visibilityState === 'visible';
   const active = authenticated.value && visible && Date.now() - lastActivity < 300_000;
   if (active) {
-    void ping(true).catch(() => { /* The next heartbeat will refresh the count. */ });
+    void ping(true, visit).catch(() => { /* The next heartbeat will refresh the count. */ });
   } else void refreshCount();
 }
-function activity() { lastActivity = Date.now(); pulse(); }
+function activity() { lastActivity = Date.now(); pulse(true); }
 function visibilityChanged() { if (document.visibilityState === 'visible') activity(); }
 watch(authenticated, () => { if (authenticated.value) activity(); });
 watch([() => store.getters['auth/user']?.id, () => store.state.auth.revision], ([owner]) => {
@@ -53,7 +53,7 @@ watch([() => store.getters['auth/user']?.id, () => store.state.auth.revision], (
   }, () => { live = false; });
 }, { immediate: true });
 onMounted(() => {
-  pulse();
+  pulse(true);
   timer = setInterval(pulse, 60_000);
   document.addEventListener('visibilitychange', visibilityChanged);
   window.addEventListener('pointerdown', activity, { passive: true });

@@ -14,8 +14,10 @@ export function parseOnlineCount(data: unknown): OnlineCount {
 export async function onlineCount(): Promise<OnlineCount> {
   return parseOnlineCount((await apiClient.get(url('users/online-count'))).data);
 }
-export async function heartbeat(): Promise<OnlineCount> {
-  return parseOnlineCount((await apiClient.post(url('users/heartbeat'))).data);
+export async function heartbeat(visit = false): Promise<OnlineCount> {
+  const path = url('users/heartbeat');
+  const response = visit ? await apiClient.post(path, { visit: true }) : await apiClient.post(path);
+  return parseOnlineCount(response.data);
 }
 export function parseTip(data: unknown): Tip | null {
   if (data === null) return null;
@@ -35,14 +37,14 @@ export function formatAccountNumber(value: unknown): string {
 }
 
 /** Visibility/activity is supplied by the owning component; failures also respect the rate limit. */
-export function createPresenceHeartbeat(send: () => Promise<unknown>, now: () => number = Date.now) {
+export function createPresenceHeartbeat(send: (visit: boolean) => Promise<unknown>, now: () => number = Date.now) {
   let lastSent = Number.NEGATIVE_INFINITY;
   let pending = false;
-  return async (enabled: boolean): Promise<boolean> => {
+  return async (enabled: boolean, visit = false): Promise<boolean> => {
     const current = now();
     if (!enabled || pending || current - lastSent < 60_000) return false;
     lastSent = current; pending = true;
-    try { await send(); return true; }
+    try { await send(visit); return true; }
     finally { pending = false; }
   };
 }

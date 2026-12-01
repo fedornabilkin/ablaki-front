@@ -13,6 +13,8 @@ describe('header API', () => {
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: result });
     const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: result });
     await expect(heartbeat()).resolves.toEqual(result);
+    await expect(heartbeat(true)).resolves.toEqual(result);
+    expect(post).toHaveBeenLastCalledWith(expect.stringMatching(/users\/heartbeat$/), { visit: true });
     await expect(onlineCount()).resolves.toEqual(result);
     expect(post).toHaveBeenCalledWith(expect.stringMatching(/v1\/users\/heartbeat$/));
     expect(get).toHaveBeenCalledWith(expect.stringMatching(/v1\/users\/online-count$/));
