@@ -13,6 +13,7 @@ const emit = defineEmits<{ changed: [] }>();
 const state = ref<GatherState | null>(null), error = ref(''), open = ref(false), receipt = ref('');
 const progress = computed(() => state.value?.gather_limit ? Math.round(100 * (state.value.gather_remaining ?? 0) / state.value.gather_limit) : 0);
 const runner = useSimpleWorldCommand(computed(() => `${props.owner}.${props.nodeId}.hero-gather`), computed(() => props.session));
+const claimLabel = computed(() => runner.pending.value ? 'Повторить запрос' : 'Собрать в рюкзак');
 let generation = 0, disposed = false;
 async function load() {
   const current = ++generation;
@@ -57,7 +58,9 @@ onScopeDispose(() => { disposed = true; generation++; });
         span {{ item.name }}
         strong ×{{ item.quantity }}
     n-alert(v-if="runner.error.value || error || state?.gather_reason" type="warning" role="alert") {{ runner.error.value || error || state?.gather_reason }}
-    n-button(:theme-overrides="worldActionButtonTheme" type="primary" :loading="runner.busy.value" :disabled="!writable || runner.busy.value || (!runner.pending.value && (!state?.gather_available || state?.gather_can_claim === false))" @click="gather") {{ runner.pending.value ? 'Повторить запрос' : 'Собрать в рюкзак' }}
+    n-button(:theme-overrides="worldActionButtonTheme" type="primary" :title="claimLabel" :aria-label="claimLabel" :loading="runner.busy.value" :disabled="!writable || runner.busy.value || (!runner.pending.value && (!state?.gather_available || state?.gather_can_claim === false))" @click="gather")
+      template(#icon)
+        font-awesome-icon(:icon="runner.pending.value ? 'rotate' : 'bag-shopping'" aria-hidden="true")
 </template>
 <style scoped>
 .gather-receipt { margin-bottom: 1rem; }

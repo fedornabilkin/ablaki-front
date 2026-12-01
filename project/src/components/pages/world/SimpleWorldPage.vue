@@ -83,7 +83,9 @@ onScopeDispose(() => { disposed = true; epoch++; });
     n-card(v-if="current?.status === 'active' && canOwn && (current.hierarchy_level === 4 || current.building_kind === 'mine')" title="Добыча ресурсов")
       p {{ current.building_kind === 'mine' ? 'Получите руду, уголь и камень. Нужна кирка в рюкзаке.' : 'Соберите древесину, камень, воду и волокна для простых построек и инструментов.' }}
       p Ресурсы можно получить один раз в день.
-      n-button(:theme-overrides="worldActionButtonTheme" :loading="runner.busy.value" :disabled="!!runner.pending.value" @click="act('gather')") Собрать ресурсы
+      n-button(:theme-overrides="worldActionButtonTheme" title="Собрать ресурсы" aria-label="Собрать ресурсы" :loading="runner.busy.value" :disabled="!!runner.pending.value" @click="act('gather')")
+        template(#icon)
+          font-awesome-icon(icon="cubes" aria-hidden="true")
     simple-budget-panel(v-if="current?.status === 'active' && canOwn" :node-id="current.id" :owner="owner" :session="session")
     n-collapse(v-if="current?.status === 'active' && canOwn")
       n-collapse-item(title="Имущество и хранилища" name="storage")

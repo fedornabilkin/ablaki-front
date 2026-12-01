@@ -105,7 +105,9 @@ it('saves a category on the settings page and reloads the server state after a r
     await toggle().props['onUpdate:value'](true); await flushView();
     expect(save).toHaveBeenLastCalledWith(updated, true);
     expect(toggle().props.disabled).toBe(true);
-    await findView(view.root, n => n.tag === 'button' && viewText(n).includes('Обновить настройки'))!.props.onClick();
+    const reload = findView(view.root, n => n.tag === 'button' && n.props['aria-label'] === 'Обновить настройки')!;
+    expect(viewText(reload)).not.toContain('Обновить');
+    await reload.props.onClick();
     await flushView();
     expect(load).toHaveBeenCalledTimes(2);
     expect(toggle().props.value).toBe(false);

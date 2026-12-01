@@ -1,16 +1,20 @@
 <script setup lang="ts">
-defineProps<{ available: boolean; disabled?: boolean; countdown: string; remaining?: number; limit?: number; exhausted?: boolean; minimum?: boolean }>();
+import { computed } from 'vue';
+const props = defineProps<{ available: boolean; disabled?: boolean; countdown: string; remaining?: number; limit?: number; exhausted?: boolean; minimum?: boolean }>();
 defineEmits<{ gather: [] }>();
+const label = computed(() => {
+  if (!props.available) return `Сырьё собрано. Следующий сбор через ${props.countdown}`;
+  return props.minimum ? 'Собрать минимум сырья' : 'Собрать сырьё';
+});
 </script>
 <template lang="pug">
-button.gather-button(v-if="!exhausted || minimum" type="button" :class="{ 'gather-ready': available }" :disabled="disabled || !available" :aria-label="available ? (minimum ? 'Собрать минимум сырья' : 'Собрать сырьё') : `Сырьё собрано. Следующий сбор через ${countdown}`" @click="$emit('gather')")
+button.gather-button(v-if="!exhausted || minimum" type="button" :class="{ 'gather-ready': available }" :disabled="disabled || !available" :aria-label="label" :title="label" @click="$emit('gather')")
   span.gather-symbol(v-if="available" aria-hidden="true")
     font-awesome-icon(icon="hand-holding")
     font-awesome-icon.gather-resources(icon="cubes")
   font-awesome-icon(v-else icon="check" aria-hidden="true")
-  strong(v-if="available") {{ minimum ? 'Собрать минимум' : 'Собрать' }}
   small(v-if="available && !minimum && remaining !== undefined && limit") {{ remaining }}/{{ limit }}
-  span(v-else) {{ countdown }}
+  span(v-else-if="!available") {{ countdown }}
 </template>
 <style scoped>
 .gather-symbol { position: relative; display: inline-flex; align-items: end; width: 1.2rem; height: 1.25rem; }.gather-symbol > svg:first-child { width: 1.2rem; }.gather-symbol > .gather-resources { position: absolute; width: .7rem; height: .7rem; right: -.05rem; top: -.05rem; }

@@ -85,8 +85,8 @@ const shortcuts = computed<WorldAction[]>(() => {
     actions.push({ id: 'buy', label: 'Купить', icon: 'coins', disabled: !gridCells.value.some(cell => state(cell) === 'discovered' && !occupied(cell)), hint: 'Выбрана исследованная ячейка. Проверьте стоимость и подтвердите покупку.' });
   }
   if (props.canBuild || props.canPlace) actions.push({ id: 'free', label: 'Свободное место', icon: 'plus', disabled: !freeCells.value.length, hint: 'Выбрана свободная ячейка для постройки или предмета. Покупки и размещения пока не происходит.' });
-  if (props.mode !== 'map') actions.push({ id: 'map', label: 'К карте', icon: 'map' });
-  if (selected.value.length) actions.push({ id: 'clear', label: 'Снять выбор', icon: 'xmark' });
+  if (props.mode !== 'map') actions.push({ id: 'map', label: 'К карте', icon: 'map', iconOnly: true });
+  if (selected.value.length) actions.push({ id: 'clear', label: 'Снять выбор', icon: 'xmark', iconOnly: true });
   return actions;
 });
 function shortcut(action: string) {

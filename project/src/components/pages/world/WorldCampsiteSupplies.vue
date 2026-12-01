@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { worldActionButtonTheme } from '@/entities/world/theme';
-import { onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { NAlert, NButton, NSpin } from 'naive-ui';
 import { loadCampsiteSupplies, previewCampsiteSupplies, type SupplyAction } from '@/services/api/worldCampsite';
 import { worldError } from '@/services/api/world';
@@ -8,6 +8,7 @@ import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 
 const props = defineProps<{ nodeId: number; session: number; command: WorldCommandRunner }>();
 const state = shallowRef<Awaited<ReturnType<typeof loadCampsiteSupplies>> | null>(null);
+const gatherLabel = computed(() => state.value?.gatherAvailable ? 'Собрать материалы' : 'Сегодня уже собрано');
 const preview = shallowRef<Awaited<ReturnType<typeof previewCampsiteSupplies>> | null>(null);
 const selected = ref<SupplyAction | null>(null), loading = ref(false), error = ref('');
 let generation = 0;
@@ -38,13 +39,18 @@ const date = (value: number) => new Date(value * 1000).toLocaleString('ru-RU');
 section.world-supplies#supplies(aria-label="Материалы стоянки")
   h2 Сбор материалов
   p Стартовый набор доступен один раз. Конечное снабжение убывает с каждым сбором; постройка добычи исключает соответствующий ресурс.
-  n-button(:theme-overrides="worldActionButtonTheme" size="small" :loading="loading" :disabled="loading || command.busy.value || Boolean(command.pending.value)" @click="load") Обновить
+  n-button(:theme-overrides="worldActionButtonTheme" size="small" circle title="Обновить материалы стоянки" aria-label="Обновить материалы стоянки" :loading="loading" :disabled="loading || command.busy.value || Boolean(command.pending.value)" @click="load")
+    template(#icon)
+      font-awesome-icon(icon="rotate" aria-hidden="true")
   n-alert(closable v-if="error" type="error" role="alert") {{ error }}
   n-spin(v-if="loading" aria-label="Загрузка материалов")
   template(v-else-if="state")
     .supply-actions
       n-button(:theme-overrides="worldActionButtonTheme" :disabled="!state.starterAvailable || command.busy.value || Boolean(command.pending.value)" @click="calculate('starter')") {{ state.starterAvailable ? 'Получить набор' : 'Стартовый набор получен' }}
-      n-button(v-if="!state.gatherExhausted" :theme-overrides="worldActionButtonTheme" :disabled="!state.gatherAvailable || command.busy.value || Boolean(command.pending.value)" @click="calculate('gather')") {{ state.gatherAvailable ? 'Собрать материалы' : 'Сегодня уже собрано' }}{{ state.gatherRemaining === null ? '' : ` · ${state.gatherRemaining} / ${state.gatherLimit}` }}
+      n-button(v-if="!state.gatherExhausted" :theme-overrides="worldActionButtonTheme" :aria-label="gatherLabel" :title="gatherLabel" :disabled="!state.gatherAvailable || command.busy.value || Boolean(command.pending.value)" @click="calculate('gather')")
+        template(#icon)
+          font-awesome-icon(:icon="state.gatherAvailable ? 'cubes' : 'check'" aria-hidden="true")
+        span(v-if="state.gatherRemaining != null && state.gatherLimit != null") {{ state.gatherRemaining }} / {{ state.gatherLimit }}
     p(v-if="!state.gatherAvailable && !state.gatherExhausted") Следующий сбор: {{ date(state.gatherAvailableAt) }}.
     p(v-if="state.gatherExhausted") Снабжение завершено. Используйте добычу; новые выдачи появятся только для новых предметов каталога.
     section.supply-quote(v-if="preview && selected" aria-live="polite")

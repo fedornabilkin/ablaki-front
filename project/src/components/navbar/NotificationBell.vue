@@ -2,7 +2,7 @@
 import { nextTick, ref, watch } from 'vue';
 import { NButton, NPopover, NAlert } from 'naive-ui';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { faBell, faCheckDouble, faGear } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faCheckDouble, faGear, faRotateRight } from '@fortawesome/free-solid-svg-icons';
 import { notificationBadge } from '@/services/api/notificationCenter';
 import { useNotificationInbox } from '@/store/notificationInbox';
 import NotificationItem from '@/components/user/NotificationItem.vue';
@@ -26,7 +26,9 @@ n-popover(v-if="inbox.owner" v-model:show="inbox.open" trigger="click" placement
       n-button(v-if="inbox.count || inbox.readAllKey" quaternary circle size="small" title="Прочитать все" aria-label="Прочитать все" :disabled="inbox.writing" @click="inbox.mark()")
         font-awesome-icon(:icon="faCheckDouble" aria-hidden="true")
     n-alert(v-if="inbox.loadError || inbox.actionError" type="warning") {{ inbox.loadError || inbox.actionError }}
-    n-button(v-if="inbox.loadError" :loading="inbox.loading" @click="inbox.load()") Повторить
+    n-button(v-if="inbox.loadError" circle size="small" title="Повторить загрузку уведомлений" aria-label="Повторить загрузку уведомлений" :loading="inbox.loading" @click="inbox.load()")
+      template(#icon)
+        font-awesome-icon(:icon="faRotateRight" aria-hidden="true")
     p(v-if="!inbox.items.length && !inbox.loading && !inbox.loadError") Уведомлений пока нет.
     notification-item(v-for="item in inbox.items" :key="item.id" :item="item" @navigate="inbox.open = false")
     n-button(v-if="inbox.next" size="small" :loading="inbox.loading" @click="inbox.load(true)") Показать ещё

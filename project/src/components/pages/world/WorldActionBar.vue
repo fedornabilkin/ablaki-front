@@ -6,6 +6,7 @@ export interface WorldAction {
   id: string;
   label: string;
   icon: string;
+  iconOnly?: boolean;
   to?: RouteLocationRaw;
   hint?: string;
   active?: boolean;
@@ -20,10 +21,10 @@ const emit = defineEmits<{ select: [id: string] }>();
     template(#trigger)
       router-link.world-toolbar-action(v-if="item.to" :to="item.to" active-class="" exact-active-class="" :class="{ active: item.active }" :aria-label="item.label" :title="item.label" :aria-current="item.active ? 'page' : undefined")
         font-awesome-icon(:icon="item.icon" aria-hidden="true")
-        span.world-action-label {{ item.label }}
+        span.world-action-label(v-if="!item.iconOnly") {{ item.label }}
       button.world-toolbar-action(v-else type="button" :disabled="item.disabled" :class="{ active: item.active }" :aria-label="item.label" :title="item.label" :aria-pressed="item.active" @click="emit('select', item.id)")
         font-awesome-icon(:icon="item.icon" aria-hidden="true")
-        span.world-action-label {{ item.label }}
+        span.world-action-label(v-if="!item.iconOnly") {{ item.label }}
     .world-action-hint
       strong {{ item.label }}
       p {{ item.hint }}

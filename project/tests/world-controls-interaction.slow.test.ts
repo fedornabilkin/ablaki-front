@@ -1048,7 +1048,8 @@ describe('one-click world actions', () => {
     mocks.supplies.mockResolvedValue({ starterAvailable: false, gatherAvailable: true, gatherAvailableAt: 99999999 });
     mocks.suppliesPreview.mockResolvedValue({ quote, efficiency: 10000, items: [{ id: 1, name: 'Бревно', quantity: 3 }] });
     const view = mount(WorldCampsiteSupplies, props); await flushView();
-    const button = findView(view.root, node => node.tag === 'button' && viewText(node).includes('Собрать материалы'))!;
+    const button = findView(view.root, node => node.tag === 'button' && node.props['aria-label'] === 'Собрать материалы')!;
+    expect(viewText(button)).not.toContain('Собрать');
     button.props.onClick(); button.props.onClick(); await flushView();
     expect(mocks.suppliesPreview).toHaveBeenCalledTimes(1);
     expect(mocks.runner.submit).toHaveBeenCalledWith('/nodes/1/supplies-gather', {}, quote);
@@ -1197,13 +1198,20 @@ describe('topic 82 world controls', () => {
     mocks.runner.submit.mockResolvedValue({gather_available: false, gather_available_at: 86500, server_time: 100, gather_remaining: 4, gather_limit: 5, gathered_items: [{name: 'Бревно', quantity: 14}]});
     const view = mount(WorldHeroGather, () => ({nodeId: 1, owner: 1, session: 1, revision: 1, writable: true}));
     await flushView();
-    findView(view.root, n => n.tag === 'button' && n.props['aria-label'] === 'Собрать сырьё')!.props.onClick(); await flushView();
+    const gather = findView(view.root, n => n.tag === 'button' && n.props['aria-label'] === 'Собрать сырьё')!;
+    expect(gather.props.title).toBe('Собрать сырьё');
+    expect(viewText(gather).trim()).toBe('5/5');
+    gather.props.onClick(); await flushView();
     expect(mocks.runner.submit).not.toHaveBeenCalled();
     expect(viewText(view.root)).toContain('Бревно'); expect(viewText(view.root)).toContain('×14');
     mocks.gather.mockResolvedValue({gather_available: false, gather_can_claim: false, gather_available_at: 86500, server_time: 100, gather_remaining: 4, gather_limit: 5, gather_items: []});
-    findView(view.root, n => n.tag === 'button' && viewText(n) === 'Собрать в рюкзак')!.props.onClick(); await flushView();
+    const claim = findView(view.root, n => n.tag === 'button' && n.props['aria-label'] === 'Собрать в рюкзак')!;
+    expect(viewText(claim)).not.toContain('Собрать');
+    claim.props.onClick(); await flushView();
     expect(mocks.runner.submit).toHaveBeenCalledWith('objects/1/gather');
     expect(viewText(view.root)).toContain('Получено: Бревно ×14');
+    const cooldown = findView(view.root, n => n.tag === 'button' && String(n.props['aria-label']).startsWith('Сырьё собрано.'))!;
+    expect(viewText(cooldown).trim()).toMatch(/^\d{2}:\d{2}:\d{2}$/);
   });
   it('keeps employer form edits while polling and saves the hiring terms explicitly', async () => {
     vi.useFakeTimers();

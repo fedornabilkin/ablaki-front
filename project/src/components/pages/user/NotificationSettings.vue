@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { NAlert, NButton, NSwitch } from 'naive-ui';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
+import { faRotateRight } from '@fortawesome/free-solid-svg-icons';
 import PageHeader from '@/components/PageHeader.vue';
 import { notificationSections } from '@/config/navigation';
 import RequestState from '@/components/RequestState.vue';
@@ -63,7 +64,9 @@ page-header(page-title="Настройки уведомлений" :extra-links=
     section.settings-panel(aria-label="Категории уведомлений")
       n-alert(v-if="saveError" type="error" role="alert")
         p {{ saveError }}
-        n-button(size="small" @click="load") Обновить настройки
+        n-button(size="small" circle title="Обновить настройки" aria-label="Обновить настройки" @click="load")
+          template(#icon)
+            font-awesome-icon(:icon="faRotateRight" aria-hidden="true")
       ul
         li(v-for="preference in preferences" :key="preference.type")
           span.category-name

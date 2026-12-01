@@ -223,7 +223,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
           template(#trigger)
             button.world-extra-view(type="button" :class="{ active: secondaryViews.includes(activeView) }" :aria-expanded="extraViewsOpen" aria-label="Хранилища и финансы" title="Хранилища и финансы")
               font-awesome-icon(:icon="secondaryViews.includes(activeView) ? viewDetails[activeView].icon : 'ellipsis-v'" aria-hidden="true")
-              span {{ secondaryViews.includes(activeView) ? viewDetails[activeView].label : 'Ещё' }}
+              span(v-if="secondaryViews.includes(activeView)") {{ viewDetails[activeView].label }}
           nav.world-extra-links(aria-label="Хранилища и финансы")
             router-link(v-for="view in secondaryViews" :key="view" :to="tabLink(view)" :aria-current="activeView === view ? 'page' : undefined" @click="extraViewsOpen = false")
               font-awesome-icon(:icon="viewDetails[view].icon" aria-hidden="true")
@@ -239,7 +239,6 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
             n-button.world-refresh(size="small" :loading="world.loading" :disabled="world.loading || commandBusy || !!pendingCommand" title="Обновить карту и данные объекта" aria-label="Обновить" @click="changed([world.node.id])")
               template(#icon)
                 font-awesome-icon(icon="rotate" aria-hidden="true")
-              span.world-refresh-label Обновить
             world-help-hint(label="Параметры объекта" symbol="i")
               app-facts(:items="facts")
         .world-children
@@ -296,7 +295,6 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 .world-map-tools { display: flex; align-items: center; gap: .25rem; margin-left: auto; }
 .world-refresh { min-width: 2.75rem; min-height: 2.75rem; padding-inline: .6rem; }
 .world-refresh :deep(.n-button__icon) { margin-right: 0; }
-.world-refresh-label { display: none; }
 .world-children { display: grid; gap: 1rem; }
 .world-content-grid { display: grid; gap: 1rem; min-width: 0; align-items: start; }
 .world-content-grid > * { min-width: 0; }
@@ -313,5 +311,5 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   .world-storage-card { grid-column: 1 / -1; }
   .world-inline-links { display: flex; flex-wrap: wrap; align-items: center; }
 }
-@media(min-width: 64rem) { .world-owner-label, .world-refresh-label, .world-extra-view > span { display: inline; }.world-extra-view { padding-inline: .75rem; }.world-refresh :deep(.n-button__icon) { margin-right: .4rem; } }
+@media(min-width: 64rem) { .world-owner-label, .world-extra-view > span { display: inline; } }
 </style>
