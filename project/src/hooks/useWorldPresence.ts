@@ -1,53 +1,80 @@
 import { onScopeDispose, ref, watch, type Ref } from 'vue';
-import { loadPresence, parsePresence, visitNode, type CharacterLocation } from '@/services/api/worldPresence';
+import { loadPresence, parsePresence, visitNode, type CharacterLocation, type Destination } from '@/services/api/worldPresence';
+import { worldError } from '@/services/api/world';
 import { subscribeSocket } from '@/services/worldSocket';
 
-/** Only an explicit navigation moves the character. A stale tab may only refresh its lease. */
 export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { enter?: boolean } = {}) {
   const enabled = ref(false), counts = ref<Record<number, number>>({}), current = ref<CharacterLocation | null>(null);
+  const destination = ref<Destination | null>(null), serverTime = ref<number>(), busy = ref(false), error = ref('');
   let generation = 0, controller: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined;
-  let unsubscribe = () => {};
+  let arrival: ReturnType<typeof setTimeout> | undefined, unsubscribe = () => {};
+  let depart: () => Promise<void> = async () => {};
   watch([node, session], ([id]) => {
-    const token = ++generation; controller?.abort(); clearTimeout(timer);
-    unsubscribe();
+    const token = ++generation; controller?.abort(); clearTimeout(timer); clearTimeout(arrival); unsubscribe();
     controller = new AbortController(); const signal = controller.signal;
-    counts.value = {}; current.value = null; enabled.value = false;
+    counts.value = {}; current.value = null; enabled.value = false; destination.value = null; serverTime.value = undefined; busy.value = false; error.value = '';
+    depart = async () => {};
     if (!id) return;
-    let entering = options.enter !== false;
-    let live = false, subscribed = false;
-    async function refresh() {
+    let entering = options.enter !== false, live = false, subscribed = false, sequence = 0;
+    function apply(state: Awaited<ReturnType<typeof loadPresence>>) {
+      if (token !== generation || (current.value && (state.current.revision < current.value.revision ||
+        state.current.revision === current.value.revision && state.serverTime !== undefined && serverTime.value !== undefined && state.serverTime < serverTime.value))) return false;
+      enabled.value = state.enabled; current.value = state.current; counts.value = state.counts;
+      destination.value = state.destination ?? null; serverTime.value = state.serverTime;
+      clearTimeout(arrival);
+      if (state.current.journey && state.serverTime !== undefined) {
+        const delay = Math.min(2147483000, Math.max(1000, (state.current.journey.arrives_at - state.serverTime) * 1000));
+        arrival = setTimeout(() => { void refresh(true); }, delay);
+      }
+      return true;
+    }
+    depart = async () => {
+      if (busy.value || !enabled.value || !current.value || !destination.value) return;
+      busy.value = true; error.value = '';
+      sequence++;
+      try {
+        const moved = await visitNode(id, current.value.revision, false, signal);
+        if (token === generation && (!current.value || moved.revision >= current.value.revision)) current.value = moved;
+      } catch (cause) { if (token === generation) error.value = worldError(cause); }
+      finally {
+        if (token === generation) { busy.value = false; await refresh(true); }
+      }
+    };
+    async function refresh(force = false) {
       if (token !== generation) return;
-      if (live || document.visibilityState === 'hidden') { timer = setTimeout(refresh, 30000); return; }
+      clearTimeout(timer);
+      if (busy.value || (!force && live && !current.value?.journey) || document.visibilityState === 'hidden') {
+        timer = setTimeout(refresh, 30000); return;
+      }
+      const request = ++sequence;
       try {
         const state = await loadPresence(id!, signal);
-        if (token !== generation) return;
-        enabled.value = state.enabled; current.value = state.current; counts.value = state.counts;
-        if (state.enabled && (entering || state.current.node_id === id)) {
-          const heartbeat = !entering;
-          // Once sent, a movement may have succeeded even when its response is lost.
-          entering = false;
-          const moved = await visitNode(id!, state.current.revision, heartbeat, signal);
-          if (token !== generation) return;
-          current.value = moved;
+        if (token !== generation || request !== sequence) return;
+        if (!apply(state)) return;
+        // Old API versions moved the player on navigation. Timed routes require an explicit departure.
+        const legacyEntry = entering && !state.destination;
+        entering = false;
+        if (state.enabled && (legacyEntry || state.current.node_id === id || state.current.journey?.target_node_id === id)) {
+          await visitNode(id!, state.current.revision, !legacyEntry, signal);
+          if (token !== generation || request !== sequence) return;
           const fresh = await loadPresence(id!, signal);
-          if (token === generation) { counts.value = fresh.counts; current.value = fresh.current; }
+          if (token === generation && request === sequence) apply(fresh);
         }
         if (token === generation && !subscribed) {
           subscribed = true;
           unsubscribe = subscribeSocket('presence', () => ({ node: id! }), raw => {
-            if (token !== generation) return;
-            const state = parsePresence(raw);
-            enabled.value = state.enabled; counts.value = state.counts; current.value = state.current; live = true;
+            if (token !== generation || busy.value) return;
+            apply(parsePresence(raw)); live = true;
           }, revoked => {
             live = false;
-            if (revoked) { counts.value = {}; current.value = null; enabled.value = false; }
+            if (revoked) { counts.value = {}; current.value = null; enabled.value = false; destination.value = null; clearTimeout(arrival); }
           });
         }
-      } catch { /* Retry a failed read, but never repeat an ambiguous movement. */
-      } finally { if (token === generation) timer = setTimeout(refresh, 30000); }
+      } catch { /* A read may be retried. Never repeat an ambiguous departure. */ }
+      finally { if (token === generation && request === sequence) { clearTimeout(timer); timer = setTimeout(refresh, 30000); } }
     }
     void refresh();
   }, { immediate: true });
-  onScopeDispose(() => { generation++; unsubscribe(); controller?.abort(); clearTimeout(timer); });
-  return { enabled, counts, current };
+  onScopeDispose(() => { generation++; unsubscribe(); controller?.abort(); clearTimeout(timer); clearTimeout(arrival); });
+  return { enabled, counts, current, destination, serverTime, busy, error, go: () => depart() };
 }

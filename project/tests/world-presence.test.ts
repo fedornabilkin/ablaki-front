@@ -15,6 +15,49 @@ beforeEach(() => { vi.resetAllMocks(); vi.useFakeTimers(); vi.stubGlobal('docume
 afterEach(() => { scopes.splice(0).forEach(s => s.stop()); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('character presence lifecycle', () => {
+  it('reads fixed-point server coordinates and speed in display metres', async () => {
+    const { parsePresence } = await vi.importActual<typeof import('../src/services/api/worldPresence')>('../src/services/api/worldPresence');
+    const from = { world_id: 7, x_mm: -3000, y_mm: 1000 }, to = { world_id: 7, x_mm: 5000, y_mm: 1000 };
+    const data = { enabled: true, server_time: 102, items: [], current: { node_id: null, revision: 3, speed_mm_s: 1500,
+      position: { ...from, x_mm: -333 }, journey: { target_node_id: 83, from, to, started_at: 100, arrives_at: 106 } },
+      destination: { node_id: 83, position: to, distance_mm: 5333, speed_mm_s: 1500, duration_seconds: 4 } };
+    const parsed = parsePresence(data);
+    expect(parsed.current.position).toEqual({ world_id: 7, x: -0.333, y: 1 });
+    expect(parsed.current.speed_m_s).toBe(1.5);
+    expect(parsed.destination?.distance_m).toBe(5.333);
+    expect(() => parsePresence({ ...data, current: { ...data.current, position: { ...from, world_id: 8 } } })).toThrow();
+  });
+  it('previews a timed destination on navigation and starts walking only on request', async () => {
+    const from = { world_id: 1, x: -9, y: 0 }, to = { world_id: 1, x: 6, y: 0 };
+    const destination = { node_id: 83, position: to, distance_m: 15, duration_seconds: 10, speed_m_s: 1.5 };
+    const standing = { ...state(58, 3), destination, serverTime: 100 };
+    const walking = { ...standing, current: { node_id: null, revision: 4, position: from, speed_m_s: 1.5,
+      journey: { target_node_id: 83, started_at: 100, arrives_at: 110, from, to } } };
+    calls.load.mockResolvedValue(standing);
+    const { result } = setup(); await flush();
+    expect(result.destination.value).toEqual(destination); expect(calls.visit).not.toHaveBeenCalled();
+    calls.load.mockResolvedValue(walking); calls.visit.mockResolvedValue(walking.current);
+    await result.go(); await flush();
+    expect(calls.visit.mock.calls.map(args => args.slice(0, 3))).toEqual([[83, 3, false], [83, 4, true]]);
+    expect(result.current.value?.journey?.arrives_at).toBe(110);
+    calls.load.mockResolvedValue({ ...standing, ...state(83, 4), serverTime: 110 });
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(result.current.value?.node_id).toBe(83);
+    expect(calls.visit.mock.calls.filter(args => !args[2])).toHaveLength(1);
+  });
+  it('restores a journey after reload and can redirect to a different object', async () => {
+    const point = { world_id: 1, x: 5, y: 20 };
+    const walking = { ...state(null, 4), current: { node_id: null, revision: 4, position: point, speed_m_s: 1.5,
+      journey: { target_node_id: 90, started_at: 100, arrives_at: 120, from: point, to: { ...point, x: 35 } } },
+      destination: { node_id: 83, position: { ...point, y: 30 }, distance_m: 10, duration_seconds: 7, speed_m_s: 1.5 }, serverTime: 105 };
+    calls.load.mockResolvedValue(walking);
+    const { result } = setup(); await flush();
+    expect(result.current.value?.journey?.target_node_id).toBe(90); expect(calls.visit).not.toHaveBeenCalled();
+    calls.visit.mockResolvedValue({ ...walking.current, revision: 5 });
+    await result.go();
+    expect(calls.visit.mock.calls[0].slice(0, 3)).toEqual([83, 4, false]);
+    expect(result.current.value?.revision).toBe(5);
+  });
   it('keeps presence while crafting or storing at the current location without moving', async () => {
     calls.load.mockResolvedValue(state(83, 3)); calls.visit.mockResolvedValue({ node_id: 83, revision: 3 });
     setup({ enter: false }); await flush();
