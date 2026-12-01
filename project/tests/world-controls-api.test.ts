@@ -10,6 +10,184 @@ import { parseMining } from '../src/services/api/worldMining';
 import { build, gatherState, startOverview, templates } from '../src/services/api/simpleWorld';
 import { loadCharacterOverview, parseProgression } from '../src/services/api/worldCharacter';
 import { explorationPredecessors } from '../src/entities/world/mapSelection';
+import { narrateActivity, opportunityLink } from '../src/entities/world/activityStory';
+import { parseActivityPage, activityStream } from '../src/services/api/worldActivity';
+import { notificationBadge, parseNotification } from '../src/services/api/notificationCenter';
+import { configureApiSession } from '../src/services/httpClient';
+import * as activityApi from '../src/services/api/worldActivity';
+import { useWorldActivity } from '../src/hooks/useWorldActivity';
+import { effectScope, ref, nextTick } from 'vue';
+import { setSocketSession, subscribeSocket } from '../src/services/worldSocket';
+
+it('multiplexes tab subscriptions, resumes the cursor and lets a hidden tab lapse', async () => {
+  vi.useFakeTimers();
+  class Socket {
+    static OPEN = 1;
+    static instances: Socket[] = [];
+    readyState = 1;
+    frames: any[] = [];
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    onclose?: (event: { code: number }) => void;
+    constructor(public url: URL) { Socket.instances.push(this); }
+    send(json: string) { this.frames.push(JSON.parse(json)); }
+    close() { this.readyState = 3; this.onclose?.({ code: 1000 }); }
+    receive(value: object) { this.onmessage?.({ data: JSON.stringify(value) }); }
+  }
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location: new URL('http://localhost:5273/world/nodes/83') }));
+  vi.stubGlobal('WebSocket', Socket);
+  try {
+    setSocketSession('fixture');
+    let after = 4;
+    const inbox = vi.fn(), lost = vi.fn();
+    subscribeSocket('object', () => ({ node: 83, after }), value => { after = Number(value); }, lost);
+    subscribeSocket('inbox', () => ({}), inbox, lost);
+    const [first] = Socket.instances;
+    first.onopen?.(); first.receive({ ready: true });
+    expect(Socket.instances).toHaveLength(1);
+    expect(first.url.href).toBe('ws://localhost:5273/world-socket');
+    const subscriptions = first.frames.filter(f => f.op === 'sub');
+    expect(subscriptions.map(s => s.channel)).toEqual(['object', 'inbox']);
+    first.receive({ key: subscriptions[0].key, data: 12 });
+    first.receive({ key: subscriptions[1].key, data: { unread_count: 1 } });
+    expect(inbox).toHaveBeenCalledWith({ unread_count: 1 });
+    doc.visibilityState = 'hidden';
+    const pulses = first.frames.filter(f => f.op === 'pulse').length;
+    await vi.advanceTimersByTimeAsync(61000);
+    expect(first.frames.filter(f => f.op === 'pulse')).toHaveLength(pulses);
+    first.close(); await vi.advanceTimersByTimeAsync(2100);
+    const second = Socket.instances[1]; second.onopen?.(); second.receive({ ready: true });
+    expect(second.frames.find(f => f.channel === 'object').after).toBe(12);
+    setSocketSession('other-fixture');
+    second.receive({ key: subscriptions[1].key, data: { unread_count: 12 } });
+    expect(inbox).toHaveBeenCalledTimes(1);
+  } finally { setSocketSession(''); vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it('clears the previous account and ignores its late activity response', async () => {
+  let finishOld: (value: ReturnType<typeof parseActivityPage>) => void = () => {};
+  const old = new Promise<ReturnType<typeof parseActivityPage>>(resolve => { finishOld = resolve; });
+  vi.spyOn(activityApi, 'activityHistory').mockReturnValueOnce(old).mockResolvedValue({ items: [], cursor: 2, next_cursor: null, reset: false, stream_enabled: false });
+  const scope = effectScope(), owner = ref(1), session = ref(1);
+  const feed = scope.run(() => useWorldActivity(ref('object'), ref(2), session, owner))!;
+  owner.value = 2; session.value++;
+  await nextTick(); await Promise.resolve();
+  finishOld(parseActivityPage(activityPageFixture));
+  await Promise.resolve(); await nextTick();
+  expect(feed.items.value).toEqual([]);
+  expect(feed.pending.value).toEqual([]);
+  scope.stop();
+});
+
+const activityFixture = { id: 'event-1:object', cursor: 1, version: 1, type: 'world.source.completed', server_time: 1,
+  node_id: 2, world_id: 1, node_name: 'Шахта', actor: { id: 3, name: '<b>demix</b>' },
+  items: [{ code: 'stone', name: 'Камень', quantity: 2 }, { code: 'ore', name: 'Руда', quantity: 1 }] };
+const activityPageFixture = { items: [activityFixture], cursor: 1, next_cursor: null, reset: false, stream_enabled: true };
+it('validates activity version, scope fields and actual multi-resource output without interpreting HTML', () => {
+  const page = parseActivityPage(activityPageFixture);
+  expect(page.items[0].rank).toBeUndefined();
+  for (const rank of [1, 2, 3, 4]) {
+    expect(parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, rank }] }).items[0].rank).toBe(rank);
+  }
+  for (const rank of [0, 5, 1.5, '2', null]) {
+    expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, rank }] })).toThrow();
+  }
+  expect(narrateActivity(page.items[0])).toBe('<b>demix</b> заканчивает работу на участке «Шахта». На этот раз добыча — два камня и руда.');
+  expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, version: 2 }] })).toThrow();
+  expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, items: [{ code: 'x', name: 'x', quantity: -1 }] }] })).toThrow();
+  expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, node_id: '2' }] })).toThrow();
+});
+it('tells the same story on replay and keeps personal and collective work distinct', () => {
+  const [event] = parseActivityPage(activityPageFixture).items;
+  expect(narrateActivity({ ...event, cursor: 9, rank: 3 })).toBe(narrateActivity(event));
+  expect(narrateActivity({ ...event, actor: null, items: [] })).toBe('Работа на участке «Шахта» завершена.');
+  expect(narrateActivity({ ...event, actor: { id: 3, name: '' }, node_name: '', items: [] })).toBe('Работа на участке завершена.');
+  const collective = narrateActivity({ ...event, type: 'world.mining.completed' });
+  expect(collective).toBe('Из шахты «Шахта» поступает новая партия сырья. В ней — два камня и руда.');
+  expect(narrateActivity({ ...event, type: 'world.construction.finished', node_name: 'Лесной приют' })).toBe('Там, где шла стройка, теперь стоит «Лесной приют».');
+  expect(narrateActivity({ ...event, type: 'notification.created' })).toBe('Пришло личное уведомление.');
+});
+it('keeps resource quantities and user-defined names in the narrative', () => {
+  const [event] = parseActivityPage(activityPageFixture).items;
+  const items = [{ code: 'hide', name: 'Шкура', quantity: 2 }, { code: 'stone', name: 'Камень', quantity: 21 },
+    { code: 'log', name: 'Бревно', quantity: 11 }, { code: 'custom', name: 'Лунный осколок', quantity: 3 }];
+  expect(narrateActivity({ ...event, items })).toContain('две шкуры, 21 камень, 11 брёвен и «Лунный осколок» (3 ед.)');
+  expect(narrateActivity({ ...event, items: [{ code: 'ore', name: 'Железная руда', quantity: 22 }] })).toContain('22 единицы железной руды');
+});
+it('keeps a page readable for a new v1 event type without displaying its payload', () => {
+  const page = parseActivityPage({ ...activityPageFixture, cursor: 2, items: [
+    { ...activityFixture, type: 'world.future', body: 'Скрытый текст' }, { ...activityFixture, id: 'next', cursor: 2 },
+  ] });
+  expect(page.items[0]).toEqual({ id: activityFixture.id, cursor: 1, type: 'world.future', version: 1, server_time: 1 });
+  expect(narrateActivity(page.items[0])).toBe('В хронике появилась новая запись.');
+  expect(page.items[1].id).toBe('next');
+  expect(page.cursor).toBe(2);
+});
+it('distinguishes a shared labor fund, a stock arrival and a priced offer', () => {
+  const resource = { code: 'ore', name: 'Железная руда' };
+  const rows = [
+    { type: 'world.build.hiring', labor_budget: '10.0000' }, { type: 'world.repair.hiring', labor_budget: '2.5000' },
+    { type: 'world.mine.stock-arrived', resource }, { type: 'world.sale.listed', resource, unit_price: '0.0125' },
+  ].map((details, i) => ({ ...activityFixture, id: String(i), node_name: 'У реки', items: [], actor: null, ...details }));
+  const { items } = parseActivityPage({ ...activityPageFixture, items: rows });
+  expect(items.map(event => opportunityLink(event.type))).toEqual(['Посмотреть условия стройки', 'Посмотреть условия ремонта', 'Посмотреть запасы склада', 'Посмотреть товары и цены']);
+  const stories = items.map(narrateActivity);
+  expect(stories[0]).toContain('10 Cr');
+  expect(stories[1]).toContain('2,5 Cr');
+  expect(stories[2]).toContain('новый ресурс — «Железная руда»');
+  expect(stories[2]).not.toContain('цен');
+  expect(stories[3]).toContain('цена за единицу — 0,0125 Cr');
+  expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...rows[3], unit_price: '-1' }] })).toThrow();
+});
+it('narrates a canteen invitation with its meal, location, dish and exact price', () => {
+  const fact = { ...activityFixture, type: 'world.canteen.serving', node_name: 'У реки', meal_code: 'lunch', starts_at: 20, ends_at: 30,
+    resource: { code: 'world-cooked-carrot', name: 'Печёная морковь' }, unit_price: '8.0000' };
+  const page = (row: typeof fact) => parseActivityPage({ ...activityPageFixture, items: [row] }).items[0];
+  const event = page(fact);
+  expect(narrateActivity(event)).toBe('В столовой «У реки» накрыли столы к обеду. В меню — «Печёная морковь», 8 Cr за порцию.');
+  expect(opportunityLink(event.type)).toBe('Посмотреть меню столовой');
+  expect(() => page({ ...fact, ends_at: 20 })).toThrow();
+  expect(() => page({ ...fact, meal_code: 'unknown' })).toThrow();
+});
+it.each([
+  ['world.construction.started', 'стройплощадка', 2],
+  ['world.repair.started', 'заказ на работы', 4],
+  ['world.building.repaired', 'снова в порядке', 3],
+  ['world.crop.dig', 'вскопана', 4],
+  ['world.crop.sow', 'семена уже в земле', 4],
+  ['world.crop.harvested', 'собран урожай', 3],
+] as const)('reads and narrates %s in initial history and live batches', (type, phrase, rank) => {
+  const row = { ...activityFixture, type, rank, actor: null, items: [], node_name: 'У реки' };
+  const [event] = parseActivityPage({ ...activityPageFixture, items: [row] }).items;
+  expect(event.node_id).toBe(2);
+  expect(event.rank).toBe(rank);
+  const story = narrateActivity(event);
+  expect(story).toContain(phrase);
+  expect(story).toContain('«У реки»');
+  expect(narrateActivity({ ...event, cursor: 9 })).toBe(story);
+  expect(narrateActivity({ ...event, node_name: '' })).not.toContain('«»');
+});
+it('uses bounded notification badges and rejects external notification targets', () => {
+  expect([0, 1, 99, 100].map(notificationBadge)).toEqual(['', '1', '99', '99+']);
+  const row = { id: 1, type: 'construction', title: 'Готово', body: 'Готово', created_at: 1, read_at: null, target: null };
+  expect(parseNotification(row).target).toBeNull();
+  expect(() => parseNotification({ ...row, target: 'https://example.com' })).toThrow();
+  expect(() => parseNotification({ ...row, target: '//example.com' })).toThrow();
+});
+it('streams split UTF-8 and CRLF using the existing bearer session, with no token in URL', async () => {
+  configureApiSession(() => 'test-bearer', () => {});
+  const controller = new AbortController(), seen: unknown[] = [];
+  const bytes = new TextEncoder().encode('event: batch\r\ndata: ' + JSON.stringify(activityPageFixture) + '\r\n\r\n');
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new ReadableStream({
+    start(stream) { for (const byte of bytes) stream.enqueue(new Uint8Array([byte])); stream.close(); },
+  }), { headers: { 'Content-Type': 'text/event-stream' } }));
+  await activityStream('object', 2, 0, controller.signal, (event, page) => { seen.push([event, page]); controller.abort(); });
+  expect(seen).toEqual([['batch', parseActivityPage(activityPageFixture)]]);
+  expect(fetchMock).toHaveBeenCalledWith('/world-events?scope=object&after=0&node_id=2', expect.objectContaining({ headers: { Accept: 'text/event-stream', Authorization: 'Bearer test-bearer' } }));
+  configureApiSession(() => '', () => {});
+});
 
 const header = { id: 1, kind: 'backpack', name: 'Рюкзак', node_id: null, container_inventory_id: null, capacity: 100, revision: 3 };
 function page(number: number, revision = 3) {

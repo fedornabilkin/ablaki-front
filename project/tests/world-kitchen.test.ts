@@ -32,6 +32,22 @@ describe('kitchen serving hours', () => {
     expect(viewText(view.root)).toContain('Порция списана из рюкзака');
     expect(findView(view.root, n => n.tag === 'button' && viewText(n) === 'Поесть')!.props.disabled).toBe(true);
   });
+  it('offers a paid meal to a visitor with no backpack portions and keeps the accepted price and window on the command', async () => {
+    const menu = { ...state(), offer: { code: 'carrot', name: 'Печёная морковь', price: '8.1250', restore: 15 },
+      health: { ...state().health, foods: [{ ...state().health.foods[0], quantity: 0 }] } };
+    mocks.load.mockResolvedValue(menu);
+    const view = mount(); await flushView();
+    const buyButton = () => findView(view.root, n => n.tag === 'button' && viewText(n) === 'Купить и поесть')!;
+    expect(viewText(view.root)).toContain('8.125 Cr за порцию');
+    expect(buyButton().props.disabled).toBe(false);
+    expect(findView(view.root, n => n.tag === 'button' && viewText(n) === 'Поесть')!.props.disabled).toBe(true);
+    mocks.runner.submit.mockResolvedValue({ paid_cr: '8.1250' });
+    mocks.load.mockResolvedValue({ ...menu, used: true });
+    buyButton().props.onClick(); await flushView();
+    expect(mocks.runner.submit).toHaveBeenCalledWith('economy/food', { code: 'carrot', health_revision: 4, kitchen_node_id: 12, purchase: { starts_at: 900, unit_price: '8.1250' } });
+    expect(viewText(view.root)).toContain('Оплачено 8.125 Cr');
+    expect(buyButton().props.disabled).toBe(true);
+  });
   it('counts down without requests and refreshes once when the serving window ends', async () => {
     const view = mount(); await flushView();
     mocks.load.mockResolvedValue({ ...state(), serverTime: 1002, current: null });

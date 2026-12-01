@@ -5,6 +5,7 @@ import { useStore } from 'vuex';
 import { person } from '@/services/api/portal';
 import { formatAccountNumber } from '@/services/api/header';
 import AnimatedNumber from '@/components/AnimatedNumber.vue';
+import NotificationBell from './NotificationBell.vue';
 defineProps<{ compact: boolean }>();
 const store = useStore();
 const account = computed(() => person(store.getters['auth/user']));
@@ -14,6 +15,7 @@ const session = computed(() => store.state.auth.revision);
 <template lang="pug">
 .account-overview(:class="{ compact }" aria-label="Мой счёт")
   .identity-metrics
+    notification-bell
     .account-metrics
       router-link.metric-link(to="/rating" title="Рейтинг" :aria-label="'Рейтинг: ' + formatAccountNumber(account.rating) + '. История рейтинга'")
         font-awesome-icon(icon="star" aria-hidden="true")

@@ -7,7 +7,8 @@ import UserList from '@/components/user/UserList.vue';
 import RequestState from '@/components/RequestState.vue';
 import { usePageRequest } from '@/hooks/usePageRequest';
 import { onlineUsers, type RecordData } from '@/services/api/portal';
-import { createPresenceHeartbeat, heartbeat, onlineCount } from '@/services/api/header';
+import { createPresenceHeartbeat, heartbeat, onlineCount, parseOnlineCount } from '@/services/api/header';
+import { subscribeSocket } from '@/services/worldSocket';
 const store = useStore();
 const count = ref<number | null>(null);
 const windowSeconds = ref<number | null>(null);
@@ -16,15 +17,16 @@ const show = ref(false);
 const { data, loading, error, refresh } = usePageRequest(() => show.value ? onlineUsers() : Promise.resolve([]), [] as RecordData[], [show]);
 let disposed = false;
 let lastActivity = Date.now();
+let unsubscribe = () => {}, live = false;
 let countPending = false;
 let lastCount = Number.NEGATIVE_INFINITY;
 let timer: ReturnType<typeof setInterval> | undefined;
 async function refreshCount() {
-  if (disposed || countPending || document.visibilityState !== 'visible' || Date.now() - lastCount < 60_000) return;
+  if (live || disposed || countPending || document.visibilityState !== 'visible' || Date.now() - lastCount < 60_000) return;
   countPending = true; lastCount = Date.now();
   try {
     const result = await onlineCount();
-    if (!disposed) { count.value = result.count; windowSeconds.value = result.windowSeconds; }
+    if (!disposed && !live) { count.value = result.count; windowSeconds.value = result.windowSeconds; }
   } catch { /* Keep the last count through temporary network failures. */ }
   finally { countPending = false; }
 }
@@ -34,7 +36,7 @@ const ping = createPresenceHeartbeat(async () => {
   if (!disposed && revision === store.state.auth.revision) { count.value = result.count; windowSeconds.value = result.windowSeconds; }
 });
 function pulse() {
-  if (disposed) return;
+  if (disposed || live) return;
   const visible = document.visibilityState === 'visible';
   const active = authenticated.value && visible && Date.now() - lastActivity < 300_000;
   if (active) {
@@ -44,6 +46,12 @@ function pulse() {
 function activity() { lastActivity = Date.now(); pulse(); }
 function visibilityChanged() { if (document.visibilityState === 'visible') activity(); }
 watch(authenticated, () => { if (authenticated.value) activity(); });
+watch([() => store.getters['auth/user']?.id, () => store.state.auth.revision], ([owner]) => {
+  unsubscribe(); live = false;
+  if (owner) unsubscribe = subscribeSocket('online', () => ({}), raw => {
+    const data = parseOnlineCount(raw); live = true; count.value = data.count; windowSeconds.value = data.windowSeconds;
+  }, () => { live = false; });
+}, { immediate: true });
 onMounted(() => {
   pulse();
   timer = setInterval(pulse, 60_000);
@@ -54,6 +62,7 @@ onMounted(() => {
 });
 onScopeDispose(() => {
   disposed = true;
+  unsubscribe();
   if (timer !== undefined) clearInterval(timer);
   document.removeEventListener('visibilitychange', visibilityChanged);
   window.removeEventListener('pointerdown', activity);

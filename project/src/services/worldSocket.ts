@@ -1,0 +1,84 @@
+type Channel = 'world' | 'object' | 'inbox' | 'presence' | 'online';
+type Subscription = {
+  channel: Channel;
+  params: () => { node?: number; after?: number };
+  receive: (data: unknown) => void;
+  down: (revoked: boolean) => void;
+};
+const subscriptions = new Map<number, Subscription>();
+let token = '', socket: WebSocket | null = null, ready = false, sequence = 0, failures = 0;
+let retry: ReturnType<typeof setTimeout> | undefined, pulseTimer: ReturnType<typeof setInterval> | undefined;
+let lastActivity = 0, lastPulse = 0;
+const noteActivity = () => { lastActivity = Date.now(); };
+function pulse() {
+  if (!ready || document.visibilityState !== 'visible' || Date.now() - lastPulse < 15000) return;
+  lastPulse = Date.now();
+  send({ op: 'pulse', active: lastPulse - lastActivity < 300000 });
+}
+function visibility() { if (document.visibilityState === 'visible') { noteActivity(); pulse(); } }
+function send(frame: object) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
+}
+function subscribe(key: number, entry: Subscription) {
+  send({ op: 'sub', key, channel: entry.channel, ...entry.params() });
+}
+function connect() {
+  retry = undefined;
+  if (!token || socket || !subscriptions.size || typeof WebSocket === 'undefined') return;
+  const url = new URL('/world-socket', window.location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(url);
+  socket = ws;
+  const deadline = setTimeout(() => { if (!ready && socket === ws) ws.close(); }, 12000);
+  ws.onopen = () => { if (socket === ws) send({ op: 'auth', token }); };
+  ws.onmessage = event => {
+    if (socket !== ws) return;
+    try {
+      const m = JSON.parse(event.data);
+      if (m.ready === true && !ready) {
+        clearTimeout(deadline); ready = true; failures = 0; lastPulse = 0;
+        for (const [key, entry] of subscriptions) subscribe(key, entry);
+        pulse();
+      } else {
+        const entry = subscriptions.get(m.key);
+        if (!entry) return;
+        if (m.revoked) { subscriptions.delete(m.key); entry.down(true); }
+        else entry.receive(m.data);
+      }
+    } catch { ws.close(); }
+  };
+  ws.onclose = event => {
+    clearTimeout(deadline);
+    if (socket !== ws) return;
+    socket = null; ready = false;
+    for (const entry of subscriptions.values()) entry.down(event.code === 1008);
+    if (subscriptions.size) retry = setTimeout(connect, Math.min(60000, 2000 * 2 ** Math.min(failures++, 5)));
+  };
+  ws.onerror = () => { if (ws.readyState === WebSocket.OPEN) ws.close(); };
+}
+
+export function setSocketSession(next: string) {
+  clearTimeout(retry); retry = undefined; clearInterval(pulseTimer);
+  const old = socket; socket = null; ready = false; old?.close();
+  for (const entry of subscriptions.values()) entry.down(true);
+  subscriptions.clear(); token = next; failures = 0;
+  if (typeof window === 'undefined') return;
+  for (const event of ['pointerdown', 'keydown', 'scroll']) window.removeEventListener(event, noteActivity);
+  document.removeEventListener('visibilitychange', visibility);
+  if (!token) return;
+  noteActivity();
+  for (const event of ['pointerdown', 'keydown', 'scroll']) window.addEventListener(event, noteActivity, { passive: true });
+  document.addEventListener('visibilitychange', visibility);
+  pulseTimer = setInterval(pulse, 30000);
+}
+
+export function subscribeSocket(channel: Channel, params: Subscription['params'], receive: Subscription['receive'], down: Subscription['down']) {
+  if (!token) return () => {};
+  const key = ++sequence, entry = { channel, params, receive, down };
+  subscriptions.set(key, entry);
+  if (ready) subscribe(key, entry); else if (!socket && !retry) connect();
+  return () => {
+    if (!subscriptions.delete(key)) return;
+    if (ready) send({ op: 'unsub', key });
+  };
+}

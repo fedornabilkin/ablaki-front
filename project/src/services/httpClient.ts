@@ -11,6 +11,15 @@ function invalidateReads() { readEpoch++; pendingReads.clear(); }
 // Local development can use a remote test database with a slower connection.
 export const apiClient = axios.create({timeout: import.meta.env.DEV ? 60_000 : 15_000});
 
+/** Streaming requests share the same token owner and stale-session protection as Axios. */
+export async function streamApi(url: string, signal: AbortSignal): Promise<Response> {
+    const token = readToken(), revision = sessionRevision();
+    const response = await fetch(url, { signal, headers: { Accept: 'text/event-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, cache: 'no-store' });
+    if (response.status === 401 && token === readToken() && revision === sessionRevision()) handleUnauthorized();
+    if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) throw Object.assign(new Error('stream-unavailable'), { status: response.status });
+    return response;
+}
+
 export function configureApiSession(getToken: () => string, onUnauthorized: () => void, revision: () => number = () => 0) {
     readToken = getToken;
     handleUnauthorized = onUnauthorized;

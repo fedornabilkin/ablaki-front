@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WorldHero from './WorldHero.vue';
+import WorldActivityPanel from './WorldActivityPanel.vue';
 
 import WorldPresenceBadge from './WorldPresenceBadge.vue';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
@@ -215,7 +216,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
               font-awesome-icon(:icon="viewDetails[view].icon" aria-hidden="true")
               span {{ viewDetails[view].label }}
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
-      section.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
+      section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
         .world-panel-heading
           .world-map-heading
             .world-map-owner(v-if="world.node.owner?.user" aria-label="Владелец объекта")
@@ -256,6 +257,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
           world-finance-policy.world-finance-card(v-if="world.node.permissions.administer" :node-id="world.node.id" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command")
         p(v-else) Финансовые данные доступны владельцу объекта.
 
+    world-activity-panel(v-if="world.node && owner" :node-id="world.node.id" :world="world.node.type === 'WORLD'" :session="session" :owner="owner")
 </template>
 
 <style scoped>
