@@ -31,7 +31,8 @@ export function parseActivity(value: unknown): Activity {
   // A new fact in a v1 page must not hide its known neighbours or expose unknown fields.
   if (!['world.source.completed', 'world.mining.completed', 'world.construction.started', 'world.construction.finished',
     'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested',
-    'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed', 'world.canteen.serving'].includes(base.type)) return base;
+    'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed', 'world.canteen.serving',
+    'world.character.arrived', 'world.character.departed'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
   const event: Activity = { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),

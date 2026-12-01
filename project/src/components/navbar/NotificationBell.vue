@@ -1,133 +1,45 @@
 <script setup lang="ts">
-import { computed, ref, watch, onScopeDispose, nextTick } from 'vue';
-import { useStore } from 'vuex';
-import { useRouter } from 'vue-router';
-import { NButton, NPopover, NAlert, NCheckbox } from 'naive-ui';
+import { nextTick, ref, watch } from 'vue';
+import { NButton, NPopover, NAlert } from 'naive-ui';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { faBell } from '@fortawesome/free-solid-svg-icons';
-import { subscribeSocket } from '@/services/worldSocket';
-import { notifications, notificationCount, parseInbox, readNotification, readAllNotifications, notificationBadge, type Notification } from '@/services/api/notificationCenter';
-import { notificationPreferences, configureNotification, type NotificationPreference } from '@/services/api/notificationCenter';
-const router = useRouter(), panel = ref<HTMLElement | null>(null), preferences = ref<NotificationPreference[]>([]);
-const categories: Record<string, string> = { construction: 'Строительство', cultivation: 'Урожай', production: 'Производство', npc: 'Работники', quest: 'Награды', progression: 'Развитие' };
-const store = useStore(), owner = computed(() => Number(store.getters['auth/user']?.id ?? 0)), session = computed(() => Number(store.state.auth.revision));
-const open = ref(false), count = ref(0), items = ref<Notification[]>([]), next = ref<string | null>(null), busy = ref(false), error = ref('');
-const button = ref<InstanceType<typeof NButton> | null>(null);
-let epoch = 0, controller = new AbortController(), interval: ReturnType<typeof setInterval>, requestKey: string | null = null, listEpoch = 0;
-let unsubscribe = () => {}, live = false;
-async function load(more = false) {
-  const version = epoch, request = ++listEpoch; busy.value = true; error.value = '';
-  try {
-    const page = await notifications(controller.signal, more ? next.value ?? undefined : undefined);
-    if (version !== epoch || request !== listEpoch) return;
-    const ids = new Set(items.value.map(item => item.id));
-    items.value = more ? [...items.value, ...page.items.filter(item => !ids.has(item.id))] : page.items;
-    count.value = page.unread_count; next.value = page.next_cursor;
-  } catch { if (version === epoch && request === listEpoch) error.value = 'Не удалось загрузить уведомления.'; }
-  finally { if (version === epoch && request === listEpoch) busy.value = false; }
-}
-async function refresh() {
-  if (live || !owner.value || document.visibilityState === 'hidden') return;
-  if (open.value) { await load(); return; }
-  const version = epoch;
-  try { const value = await notificationCount(controller.signal); if (version === epoch && !live) count.value = value; }
-  catch { /* The panel provides an explicit error and retry action. */ }
-}
-async function read(item: Notification) {
-  if (busy.value) return;
-  const version = epoch; busy.value = true; error.value = '';
-  try {
-    const result = await readNotification(item.id);
-    if (version !== epoch) return;
-    items.value = items.value.map(row => row.id === item.id ? result.item : row); count.value = result.unread_count;
-    return result.item.target;
-  } catch { if (version === epoch) error.value = 'Не удалось отметить уведомление прочитанным.'; }
-  finally { if (version === epoch) busy.value = false; }
-}
-async function readAll() {
-  if (busy.value) return;
-  const version = epoch; busy.value = true; error.value = '';
-  requestKey ??= crypto.randomUUID();
-  try {
-    await readAllNotifications(requestKey);
-    if (version !== epoch) return;
-    requestKey = null; await load();
-  } catch { if (version === epoch) error.value = 'Не удалось прочитать все. Повторите запрос.'; }
-  finally { if (version === epoch) busy.value = false; }
-}
-function close() { open.value = false; void nextTick(() => button.value?.$el?.focus()); }
-async function navigate(event: MouseEvent, item: Notification) {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  const target = await read(item);
-  if (target) { close(); await router.push(target); }
-}
-async function loadPreferences() {
-  const version = epoch;
-  try { const result = await notificationPreferences(controller.signal); if (version === epoch) preferences.value = result; }
-  catch { if (version === epoch) error.value = 'Не удалось загрузить настройки уведомлений.'; }
-}
-async function configure(preference: NotificationPreference, enabled: boolean) {
-  if (busy.value) return;
-  const version = epoch; busy.value = true;
-  try { const result = await configureNotification(preference, enabled); if (version === epoch) preferences.value = result; }
-  catch { if (version === epoch) error.value = 'Не удалось сохранить настройки. Обновите их и повторите.'; }
-  finally { if (version === epoch) busy.value = false; }
-}
-watch(open, value => { if (value) { void load(); void nextTick(() => panel.value?.focus()); } });
-watch([owner, session], () => {
-  unsubscribe(); live = false;
-  epoch++; listEpoch++; controller.abort(); controller = new AbortController();
-  clearInterval(interval); requestKey = null; open.value = false; items.value = []; preferences.value = []; count.value = 0; next.value = null; error.value = ''; busy.value = false;
-  if (owner.value) {
-    unsubscribe = subscribeSocket('inbox', () => ({}), raw => {
-      const page = parseInbox(raw); live = true; count.value = page.unread_count;
-      if (open.value) {
-        listEpoch++; busy.value = false; error.value = '';
-        items.value = page.items; next.value = page.next_cursor;
-      }
-    }, revoked => {
-      live = false;
-      if (revoked) { count.value = 0; items.value = []; next.value = null; }
-    });
-    void refresh(); interval = setInterval(() => { void refresh(); }, 30000);
-  }
-}, { immediate: true });
-onScopeDispose(() => { epoch++; unsubscribe(); controller.abort(); clearInterval(interval); });
+import { faBell, faCheckDouble, faGear } from '@fortawesome/free-solid-svg-icons';
+import { notificationBadge } from '@/services/api/notificationCenter';
+import { useNotificationInbox } from '@/store/notificationInbox';
+import NotificationItem from '@/components/user/NotificationItem.vue';
+const inbox = useNotificationInbox();
+const panel = ref<HTMLElement | null>(null), button = ref<InstanceType<typeof NButton> | null>(null);
+watch(() => inbox.open, value => { if (value) void nextTick(() => panel.value?.focus()); });
+function close() { inbox.open = false; void nextTick(() => button.value?.$el?.focus()); }
 </script>
 <template lang="pug">
-n-popover(v-if="owner" v-model:show="open" trigger="click" placement="bottom-end" :show-arrow="false")
+n-popover(v-if="inbox.owner" v-model:show="inbox.open" trigger="click" placement="bottom-end" :show-arrow="false" :content-style="{ padding: 0 }")
   template(#trigger)
-    n-button(ref="button" quaternary :aria-label="`Уведомления: ${count} непрочитанных`" :aria-expanded="open")
-      font-awesome-icon(:icon="faBell")
-      span.notification-badge(v-if="count") {{ notificationBadge(count) }}
+    n-button.bell-button(ref="button" quaternary circle :aria-label="`Уведомления: ${inbox.count} непрочитанных`" :aria-expanded="inbox.open")
+      span.bell-symbol(aria-hidden="true")
+        font-awesome-icon(:icon="faBell")
+        span.notification-badge(v-if="inbox.count") {{ notificationBadge(inbox.count) }}
   section.notification-panel(ref="panel" tabindex="-1" aria-label="Уведомления" @keydown.esc.stop.prevent="close")
     .notification-heading
       h2 Уведомления
-      n-button(size="small" @click="close" aria-label="Закрыть уведомления") Закрыть
-    n-alert(v-if="error" type="warning") {{ error }}
-    n-button(v-if="error" :loading="busy" @click="load()") Повторить
-    n-button(v-if="count || requestKey" :disabled="busy" @click="readAll") Прочитать все
-    p(v-if="!items.length && !busy && !error") Уведомлений пока нет.
-    article(v-for="item in items" :key="item.id" :class="{ unread: item.read_at === null }")
-      small {{ categories[item.type] || item.type }} · {{ new Date(item.created_at * 1000).toLocaleString('ru-RU') }}
-      strong {{ item.title }}
-      p {{ item.body }}
-      n-button(v-if="item.read_at === null" size="small" :disabled="busy" @click="read(item)") Прочитать
-      router-link(v-if="item.target" :to="item.target" @click="navigate($event, item)") Перейти к событию
-    n-button(v-if="next" :loading="busy" @click="load(true)") Показать ещё 30
-    details
-      summary(@click="loadPreferences") Настройки уведомлений
-      p(v-for="preference in preferences" :key="preference.type")
-        n-checkbox(:checked="preference.enabled" :disabled="busy" @update:checked="configure(preference, $event)") {{ categories[preference.type] || preference.type }}
+      router-link.settings-link(to="/notifications/settings" title="Настройки уведомлений" aria-label="Настройки уведомлений" @click="inbox.open = false")
+        font-awesome-icon(:icon="faGear" aria-hidden="true")
+      n-button(v-if="inbox.count || inbox.readAllKey" quaternary circle size="small" title="Прочитать все" aria-label="Прочитать все" :disabled="inbox.writing" @click="inbox.mark()")
+        font-awesome-icon(:icon="faCheckDouble" aria-hidden="true")
+    n-alert(v-if="inbox.loadError || inbox.actionError" type="warning") {{ inbox.loadError || inbox.actionError }}
+    n-button(v-if="inbox.loadError" :loading="inbox.loading" @click="inbox.load()") Повторить
+    p(v-if="!inbox.items.length && !inbox.loading && !inbox.loadError") Уведомлений пока нет.
+    notification-item(v-for="item in inbox.items" :key="item.id" :item="item" @navigate="inbox.open = false")
+    n-button(v-if="inbox.next" size="small" :loading="inbox.loading" @click="inbox.load(true)") Показать ещё
+    router-link.all-link(to="/notification" @click="inbox.open = false") Все уведомления
 </template>
 <style scoped>
-.notification-panel { width: min(25rem, calc(100vw - 3rem)); max-height: min(70vh, 40rem); overflow-y: auto; overflow-wrap: anywhere; }
-.notification-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-h2 { font-size: 1.1rem; }
-article { padding: .8rem; margin-block: .5rem; border-bottom: 1px solid var(--border); }
-article.unread { background: var(--primary-soft); }
-strong, small { display: block; } small { color: var(--text-muted); } p { margin: .35rem 0; }
-a { margin-left: .75rem; }
-.notification-badge { margin-left: .3rem; font-size: .75rem; }
+.bell-button { width: 2.75rem; height: 2.75rem; }
+.bell-symbol { position: relative; display: inline-flex; font-size: 1.5rem; }
+.notification-badge { position: absolute; top: -.45rem; right: -.65rem; display: grid; place-items: center; min-width: 1.125rem; height: 1.125rem; padding-inline: .18rem; box-sizing: border-box; border-radius: 999px; background: #c62837; color: white; box-shadow: 0 0 0 2px var(--bg-surface); font-size: .6875rem; font-weight: 700; line-height: 1; }
+.notification-panel { box-sizing: border-box; width: min(25rem, calc(100vw - 2rem)); max-height: min(70dvh, 40rem); padding: .5rem .75rem; overflow-y: auto; overscroll-behavior-y: contain; overflow-wrap: anywhere; }
+.notification-heading { display: flex; align-items: center; gap: .25rem; padding-bottom: .35rem; }
+.notification-heading h2 { margin: 0 auto 0 0; font-size: 1rem; }
+.settings-link { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; color: inherit; }
+.settings-link:hover, .settings-link:focus-visible { background: var(--primary-soft); }
+.all-link { display: block; padding: .5rem; text-align: center; color: var(--primary); }
 </style>

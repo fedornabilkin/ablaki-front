@@ -55,6 +55,14 @@ export function narrateActivity(event: Activity): string {
   // Event IDs survive pagination, reconnects and changes to the delivery cursor.
   const alternate = Array.from(event.id).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1;
   switch (event.type) {
+    case 'world.character.arrived':
+    case 'world.character.departed': {
+      const who = event.actor?.name || 'Персонаж';
+      const camp = /^стоянка(\s.*|$)/iu.exec(event.node_name ?? '');
+      const location = camp ? `стоянку${camp[1]}` : `локацию${place ? ' ' + place : ''}`;
+      if (event.type === 'world.character.departed') return `${who} покидает ${location}.`;
+      return `${who} приходит ${camp ? 'на' : 'в'} ${location}.`;
+    }
     case 'world.build.hiring':
     case 'world.repair.hiring': {
       const location = place ? ` ${place}` : '';

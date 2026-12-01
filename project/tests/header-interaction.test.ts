@@ -1,31 +1,44 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { h, ref } from 'vue';
+import { createPinia, setActivePinia } from 'pinia';
+import { useNotificationInbox } from '../src/store/notificationInbox';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import NavBar from '../src/components/navbar/NavBar.vue';
 import OnlineUsers from '../src/components/navbar/OnlineUsers.vue';
 import DailyRewards from '../src/components/navbar/DailyRewards.vue';
+import NotificationBell from '../src/components/navbar/NotificationBell.vue';
+import NotificationItem from '../src/components/user/NotificationItem.vue';
+import NotificationSettings from '../src/components/pages/user/NotificationSettings.vue';
+import * as inbox from '../src/services/api/notificationCenter';
 
 const mocks = vi.hoisted(() => ({ count: vi.fn(), users: vi.fn(), claim: vi.fn(), available: null as any }));
 vi.mock('/ablakin-fire-logo.png', () => ({ default: '/ablakin-fire-logo.png' }));
 vi.mock('naive-ui', () => ({
   NButton: { setup: (_: unknown, { attrs, slots }: any) => () => h('button', attrs, slots.default?.()) },
+  NPopover: { setup: (_: unknown, { attrs, slots }: any) => () => h('div', attrs, [slots.trigger?.(), slots.default?.()]) },
+  NSwitch: { setup: (_: unknown, { attrs }: any) => () => h('button', { role: 'switch', ...attrs }) },
+  NAlert: { setup: (_: unknown, { slots }: any) => () => h('aside', slots.default?.()) },
   NModal: { props: ['show'], setup: (props: any, { slots }: any) => () => props.show ? h('section', { role: 'dialog' }, slots.default?.()) : null },
 }));
 vi.mock('vuex', () => ({ useStore: () => ({ state: { auth: { revision: 1 } }, getters: { 'auth/user': { id: 1 }, 'auth/isAuthenticated': false }, dispatch: vi.fn() }) }));
-vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/', fullPath: '/' }) }));
+vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/', fullPath: '/' }), useRouter: () => ({ resolve: (href: string) => ({ href }) }) }));
 vi.mock('../src/store/world', () => ({ useWorldStore: () => ({ dataRevision: 1 }) }));
 vi.mock('../src/components/navbar/HeaderAccount.vue', () => ({ default: { render: () => h('div') } }));
 vi.mock('../src/components/pages/world/WorldMvpProgress.vue', () => ({ default: { render: () => h('div') } }));
 vi.mock('../src/components/user/UserList.vue', () => ({ default: { render: () => h('div') } }));
-vi.mock('../src/components/RequestState.vue', () => ({ default: { render: () => h('div') } }));
+vi.mock('../src/components/RequestState.vue', () => ({ default: { setup: (_: unknown, { slots }: any) => () => h('div', slots.default?.()) } }));
 vi.mock('../src/hooks/useDailyRewards', () => ({ useDailyRewards: () => ({ available: { data: mocks.available }, claiming: ref(null), claim: mocks.claim }) }));
 vi.mock('../src/services/api/portal', () => ({ onlineUsers: mocks.users, errorText: () => 'Ошибка' }));
 vi.mock('../src/services/api/header', async importOriginal => ({ ...await importOriginal<typeof import('../src/services/api/header')>(), onlineCount: mocks.count }));
 clientView(NavBar, 'components/navbar/NavBar.vue');
 clientView(OnlineUsers, 'components/navbar/OnlineUsers.vue');
 clientView(DailyRewards, 'components/navbar/DailyRewards.vue');
+clientView(NotificationBell, 'components/navbar/NotificationBell.vue');
+clientView(NotificationItem, 'components/user/NotificationItem.vue');
+clientView(NotificationSettings, 'components/pages/user/NotificationSettings.vue');
 let app: { unmount: () => void } | undefined;
 beforeEach(() => {
+  setActivePinia(createPinia());
   vi.useFakeTimers(); vi.clearAllMocks();
   vi.stubGlobal('window', { scrollY: 0, addEventListener: vi.fn(), removeEventListener: vi.fn() });
   vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn(), documentElement: { style: { setProperty: vi.fn() } } });
@@ -35,6 +48,69 @@ beforeEach(() => {
   mocks.claim.mockImplementation(() => { mocks.available.value = { items: [] }; });
 });
 afterEach(() => { app?.unmount(); app = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it('marks one notification from its card and the rest from the bell header', async () => {
+  const first = { id: 1, title: 'Постройка готова', body: 'Работы завершены.', type: 'construction', target: '/world/nodes/4', created_at: 100, read_at: null };
+  const second = { ...first, id: 2, type: 'quest', title: 'Награда получена', target: null };
+  vi.spyOn(inbox, 'notificationCount').mockResolvedValue(2);
+  vi.spyOn(inbox, 'notifications').mockResolvedValueOnce({ items: [first, second], unread_count: 2, next_cursor: null })
+    .mockResolvedValueOnce({ items: [first, second].map(item => ({ ...item, read_at: 120 })), unread_count: 0, next_cursor: null });
+  const single = vi.spyOn(inbox, 'readNotification').mockResolvedValue({ item: { ...first, read_at: 110 }, unread_count: 1 });
+  const all = vi.spyOn(inbox, 'readAllNotifications').mockResolvedValue({ through_id: 2, unread_count: 0 });
+  const preferences = vi.spyOn(inbox, 'notificationPreferences');
+  const center = useNotificationInbox();
+  try {
+    const view = mountView(NotificationBell); app = view.app;
+    Object.assign(findView(view.root, n => n.tag === 'section')!, { focus() {} });
+    findView(view.root, n => !!n.props['onUpdate:show'])!.props['onUpdate:show'](true);
+    await flushView();
+    const card = findView(view.root, n => n.tag === 'article')!;
+    expect(findView(card, n => n.props.href === first.target)?.text).toBe(first.title);
+    expect(findView(card, n => n.props['aria-label'] === 'Строительство')).toBeDefined();
+    expect(findView(card, n => n.props['aria-label'] === 'Непрочитано')).toBeDefined();
+    expect(findView(view.root, n => n.props.class === 'notification-badge')?.text).toBe('2');
+    expect(findView(view.root, n => n.props.to === '/notification')).toBeDefined();
+    const readButton = () => findView(card, n => n.tag === 'button');
+    expect(readButton()?.props['aria-label']).toContain(first.title);
+    await readButton()!.props.onClick();
+    expect(single).toHaveBeenCalledWith(first.id);
+    expect(readButton()).toBeUndefined();
+    expect(findView(card, n => n.props['aria-label'] === 'Непрочитано')).toBeUndefined();
+    const header = findView(view.root, n => n.props.class === 'notification-heading')!;
+    expect(findView(header, n => n.props['aria-label'] === 'Настройки уведомлений')?.props.to).toBe('/notifications/settings');
+    expect(preferences).not.toHaveBeenCalled();
+    const readAllButton = () => findView(header, n => n.props['aria-label'] === 'Прочитать все');
+    await readAllButton()!.props.onClick();
+    expect(all).toHaveBeenCalledOnce();
+    expect(readAllButton()).toBeUndefined();
+    expect(findView(view.root, n => n.props.class === 'notification-badge')).toBeUndefined();
+    expect(findView(view.root, n => n.props.title === 'Отметить прочитанным')).toBeUndefined();
+  } finally { center.$dispose(); vi.restoreAllMocks(); }
+});
+
+it('saves a category on the settings page and reloads the server state after a rejected change', async () => {
+  const initial: inbox.NotificationPreference = { type: 'quest', channel: 'in_app', enabled: true, revision: 1, timezone: 'Europe/Moscow', quiet_start_minute: null, quiet_end_minute: null };
+  const updated = { ...initial, enabled: false, revision: 2 };
+  const load = vi.spyOn(inbox, 'notificationPreferences').mockResolvedValueOnce([initial]).mockResolvedValueOnce([updated]);
+  const save = vi.spyOn(inbox, 'configureNotification').mockResolvedValueOnce([updated]).mockRejectedValueOnce(new Error('conflict'));
+  try {
+    const view = mountView(NotificationSettings); app = view.app; await flushView();
+    const toggle = () => findView(view.root, n => n.props.role === 'switch')!;
+    expect(toggle().props['aria-label']).toBe('Награды');
+    expect(toggle().props.value).toBe(true);
+    await toggle().props['onUpdate:value'](false); await flushView();
+    expect(save).toHaveBeenCalledWith(initial, false);
+    expect(toggle().props.value).toBe(false);
+    await toggle().props['onUpdate:value'](true); await flushView();
+    expect(save).toHaveBeenLastCalledWith(updated, true);
+    expect(toggle().props.disabled).toBe(true);
+    await findView(view.root, n => n.tag === 'button' && viewText(n).includes('Обновить настройки'))!.props.onClick();
+    await flushView();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(toggle().props.value).toBe(false);
+    expect(toggle().props.disabled).toBe(false);
+  } finally { vi.restoreAllMocks(); }
+});
 
 it('keeps online and bonus mounted through compact-header scroll changes and opens online without navigation', async () => {
   const view = mountView(NavBar); app = view.app; await flushView();
