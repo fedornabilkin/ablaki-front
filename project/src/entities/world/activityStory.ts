@@ -63,6 +63,14 @@ export function narrateActivity(event: Activity): string {
       return `${place ? 'У объекта ' + place : 'В пути'} вам попадается ${contents}. В рюкзаке тесно, и находка остаётся на земле.`;
     case 'world.item.lost':
       return `${place ? 'По дороге к объекту ' + place : 'В пути'} из полного рюкзака выпадает ${contents}. Вещь осталась у места прибытия.`;
+    case 'world.character.arrived':
+    case 'world.character.departed': {
+      const who = event.actor?.name || 'Персонаж';
+      const camp = /^стоянка(\s.*|$)/iu.exec(event.node_name ?? '');
+      const location = camp ? `стоянку${camp[1]}` : `локацию${place ? ' ' + place : ''}`;
+      if (event.type === 'world.character.departed') return `${who} покидает ${location}.`;
+      return `${who} приходит ${camp ? 'на' : 'в'} ${location}.`;
+    }
     case 'world.build.hiring':
     case 'world.repair.hiring': {
       const location = place ? ` ${place}` : '';

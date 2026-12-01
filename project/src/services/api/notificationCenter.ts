@@ -18,6 +18,13 @@ export function parseInbox(data: unknown) {
   if (!Array.isArray(r.items) || r.items.length > 30) throw new Error('invalid-notifications');
   return { items: r.items.map(parseNotification), unread_count: integer(r.unread_count), next_cursor: r.next_cursor === null ? null : text(r.next_cursor) };
 }
+export async function notificationPage(signal: AbortSignal, page: number, q: string, status: string, type: string) {
+  const { data } = await readApi(url(), { signal, params: { page, q: q || undefined, status: status || undefined, type: type || undefined } });
+  const r = record(data), meta = record(r._meta);
+  const pageSize = integer(meta.perPage, 1, 100);
+  if (!Array.isArray(r.items) || r.items.length > pageSize) throw new Error('invalid-notifications');
+  return { items: r.items.map(parseNotification), total: integer(meta.totalCount), pageSize };
+}
 export async function notificationCount(signal: AbortSignal) { return integer(record((await readApi(url('/unread-count'), { signal })).data).unread_count); }
 export async function readNotification(id: number) {
   const r = record((await apiClient.post(url(`/${integer(id, 1)}/read`))).data);

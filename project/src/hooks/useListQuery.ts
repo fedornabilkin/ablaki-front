@@ -78,5 +78,5 @@ export function useListQuery(defaultFilters: Record<string, string> = {}, option
     update({ q: undefined, page: undefined, sort: undefined, ...Object.fromEntries(Object.keys(defaultFilters).map(name => [name, undefined])) });
   }
   onScopeDispose(() => { disposed = true; clearTimer(); pending = null; revision++; });
-  return { page, search, filters, params, sort, reset };
+  return { page, search, appliedSearch, filters, params, sort, reset };
 }

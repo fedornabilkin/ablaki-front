@@ -32,7 +32,8 @@ export function parseActivity(value: unknown): Activity {
   if (!['world.source.completed', 'world.mining.completed', 'world.construction.started', 'world.construction.finished',
     'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested',
     'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed', 'world.canteen.serving',
-    'world.dump.scavenged', 'world.item.found', 'world.item.left', 'world.item.lost'].includes(base.type)) return base;
+    'world.dump.scavenged', 'world.item.found', 'world.item.left', 'world.item.lost',
+    'world.character.arrived', 'world.character.departed'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
   const event: Activity = { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),

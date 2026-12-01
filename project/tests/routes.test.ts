@@ -3,10 +3,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { routes } from '../src/routes';
 import WorldPage from '../src/components/pages/world/WorldPage.vue';
+import NotificationSettings from '../src/components/pages/user/NotificationSettings.vue';
+import Notifications from '../src/components/pages/user/Notifications.vue';
 import { legacyCraftLocation, workspaceNode } from '../src/entities/world/workspaceNavigation';
 vi.mock('../src/components/pages/world/WorldPage.vue', () => ({ default: { name: 'WorldRouteScreen' } }));
+vi.mock('../src/components/pages/user/NotificationSettings.vue', () => ({ default: { name: 'NotificationSettings' } }));
+vi.mock('../src/components/pages/user/Notifications.vue', () => ({ default: { name: 'Notifications' } }));
 const router = createRouter({ history: createMemoryHistory(), routes });
 describe('portal route access', () => {
+  it.each([['/notification', Notifications], ['/notifications/settings', NotificationSettings]] as const)('opens %s behind the session guard', async (path, component) => {
+    const resolved = router.resolve(path);
+    expect(resolved.meta.requiresAuth).toBe(true);
+    const load = resolved.matched[0].components!.default as () => Promise<{ default: unknown }>;
+    expect((await load()).default).toBe(component);
+    expect(router.resolve('/users/notification-settings').matched[0].redirect).toBe('/notifications/settings');
+  });
   it.each(['/world', '/world/nodes/21'])('opens the interactive world screen at %s', async path => {
     const resolved = router.resolve(path);
     expect(resolved.meta.requiresAuth).toBe(true);
