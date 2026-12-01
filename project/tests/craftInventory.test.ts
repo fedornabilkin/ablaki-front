@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inventoryCells, insideTrash, slotPurchaseCost } from '../src/entities/craft/inventory';
+import { inventoryCells, insideRect, slotPurchaseCost } from '../src/entities/craft/inventory';
 describe('craft inventory slots', () => {
   it('quotes increasing slot prices and the complete batch before purchase', () => {
     expect([20,21,22].map(permanent => slotPurchaseCost(permanent,1,10,true))).toEqual([10,20,30]);
@@ -22,13 +22,13 @@ describe('craft inventory slots', () => {
     const slots = Array.from({length: 101}, (_, id) => ({id: id + 1, item_id: 5, quantity: 1}));
     expect(inventoryCells(slots)).toHaveLength(50); expect(slots).toHaveLength(101);
   });
-  it('only accepts the trash rectangle including its boundaries', () => {
+  it('only accepts the slot rectangle including its boundaries', () => {
     const rect = {left: 10, top: 20, right: 70, bottom: 100};
-    expect(insideTrash({x: 10, y: 100}, rect)).toBe(true);
-    expect(insideTrash({x: 40, y: 60}, rect)).toBe(true);
-    expect(insideTrash({x: 9, y: 60}, rect)).toBe(false);
-    expect(insideTrash({x: 71, y: 60}, rect)).toBe(false);
-    expect(insideTrash({x: 40, y: 19}, rect)).toBe(false);
-    expect(insideTrash({x: 40, y: 101}, rect)).toBe(false);
+    expect(insideRect({x: 10, y: 100}, rect)).toBe(true);
+    expect(insideRect({x: 40, y: 60}, rect)).toBe(true);
+    expect(insideRect({x: 9, y: 60}, rect)).toBe(false);
+    expect(insideRect({x: 71, y: 60}, rect)).toBe(false);
+    expect(insideRect({x: 40, y: 19}, rect)).toBe(false);
+    expect(insideRect({x: 40, y: 101}, rect)).toBe(false);
   });
 });

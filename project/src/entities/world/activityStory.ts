@@ -55,6 +55,14 @@ export function narrateActivity(event: Activity): string {
   // Event IDs survive pagination, reconnects and changes to the delivery cursor.
   const alternate = Array.from(event.id).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1;
   switch (event.type) {
+    case 'world.dump.scavenged':
+      return `${event.actor?.name || 'Кто-то'} побирается на общественной свалке. Сегодняшняя добыча — ${contents}.`;
+    case 'world.item.found':
+      return `У объекта ${place} вам попадается находка. В рюкзак отправляется ${contents}.`;
+    case 'world.item.left':
+      return `У объекта ${place} вам попадается ${contents}. В рюкзаке тесно, и находка остаётся на земле.`;
+    case 'world.item.lost':
+      return `По дороге к объекту ${place} из полного рюкзака выпадает ${contents}. Вещь осталась у места прибытия.`;
     case 'world.build.hiring':
     case 'world.repair.hiring': {
       const location = place ? ` ${place}` : '';

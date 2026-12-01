@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { NButton, NAlert, NSpin } from 'naive-ui';
 import { useWorldActivity } from '@/hooks/useWorldActivity';
 import type { ActivityScope } from '@/services/api/worldActivity';
 import { narrateActivity, opportunityLink } from '@/entities/world/activityStory';
 const props = defineProps<{ nodeId: number; world?: boolean; session: number; owner: number }>();
-const scope = computed<ActivityScope>(() => props.world ? 'world' : 'object');
+const personal = ref(false);
+const title = computed(() => personal.value ? 'Личная хроника' : props.world ? 'Хроника мира' : 'Хроника объекта');
+const scope = computed<ActivityScope>(() => personal.value ? 'personal' : props.world ? 'world' : 'object');
 const { items, pending, next, loading, error, connected, more, apply, reload } = useWorldActivity(scope, computed(() => props.nodeId), computed(() => props.session), computed(() => props.owner));
 const date = (value: number) => new Date(value * 1000).toLocaleString('ru-RU');
 </script>
 <template lang="pug">
-section.world-activity(:aria-label="world ? 'Хроника мира' : 'Хроника объекта'")
-  h2 {{ world ? 'Хроника мира' : 'Хроника объекта' }}
+section.world-activity(:aria-label="title")
+  h2 {{ title }}
+  n-button(size="small" :aria-pressed="personal" @click="personal = !personal") {{ personal ? (world ? 'К хронике мира' : 'К хронике объекта') : 'Личная хроника' }}
   small {{ connected ? 'Обновляется в реальном времени' : 'Автоматическое обновление' }}
   n-alert(v-if="error" type="warning") {{ error }}
   n-button(v-if="error" @click="reload") Повторить
