@@ -10,7 +10,7 @@ import { parseMining } from '../src/services/api/worldMining';
 import { build, gatherState, startOverview, templates } from '../src/services/api/simpleWorld';
 import { loadCharacterOverview, parseProgression } from '../src/services/api/worldCharacter';
 import { explorationPredecessors } from '../src/entities/world/mapSelection';
-import { narrateActivity } from '../src/entities/world/activityStory';
+import { narrateActivity, opportunityLink } from '../src/entities/world/activityStory';
 import { parseActivityPage, activityStream } from '../src/services/api/worldActivity';
 import { notificationBadge, parseNotification } from '../src/services/api/notificationCenter';
 import { configureApiSession } from '../src/services/httpClient';
@@ -124,6 +124,22 @@ it('keeps a page readable for a new v1 event type without displaying its payload
   expect(narrateActivity(page.items[0])).toBe('В хронике появилась новая запись.');
   expect(page.items[1].id).toBe('next');
   expect(page.cursor).toBe(2);
+});
+it('distinguishes a shared labor fund, a stock arrival and a priced offer', () => {
+  const resource = { code: 'ore', name: 'Железная руда' };
+  const rows = [
+    { type: 'world.build.hiring', labor_budget: '10.0000' }, { type: 'world.repair.hiring', labor_budget: '2.5000' },
+    { type: 'world.mine.stock-arrived', resource }, { type: 'world.sale.listed', resource, unit_price: '0.0125' },
+  ].map((details, i) => ({ ...activityFixture, id: String(i), node_name: 'У реки', items: [], actor: null, ...details }));
+  const { items } = parseActivityPage({ ...activityPageFixture, items: rows });
+  expect(items.map(event => opportunityLink(event.type))).toEqual(['Посмотреть условия стройки', 'Посмотреть условия ремонта', 'Посмотреть запасы склада', 'Посмотреть товары и цены']);
+  const stories = items.map(narrateActivity);
+  expect(stories[0]).toContain('10 Cr');
+  expect(stories[1]).toContain('2,5 Cr');
+  expect(stories[2]).toContain('новый ресурс — «Железная руда»');
+  expect(stories[2]).not.toContain('цен');
+  expect(stories[3]).toContain('цена за единицу — 0,0125 Cr');
+  expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...rows[3], unit_price: '-1' }] })).toThrow();
 });
 it.each([
   ['world.construction.started', 'стройплощадка', 2],

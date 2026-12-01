@@ -33,6 +33,19 @@ function describeResource(item: NonNullable<Activity['items']>[number]): string 
   return item.quantity === 1 ? name : `${name} (${item.quantity} ед.)`;
 }
 
+export function opportunityLink(type: string): string | undefined {
+  switch (type) {
+    case 'world.build.hiring': return 'Посмотреть условия стройки';
+    case 'world.repair.hiring': return 'Посмотреть условия ремонта';
+    case 'world.mine.stock-arrived': return 'Посмотреть запасы склада';
+    case 'world.sale.listed': return 'Посмотреть товары и цены';
+  }
+}
+
+function priceText(amount: string): string {
+  return amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',') + ' Cr';
+}
+
 /** Narrate the visible fact in the historical present. Keep the same reading on replay. */
 export function narrateActivity(event: Activity): string {
   const place = event.node_name ? `«${event.node_name}»` : '';
@@ -41,6 +54,24 @@ export function narrateActivity(event: Activity): string {
   // Event IDs survive pagination, reconnects and changes to the delivery cursor.
   const alternate = Array.from(event.id).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1;
   switch (event.type) {
+    case 'world.build.hiring':
+    case 'world.repair.hiring': {
+      const location = place ? ` ${place}` : '';
+      const opening = event.type === 'world.build.hiring' ? `На стройплощадке${location} открыли набор помощников.`
+        : `Для ремонта объекта${location} понадобились помощники.`;
+      const pay = event.labor_budget ? ` На оплату выделено ${priceText(event.labor_budget)}. Доля помощника зависит от выполненной работы.` : '';
+      return opening + pay;
+    }
+    case 'world.mine.stock-arrived': {
+      const stock = place ? `На складе ${place}` : 'На складе шахты';
+      const resource = event.resource?.name || event.resource?.code;
+      return resource ? `${stock} пополнение. Среди запасов появился новый ресурс — «${resource}».` : `${stock} пополнение.`;
+    }
+    case 'world.sale.listed': {
+      const resource = event.resource?.name || event.resource?.code;
+      const offer = resource && event.unit_price ? ` Товар — «${resource}», цена за единицу — ${priceText(event.unit_price)}.` : '';
+      return `В продаже${place ? ' на складе ' + place : ''} появилась новая партия.${offer}`;
+    }
     case 'world.source.completed': {
       const who = event.actor?.name;
       const result = contents ? ` На этот раз добыча — ${contents}.` : '';

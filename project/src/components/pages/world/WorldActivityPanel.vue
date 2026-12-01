@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { NButton, NAlert, NSpin } from 'naive-ui';
 import { useWorldActivity } from '@/hooks/useWorldActivity';
 import type { ActivityScope } from '@/services/api/worldActivity';
-import { narrateActivity } from '@/entities/world/activityStory';
+import { narrateActivity, opportunityLink } from '@/entities/world/activityStory';
 const props = defineProps<{ nodeId: number; world?: boolean; session: number; owner: number }>();
 const scope = computed<ActivityScope>(() => props.world ? 'world' : 'object');
 const { items, pending, next, loading, error, connected, more, apply, reload } = useWorldActivity(scope, computed(() => props.nodeId), computed(() => props.session), computed(() => props.owner));
@@ -23,7 +23,9 @@ section.world-activity(:aria-label="world ? 'Хроника мира' : 'Хро�
       .event-meta
         time(:datetime="new Date(item.server_time * 1000).toISOString()") {{ date(item.server_time) }}
       p {{ narrateActivity(item) }}
-      router-link(v-if="item.node_id && item.node_id !== nodeId" :to="`/world/nodes/${item.node_id}`") {{ item.node_name }}
+      a(v-if="item.node_id === nodeId && opportunityLink(item.type)" href="#map") {{ opportunityLink(item.type) }}
+      router-link(v-else-if="item.node_id && opportunityLink(item.type)" :to="`/world/nodes/${item.node_id}#map`") {{ opportunityLink(item.type) }}
+      router-link(v-else-if="item.node_id && item.node_id !== nodeId" :to="`/world/nodes/${item.node_id}`") {{ item.node_name }}
       details(v-if="item.items?.length || item.rank")
         summary Подробности
         ul(v-if="item.items?.length")

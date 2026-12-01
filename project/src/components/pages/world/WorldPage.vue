@@ -216,7 +216,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
               font-awesome-icon(:icon="viewDetails[view].icon" aria-hidden="true")
               span {{ viewDetails[view].label }}
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
-      section.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
+      section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
         .world-panel-heading
           .world-map-heading
             .world-map-owner(v-if="world.node.owner?.user" aria-label="Владелец объекта")

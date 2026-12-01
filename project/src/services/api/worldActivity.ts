@@ -1,6 +1,7 @@
 import config from '@/config/config';
 import { readApi, streamApi } from '@/services/httpClient';
 import { integer, record } from './world';
+import { investmentAmount } from '@/entities/world/credits';
 
 export type ActivityScope = 'object' | 'world' | 'personal';
 export interface Activity {
@@ -8,6 +9,9 @@ export interface Activity {
   node_id?: number; world_id?: number; node_name?: string; rank?: number;
   actor?: { id: number; name: string } | null;
   items?: { code: string; name: string; quantity: number }[];
+  resource?: { code: string; name: string };
+  labor_budget?: string;
+  unit_price?: string;
   notification_id?: number; unread_count?: number;
 }
 export interface ActivityPage { items: Activity[]; cursor: number; next_cursor: string | null; reset: boolean; stream_enabled: boolean }
@@ -23,13 +27,21 @@ export function parseActivity(value: unknown): Activity {
   if (r.type === 'notification.created') return { ...base, notification_id: integer(r.notification_id, 1), unread_count: integer(r.unread_count) };
   // A new fact in a v1 page must not hide its known neighbours or expose unknown fields.
   if (!['world.source.completed', 'world.mining.completed', 'world.construction.started', 'world.construction.finished',
-    'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested'].includes(base.type)) return base;
+    'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested',
+    'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
-  return { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
+  const event: Activity = { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
     rank: r.rank === undefined ? undefined : integer(r.rank, 1, 4),
     actor: actor ? { id: integer(actor.id, 1), name: text(actor.name) } : null,
     items: r.items.map(value => { const item = record(value); return { code: text(item.code), name: text(item.name), quantity: integer(item.quantity, 1) }; }) };
+  if (base.type === 'world.build.hiring' || base.type === 'world.repair.hiring') event.labor_budget = investmentAmount(r.labor_budget);
+  if (base.type === 'world.mine.stock-arrived' || base.type === 'world.sale.listed') {
+    const resource = record(r.resource);
+    event.resource = { code: text(resource.code), name: text(resource.name) };
+  }
+  if (base.type === 'world.sale.listed') event.unit_price = investmentAmount(r.unit_price);
+  return event;
 }
 export function parseActivityPage(value: unknown): ActivityPage {
   const r = record(value);

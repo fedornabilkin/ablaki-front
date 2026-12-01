@@ -133,8 +133,10 @@ it('renders the chronicle as plain text with exact quantities in the details', a
   const history = vi.spyOn(activityApi, 'activityHistory').mockResolvedValue({
     items: [{ id: 'event-1:object', cursor: 1, version: 1, server_time: 100, type: 'world.source.completed',
       node_id: 4, node_name: 'Шахта', actor: { id: 7, name: '<b>demix</b>' }, rank: 3,
-      items: [{ code: 'stone', name: 'Камень', quantity: 2 }] }],
-    cursor: 1, next_cursor: null, reset: false, stream_enabled: false,
+      items: [{ code: 'stone', name: 'Камень', quantity: 2 }] },
+      { id: 'build', cursor: 2, version: 1, server_time: 101, type: 'world.build.hiring', node_id: 8, labor_budget: '3.0000' },
+      { id: 'arrival', cursor: 3, version: 1, server_time: 102, type: 'world.mine.stock-arrived', node_id: 4, resource: { code: 'ore', name: 'Руда' } }],
+    cursor: 3, next_cursor: null, reset: false, stream_enabled: false,
   });
   try {
     const view = mount(WorldActivityPanel, () => ({ nodeId: 4, session: 1, owner: 7 }));
@@ -145,6 +147,8 @@ it('renders the chronicle as plain text with exact quantities in the details', a
     const details = findView(view.root, n => n.tag === 'details')!;
     expect(viewText(details)).toContain('Камень × 2');
     expect(viewText(details)).toContain('Ранг 3');
+    expect(viewText(findView(view.root, n => n.props.to === '/world/nodes/8#map')!)).toContain('Посмотреть условия стройки');
+    expect(viewText(findView(view.root, n => n.props.href === '#map')!)).toContain('Посмотреть запасы склада');
   } finally { history.mockRestore(); }
 });
 describe('selected object child thumbnails', () => {
