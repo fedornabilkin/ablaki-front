@@ -395,7 +395,7 @@ describe('placement construction flow', () => {
     expect(findView(view.root, n => n.props.role === 'dialog')).toBeDefined();
     const save = findView(view.root, n => n.tag === 'button' && viewText(n) === 'Сохранить')!;
     expect(save.props.disabled).toBeFalsy(); save.props.onClick(); await flushView();
-    expect(mocks.runner.submit).toHaveBeenCalledWith('builds', { parent_id: 1, template_id: 7, name: 'Огород', labor_budget: '0', top_up: false, x: 0, y: 0 });
+    expect(mocks.runner.submit).toHaveBeenCalledWith('builds', { parent_id: 1, template_id: 7, name: '', labor_budget: '0', top_up: false, x: 0, y: 0 });
     expect(view.changed).toHaveBeenCalledOnce();
     expect(findView(view.root, n => n.props.role === 'dialog')).toBeUndefined();
   });
@@ -1396,7 +1396,7 @@ describe('settlement reserve follow-up controls', () => {
     if (needsTopUp) {expect(checkbox).toBeDefined(); checkbox!.props['onUpdate:checked'](true); await flushView(); expect(save(view).props.disabled).toBe(false);}
     else expect(checkbox).toBeUndefined();
     save(view).props.onClick(); await flushView();
-    expect(create).toHaveBeenCalledWith({name: 'Огород', labor_budget: '0', top_up: needsTopUp}, false);
+    expect(create).toHaveBeenCalledWith({name: '', labor_budget: '0', top_up: needsTopUp}, false);
   });
   it('allows a vacant budget decrease and protects helpers who accepted work', async () => {
     const props = reactive({show: true, project: {id: 5, node_id: 2, owner_user_id: 1, status: 'building', required_seconds: 100, worked_seconds: 0, labor_budget: '4.0000', minimum_labor_budget: '2.0000', can_reduce_budget: true, budget_available: '4.0000'}, name: 'Шахта', owner: 1, session: 1});
@@ -1407,7 +1407,7 @@ describe('settlement reserve follow-up controls', () => {
     input(view, 'Бюджет строительства').props['onUpdate:value']('9'); await flushView(); expect(save(view).props.disabled).toBe(true);
     findView(view.root, n => n.tag === 'input' && !n.props.disabled && typeof n.props['onUpdate:checked'] === 'function')!.props['onUpdate:checked'](true); await flushView(); expect(save(view).props.disabled).toBeFalsy();
     mocks.runner.submit.mockResolvedValue({}); save(view).props.onClick(); await flushView();
-    expect(mocks.runner.submit).toHaveBeenCalledWith('builds/5/settings', {name: 'Шахта', labor_budget: '9', top_up: true});
+    expect(mocks.runner.submit).toHaveBeenCalledWith('builds/5/settings', {labor_budget: '9', top_up: true});
   });
   it('keeps an embedded child construction on its parent page after completion', async () => {
     mocks.builds.mockResolvedValue({items: [{id: 5, node_id: 2, parent_id: 1, owner_user_id: 1, status: 'building', required_seconds: 30, worked_seconds: 0, labor_budget: '0.0000'}]});

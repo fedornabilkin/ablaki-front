@@ -11,7 +11,7 @@ import { NAlert, NButton, NCheckbox, NInput, NModal, NSpin } from 'naive-ui';
 import type { Build } from '@/services/api/simpleWorld';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { creditUnits, formatCredits } from '@/entities/world/credits';
-import { WORLD_NAME_MAX_LENGTH, validWorldName, worldNameLength } from '@/entities/world/names';
+import { editableWorldName, normalizeWorldName, worldNameError } from '@/entities/world/names';
 const props = defineProps<{ show: boolean; project: Build | null; name: string; owner: number; session: number; navigate?: boolean; creating?: boolean; creationError?: string; repair?: boolean; draft?: { price: string; minimumBudget?: string; budgetAvailable: string | null }; creationPending?: boolean; budgetError?: string }>();
 const repairing = computed(() => props.repair || props.project?.job_kind === 'repair');
 const emit = defineEmits<{ 'update:show': [value: boolean]; saved: []; 'refresh-budget': []; create: [value: { name: string; labor_budget: string; top_up: boolean }, retry: boolean] }>();
@@ -21,7 +21,10 @@ const blocked = computed(() => runner.busy.value || !!runner.pending.value || !!
 const minimum = computed(() => props.draft?.minimumBudget ?? props.project?.minimum_labor_budget ?? '0');
 const normalizedBudget = computed(() => budget.value.trim() || '0');
 const helpers = computed(() => /^(0|[1-9]\d*)(\.\d{1,4})?$/.test(normalizedBudget.value) ? String(creditUnits(normalizedBudget.value) / 20000n) : '0');
-const valid = computed(() => validWorldName(name.value) && /^(0|[1-9]\d{0,10})(\.\d{1,4})?$/.test(normalizedBudget.value) && (Number(normalizedBudget.value) === 0 || Number(normalizedBudget.value) >= Number(minimum.value)) && (props.project?.can_reduce_budget !== false || Number(normalizedBudget.value) >= Number(props.project.labor_budget)));
+const originalName = ref(''), initialInput = ref('');
+const nameChanged = computed(() => name.value !== initialInput.value);
+const nameError = computed(() => props.draft || nameChanged.value ? worldNameError(name.value) : '');
+const valid = computed(() => !nameError.value && /^(0|[1-9]\d{0,10})(\.\d{1,4})?$/.test(normalizedBudget.value) && (Number(normalizedBudget.value) === 0 || Number(normalizedBudget.value) >= Number(minimum.value)) && (props.project?.can_reduce_budget !== false || Number(normalizedBudget.value) >= Number(props.project.labor_budget)));
 const available = computed(() => props.draft?.budgetAvailable ?? props.project?.budget_available ?? null);
 const needsTopUp = computed(() => valid.value && available.value !== null && creditUnits(props.draft?.price ?? '0') + creditUnits(normalizedBudget.value) - creditUnits(props.project?.labor_budget ?? '0') > creditUnits(available.value));
 const paymentPrice = computed(() => {
@@ -30,12 +33,22 @@ const paymentPrice = computed(() => {
   const units = delta > 0n ? delta : 0n;
   return `${units / 10000n}.${String(units % 10000n).padStart(4, '0')}`;
 });
-watch(() => props.show, value => { if (value) { name.value = props.name; budget.value = props.project?.labor_budget ?? minimum.value; topUp.value = false; } }, { immediate: true });
+watch([() => props.show, () => props.project?.id], ([show]) => {
+  if (!show) return;
+  originalName.value = props.name;
+  initialInput.value = props.project ? editableWorldName(props.name, props.project.node_id) : '';
+  name.value = initialInput.value;
+  budget.value = props.project?.labor_budget ?? minimum.value;
+  topUp.value = false;
+}, { immediate: true });
 async function save(retry = false) {
-  if (props.draft) { if (retry || valid.value) emit('create', { name: name.value.trim(), labor_budget: normalizedBudget.value, top_up: needsTopUp.value && topUp.value }, retry); return; }
+  if (props.draft) { if (retry || valid.value) emit('create', { name: normalizeWorldName(name.value), labor_budget: normalizedBudget.value, top_up: needsTopUp.value && topUp.value }, retry); return; }
   if (!props.project || (!retry && !valid.value)) return;
   const session = props.session, target = props.project.node_id;
-  const result = retry ? await runner.retry() : await runner.submit(`builds/${props.project.id}/settings`, { name: name.value.trim(), labor_budget: normalizedBudget.value, top_up: needsTopUp.value && topUp.value });
+  const result = retry ? await runner.retry() : await runner.submit(`builds/${props.project.id}/settings`, {
+    ...(nameChanged.value ? { name: normalizeWorldName(name.value), expected_name: originalName.value } : {}),
+    labor_budget: normalizedBudget.value, top_up: needsTopUp.value && topUp.value,
+  });
   if (!result || props.session !== session) return;
   emit('update:show', false); emit('saved');
   if (props.navigate) await router.push({ path: `/world/nodes/${target}`, hash: '#map' });
@@ -60,8 +73,9 @@ app-dialog(icon="hammer" :show="show" :title="repairing ? 'Параметры р
           p При отмене возвращается 70% материалов, цена объекта не возвращается.
       .build-settings-fields
         label Название
-          n-input(v-model:value="name" :maxlength="WORLD_NAME_MAX_LENGTH" :count-graphemes="worldNameLength" show-count :disabled="blocked" :input-props="{ 'aria-label': 'Название объекта' }")
-          small.build-name-hint Не более {{ WORLD_NAME_MAX_LENGTH }} символов
+          n-input(v-model:value="name" :placeholder="draft ? props.name + ' №…' : props.name" :status="nameError ? 'error' : undefined" :disabled="blocked" :input-props="{ 'aria-label': 'Название объекта' }")
+          small.build-name-hint(v-if="nameError" role="alert") {{ nameError }}
+          small.build-name-hint(v-else) До 24 символов. Пустое поле — название по шаблону с номером объекта.
         label {{ repairing ? 'Бюджет ремонта, кредиты' : 'Бюджет строительства, кредиты' }}
           world-credit-input.build-budget-input(v-model:value="budget" exact :disabled="blocked" :input-props="{ type: 'number', min: '0', step: '0.0001', inputmode: 'decimal', 'aria-label': repairing ? 'Бюджет ремонта' : 'Бюджет строительства' }")
       p(v-if="project?.can_reduce_budget === false") Помощники уже приняли работу. Их оплату можно увеличить.

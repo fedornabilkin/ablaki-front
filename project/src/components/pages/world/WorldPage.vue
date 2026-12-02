@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WorldHero from './WorldHero.vue';
+import WorldObjectNameEditor from './WorldObjectNameEditor.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
 
 import WorldGround from './WorldGround.vue';
@@ -212,6 +213,8 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   template(v-else)
     n-alert(closable v-if="world.error" type="error" role="alert") {{ world.error }}
     world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? `/world/nodes/${world.node.parent_id}` : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
+      template(#title-action)
+        world-object-name-editor(v-if="world.node.owned_by_me && world.capabilities?.world_write" :key="owner + '.' + session + '.' + world.node.id" :node="world.node" :owner="owner" :session="session" @refresh="load(true)" @saved="changed([world.node.id, ...(world.node.parent_id ? [world.node.parent_id] : [])])")
       world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="(presence.current.value ? presence.current.value.node_id === world.node.id : world.node.is_here)")
       span.world-node-reference(:aria-label="`${nodeKind} №${world.node.id}`")
         span.world-node-kind {{ nodeKind }} ·
