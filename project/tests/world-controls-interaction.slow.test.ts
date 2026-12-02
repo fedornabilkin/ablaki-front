@@ -30,6 +30,9 @@ import WorldStartPanel from '../src/components/pages/world/WorldStartPanel.vue';
 import WorldBuildPalette from '../src/components/pages/world/WorldBuildPalette.vue';
 import WorldBuildPanel from '../src/components/pages/world/WorldBuildPanel.vue';
 import WorldHousingPanel from '../src/components/pages/world/WorldHousingPanel.vue';
+import WorldTransferForm from '../src/components/pages/world/WorldTransferForm.vue';
+import WorldEconomyPanel from '../src/components/pages/world/WorldEconomyPanel.vue';
+import WorldHeroFinances from '../src/components/pages/world/WorldHeroFinances.vue';
 import WorldBudgetGrant from '../src/components/pages/world/WorldBudgetGrant.vue';
 import BuildSettingsModal from '../src/components/pages/world/modals/BuildSettingsModal.vue';
 import WorldChecklist from '../src/components/pages/world/WorldChecklist.vue';
@@ -44,7 +47,7 @@ import { checklistKey, parseChecklist } from '../src/entities/world/checklist';
 import type { StorageView } from '../src/services/api/worldStorage';
 import type { WorldNode } from '../src/entities/world/types';
 
-const mocks = vi.hoisted(() => ({ children: vi.fn(), navigation: vi.fn(), startFunding: null as any, activeBuild: vi.fn(), objects: vi.fn(), character: vi.fn(), progression: vi.fn(), onboarding: vi.fn(), nights: vi.fn(), mvp: vi.fn(), housing: vi.fn(), housingPreview: vi.fn(), budgetGrant: vi.fn(), object: vi.fn(), mining: vi.fn(), gather: vi.fn(), budget: vi.fn(), builds: vi.fn(), templates: vi.fn(), startState: vi.fn(), push: vi.fn(), storageList: vi.fn(), storage: vi.fn(), transfer: vi.fn(), workspace: vi.fn(), preview: vi.fn(), mapPreview: vi.fn(), explorer: vi.fn(), garden: vi.fn(), gardenPreview: vi.fn(), equipment: vi.fn(), equipmentPreview: vi.fn(), cultivation: vi.fn(), crops: vi.fn(), cultivationPreview: vi.fn(), supplies: vi.fn(), suppliesPreview: vi.fn(), harvest: vi.fn(), harvestPreview: vi.fn(), runner: null as any, route: null as any }));
+const mocks = vi.hoisted(() => ({ children: vi.fn(), navigation: vi.fn(), startFunding: null as any, activeBuild: vi.fn(), objects: vi.fn(), character: vi.fn(), progression: vi.fn(), onboarding: vi.fn(), nights: vi.fn(), mvp: vi.fn(), housing: vi.fn(), housingPreview: vi.fn(), nodeEconomy: vi.fn(), object: vi.fn(), mining: vi.fn(), gather: vi.fn(), budget: vi.fn(), builds: vi.fn(), templates: vi.fn(), startState: vi.fn(), push: vi.fn(), storageList: vi.fn(), storage: vi.fn(), transfer: vi.fn(), workspace: vi.fn(), preview: vi.fn(), mapPreview: vi.fn(), explorer: vi.fn(), garden: vi.fn(), gardenPreview: vi.fn(), equipment: vi.fn(), equipmentPreview: vi.fn(), cultivation: vi.fn(), crops: vi.fn(), cultivationPreview: vi.fn(), supplies: vi.fn(), suppliesPreview: vi.fn(), harvest: vi.fn(), harvestPreview: vi.fn(), runner: null as any, route: null as any }));
 vi.mock('naive-ui', () => {
   const block = (tag: string) => ({ setup: (_: unknown, { slots, attrs }: any) => () => h(tag, attrs, slots.default?.()) });
   const popover = { setup: (_: unknown, { slots, attrs }: any) => () => h('div', attrs, [slots.trigger?.(), slots.default?.()]) };
@@ -65,7 +68,7 @@ vi.mock('../src/components/pages/world/WorldWorkspaceHero.vue', () => ({ default
 vi.mock('../src/components/pages/world/WorldWorkspaceNav.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/services/api/simpleWorld', () => ({ activeBuild: mocks.activeBuild, objects: mocks.objects, object: mocks.object, gatherState: mocks.gather, budget: mocks.budget, builds: mocks.builds, templates: mocks.templates, startState: mocks.startState, startOverview: async () => ({node: await mocks.startState(), funding: mocks.startFunding, starter_funding: null}), node: (value: unknown) => value, build: (value: unknown) => value }));
 vi.mock('../src/services/api/worldHousing', () => ({loadHousing: mocks.housing, previewHousing: mocks.housingPreview}));
-vi.mock('../src/services/api/worldEconomy', () => ({previewBudgetGrant: mocks.budgetGrant}));
+vi.mock('../src/services/api/worldEconomy', () => ({loadNodeEconomy: mocks.nodeEconomy}));
 vi.mock('../src/services/api/worldCharacter', () => ({loadProgression: mocks.progression, loadCharacterOverview: mocks.character}));
 vi.mock('../src/services/api/worldNights', () => ({loadNights: mocks.nights}));
 vi.mock('../src/services/api/worldMvp', async importOriginal => ({ ...await importOriginal<any>(), loadMvp: mocks.mvp }));
@@ -101,6 +104,9 @@ clientView(SimpleBudgetPanel, 'components/pages/world/SimpleBudgetPanel.vue');
 clientView(SimpleBuildPanel, 'components/pages/world/SimpleBuildPanel.vue');
 clientView(WorldStartPanel, 'components/pages/world/WorldStartPanel.vue');
 clientView(WorldBuildPalette, 'components/pages/world/WorldBuildPalette.vue');
+clientView(WorldTransferForm, 'components/pages/world/WorldTransferForm.vue');
+clientView(WorldEconomyPanel, 'components/pages/world/WorldEconomyPanel.vue');
+clientView(WorldHeroFinances, 'components/pages/world/WorldHeroFinances.vue');
 clientView(WorldBudgetGrant, 'components/pages/world/WorldBudgetGrant.vue');
 clientView(WorldBuildPanel, 'components/pages/world/WorldBuildPanel.vue');
 clientView(WorldHousingPanel, 'components/pages/world/WorldHousingPanel.vue');
@@ -123,7 +129,7 @@ beforeEach(() => {
   mocks.housing.mockResolvedValue({supported: false, active: false, writable: false, place: null, lodging: null, current: null, nightsEnabled: true});
   mocks.budget.mockResolvedValue({ available: '0.0000', reserved: '0.0000' });
   mocks.explorer.mockResolvedValue(null);
-  mocks.runner = markRaw({ busy: ref(false), pending: ref(null), error: ref(''), submit: vi.fn().mockResolvedValue(undefined), retry: vi.fn() });
+  mocks.runner = markRaw({ busy: ref(false), pending: ref(null), error: ref(''), submit: vi.fn().mockResolvedValue(undefined), submitTransfer: vi.fn().mockResolvedValue(undefined), retry: vi.fn() });
   mocks.route = reactive({ path: '/world/workspace/1', params: { id: '1' }, query: {} });
   mocks.push.mockImplementation(async value => { if (typeof value === 'object') mocks.route.query = value.query; });
 });
@@ -1410,15 +1416,50 @@ describe('settlement reserve follow-up controls', () => {
     findView(view.root, n => n.tag === 'button' && viewText(n).trim() === 'Строить')!.props.onClick(); await flushView();
     expect(mocks.runner.submit).toHaveBeenCalledWith('builds/5/start', {}); expect(mocks.push).not.toHaveBeenCalled();
   });
-  it('shows a transfer receipt and removes the calculation after confirmation', async () => {
-    mocks.budgetGrant.mockResolvedValue({input: {source_node_id: 1, destination_node_id: 2, amount: '10.0000', purpose: 'На стройку'}, quote, sourceAvailableAfter: '0.0000', destinationBudgetAfter: '10.0000'});
-    const view = mount(WorldBudgetGrant, () => ({nodeId: 1, children: [], session: 1, command: mocks.runner})); await flushView();
-    findView(view.root, n => n.tag === 'input' && n.props.min === 1)!.props['onUpdate:value'](2);
-    const inputs: any[] = []; const collect = (n: any) => {if(n.tag === 'input' && n.props['onUpdate:value'])inputs.push(n);n.children.forEach(collect);}; collect(view.root);
-    inputs.find(n => n.props.placeholder === '10')!.props['onUpdate:value']('10'); inputs.find(n => n.props.placeholder === 'На развитие объекта')!.props['onUpdate:value']('На стройку'); await flushView();
-    findView(view.root, n => n.tag === 'button' && viewText(n) === 'Рассчитать перевод')!.props.onClick(); await flushView();
-    mocks.runner.submit.mockResolvedValue({}); findView(view.root, n => n.tag === 'button' && viewText(n) === 'Подтвердить перевод')!.props.onClick(); await flushView();
-    expect(viewText(view.root)).toContain('Переведено'); expect(viewText(view.root)).not.toContain('Подтвердить перевод'); expect(viewText(view.root)).not.toContain('В источнике останется');
+  it('opens the current object finance tab from its zero balance', async () => {
+    mocks.route = { path: '/world/nodes/4', query: { region: 'north' }, hash: '' };
+    mocks.nodeEconomy.mockResolvedValue({ balances: { available: '0.0000' } });
+    const view = mount(WorldHeroFinances, () => ({ nodeId: 4, session: 1, revision: 1, owner: 1 }));
+    await flushView();
+    const link = findView(view.root, n => n.tag === 'a')!;
+    expect(link.props.to).toEqual({ path: '/world/nodes/4', query: { region: 'north' }, hash: '#finance' });
+    expect(viewText(link)).toContain('0'); expect(viewText(link)).not.toContain('Бюджет');
+  });
+  it('tops up next to the available balance in one submission', async () => {
+    mocks.nodeEconomy.mockResolvedValue({ unified: true, balances: { available: '2.0000', reserved: '0.0000' }, can_invest: true, can_grant: false, wallet_ready: true });
+    mocks.runner.submitTransfer.mockResolvedValue({ changed_node_ids: [4] });
+    const view = mount(WorldEconomyPanel, () => ({ nodeId: 4, session: 1, revision: 1, command: mocks.runner }));
+    await flushView();
+    const summary = findView(view.root, n => String(n.props.class).includes('finance-summary'))!;
+    const form = findView(summary, n => n.tag === 'form')!;
+    findView(form, n => n.props.type === 'number')!.props.onInput({ target: { value: '12' } });
+    findView(form, n => n.props.placeholder === 'Комментарий')!.props.onInput({ target: { value: 'Семена' } });
+    await flushView(); form.props.onSubmit({ preventDefault() {} }); await flushView();
+    expect(mocks.runner.submitTransfer).toHaveBeenCalledOnce();
+    expect(mocks.runner.submitTransfer).toHaveBeenCalledWith(4, { amount: '12.0000', purpose: 'Семена' });
+    expect(viewText(view.root)).toContain('Зачислено');
+  });
+  it('selects a nested recipient and sends only the selected object with whole credits', async () => {
+    const targets = [{ id: 2, parent_id: null, name: 'Стоянка' }, { id: 3, parent_id: 2, name: 'Огород' }];
+    const paid = vi.fn();
+    mocks.runner.submitTransfer.mockResolvedValue({ changed_node_ids: [1, 3] });
+    const view = mount(WorldBudgetGrant, () => ({ nodeId: 1, targets, session: 1, command: mocks.runner, onPaid: paid }));
+    await flushView();
+    const button = (label: string) => findView(view.root, n => n.tag === 'button' && n.props['aria-label'] === label);
+    expect(viewText(view.root)).not.toContain('Огород');
+    button('Раскрыть: Стоянка')!.props.onClick(); await flushView();
+    findView(view.root, n => n.tag === 'button' && viewText(n) === 'Огород')!.props.onClick(); await flushView();
+    const amount = findView(view.root, n => n.tag === 'input' && n.props.type === 'number')!;
+    const comment = findView(view.root, n => n.tag === 'input' && n.props.placeholder === 'Комментарий')!;
+    const submit = () => findView(view.root, n => n.tag === 'form')!.props.onSubmit({ preventDefault() {} });
+    comment.props.onInput({ target: { value: 'На стройку' } });
+    amount.props.onInput({ target: { value: '1.5' } }); await flushView(); submit();
+    expect(mocks.runner.submitTransfer).not.toHaveBeenCalled();
+    amount.props.onInput({ target: { value: '10' } }); await flushView(); submit(); await flushView();
+    expect(mocks.runner.submitTransfer).toHaveBeenCalledWith(1, { amount: '10.0000', purpose: 'На стройку', destination_node_id: 3 });
+    expect(paid).toHaveBeenCalledWith({ amount: '10.0000', recipient: 'Огород' });
+    button('Свернуть: Стоянка')!.props.onClick(); await flushView();
+    expect(viewText(view.root)).not.toContain('Огород');
   });
 });
 

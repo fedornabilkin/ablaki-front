@@ -49,8 +49,8 @@ section.world-orders#settlement-orders
   world-quota-notice(v-if="state?.quota" :quota="state.quota")
   world-section-heading(title="Заказы поселения" icon="clipboard-check")
   world-help-hint(label="Как работают заказы поселения")
-    p Заказ задаёт цену и предельное количество сырья. При сдаче сырьё списывается из рюкзака, а выплата поступает в казну вашей стоянки; выполнить заказ сверх остатка нельзя.
-  p Сдавайте собранное сырьё и получайте оплату в казну своей стоянки. Количество и бюджет каждого заказа ограничены.
+    p Заказ задаёт цену и предельное количество сырья. При сдаче сырьё списывается из рюкзака, а выплата поступает в бюджет вашей стоянки; выполнить заказ сверх остатка нельзя.
+  p Сдавайте собранное сырьё и получайте оплату в бюджет своей стоянки. Количество и бюджет каждого заказа ограничены.
   n-button(:theme-overrides="worldActionButtonTheme" :loading="loading" :disabled="busy" @click="load") Обновить заказы
   n-alert(closable v-if="error" type="error" role="alert") {{ error }}
   list-filters(v-model:search="search" v-model:values="filters" :filters="definitions" :loading="loading" placeholder="Найти заказ" @reset="list.reset")
@@ -58,7 +58,7 @@ section.world-orders#settlement-orders
   template(v-else-if="state")
     p(v-if="state.quota?.grossRemaining !== null && state.quota?.grossRemaining !== undefined") Доступная выручка: #[world-credits(:value="state.quota.grossRemaining")]. Лимит одной сдачи: {{ state.max_sale_quantity }} шт.
     p(v-if="!state.site_node_id") Начальные заказы доступны игрокам со стартовой стоянкой в этом поселении.
-    router-link(v-else :to="`/world/nodes/${state.site_node_id}`") Казна и бюджет вашей стоянки
+    router-link(v-else :to="`/world/nodes/${state.site_node_id}`") Бюджет вашей стоянки
     p(v-if="!state.items.length") Заказов по выбранным условиям нет.
     ul.orders
       li(v-for="order in state.items" :key="order.id")

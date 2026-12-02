@@ -60,7 +60,7 @@ section.world-building-repair#building-repair
     p Из бюджета здания: #[world-credits(:value="quote.repair.price")] . Свободно до ремонта: #[world-credits(:value="quote.budget")] . Личный баланс не списывается.
     world-payment-sources(mode="budget" :price="quote.repair.price")
     p
-      | Получатель — казна поселения:
+      | Бюджет поселения-получателя
       |  
       router-link(:to="`/world/nodes/${quote.recipient.id}`") {{ quote.recipient.name }}
     ul

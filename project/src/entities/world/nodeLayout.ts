@@ -12,7 +12,7 @@ export interface NodeFeatureSet {
 }
 
 export const tabLabels: Record<NodeTab, string> = {
-  map: 'Карта', workshop: 'Вещи и крафт', finance: 'Казна',
+  map: 'Карта', workshop: 'Вещи и крафт', finance: 'Бюджет',
 };
 
 export function nodeFeatures(node: WorldNode, capabilities: WorldCapabilities | null): NodeFeatureSet {

@@ -50,6 +50,28 @@ describe('new economy command recovery', () => {
     expect(calls.quoted.mock.calls[1]).toEqual(calls.quoted.mock.calls[0]);
     expect(restored.pending.value).toBeNull();
   });
+  it.each([null, 0, 1750])('restores a parent rate of %s with its original confirmation', async rate => {
+    const path = '/nodes/7/finance-policy';
+    const quote = { quote_id: 'a'.repeat(32), expected_revisions: {}, terms: {}, expires_at: 1000, server_time: 1 };
+    calls.quoted.mockRejectedValueOnce(new Error('offline'));
+    const first = scope(() => useWorldCommand(ref(1), ref(11), vi.fn()));
+    await first.submit(path, { scope: 'children', rate_bps: rate }, quote);
+    const restored = scope(() => useWorldCommand(ref(1), ref(11), vi.fn()));
+    expect(restored.pending.value?.body.rate_bps).toBe(rate);
+    expect(restored.pending.value).toEqual(first.pending.value);
+  });
+  it.each([undefined, 23])('recovers a one-click transfer to %s without a quote or a second debit', async destination => {
+    const payload = { amount: '7.0000', purpose: 'Семена', ...(destination ? { destination_node_id: destination } : {}) };
+    calls.quoted.mockRejectedValueOnce(new Error('offline'));
+    const first = scope(() => useWorldCommand(ref(1), ref(11), vi.fn()));
+    await first.submitTransfer(5, payload);
+    const restored = scope(() => useWorldCommand(ref(1), ref(11), vi.fn()));
+    expect(restored.pending.value?.body).toEqual({ ...payload, request_key: expect.any(String) });
+    calls.quoted.mockImplementationOnce((_path, body) => Promise.resolve({ request_key: body.request_key, changed_node_ids: [5] }));
+    await restored.retry();
+    expect(calls.quoted.mock.calls[1]).toEqual(calls.quoted.mock.calls[0]);
+    expect(restored.pending.value).toBeNull();
+  });
   it('validates the purchased capacity increase before offering a package', () => {
     const value = { storage_id: 1, capacity: 20, writable: true, options: [{ code: 'backpack-10', slots: 10, capacity_after: 30, price_cr: '90.0000' }] };
     expect(parseEconomyStorage(value).options[0]).toEqual({ code: 'backpack-10', slots: 10, after: 30, price: '90.0000' });

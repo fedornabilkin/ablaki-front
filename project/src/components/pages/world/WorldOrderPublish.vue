@@ -49,7 +49,7 @@ onScopeDispose(() => { disposed = true; generation++; previewGeneration++; });
 details.order-publication
   summary Опубликовать оплаченный заказ
   world-help-hint(label="Условия публикации заказа")
-    p Весь бюджет на заказ резервируется при публикации. Сдачи списывают сырьё из рюкзака и платят в казну стоянки; неиспользованный резерв освобождается после отмены или окончания срока.
+    p Весь бюджет на заказ резервируется при публикации. Сдачи списывают сырьё из рюкзака и платят в бюджет стоянки; неиспользованный резерв освобождается после отмены или окончания срока.
   p Вся стоимость резервируется в бюджете поселения. Неиспользованный резерв освобождается после отмены или окончания срока.
   n-alert(closable v-if="error" type="error" role="alert") {{ error }}
   list-filters(v-model:search="search" v-model:values="filters" :filters="[]" :loading="loading" placeholder="Найти сырьё в каталоге" @reset="list.reset")
@@ -71,7 +71,8 @@ details.order-publication
     world-payment-sources(mode="budget" :price="quote.cost")
     p {{ quote.item_name }}: {{ quote.input.quantity }} шт. по #[world-credits(:value="quote.input.unit_price")] . В бюджете будет зарезервировано #[world-credits(:value="quote.cost")] .
     p На игрока — до {{ quote.input.per_user_limit }} шт. Срок — {{ quote.input.lifetime_hours }} ч.
-    p Начальные условия: отчисления {{ quote.policy.rate_bps / 100 }}%, оплата в течение {{ quote.policy.due_seconds / 3600 }} ч после сбора; защита поступления {{ quote.policy.protected_seconds / 3600 }} ч, затем потери {{ quote.policy.loss_rate_bps / 100 }}% каждые {{ quote.policy.loss_period_seconds / 3600 }} ч.
+    p(v-if="quote.unified") При выплате действуют правила отчислений получателя.
+    p(v-else) Начальные условия: отчисления {{ quote.policy.rate_bps / 100 }}%, оплата в течение {{ quote.policy.due_seconds / 3600 }} ч после сбора; защита поступления {{ quote.policy.protected_seconds / 3600 }} ч, затем потери {{ quote.policy.loss_rate_bps / 100 }}% каждые {{ quote.policy.loss_period_seconds / 3600 }} ч.
     n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="!writable || busy || Boolean(pending)" @click="publish") Зарезервировать бюджет и опубликовать
 </template>
 <style scoped>

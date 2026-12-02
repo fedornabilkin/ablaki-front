@@ -11,14 +11,16 @@ function collectionRule(value: unknown) {
   if (value === null) return null;
   const r = record(value), loss = r.loss_policy === null ? null : record(r.loss_policy);
   if (!['root', 'unconfigured', 'published'].includes(String(r.status)) || r.basis !== 'collected_revenue') invalid();
-  const rule = { revision: id(r.revision), parent_node_id: r.parent_node_id === null ? null : id(r.parent_node_id), status: text(r.status, 24),
+  const source = r.source === 'world' || r.source === 'parent' ? r.source : null;
+  const rule = { source, parentName: typeof r.parent_name === 'string' ? text(r.parent_name) : null, revision: id(r.revision), parent_node_id: r.parent_node_id === null ? null : id(r.parent_node_id), status: text(r.status, 24),
     rate_bps: r.rate_bps === null ? null : integer(r.rate_bps, 0, 10000), due_seconds: r.due_seconds === null ? null : integer(r.due_seconds, 3600, 31536000),
     loss: loss ? { protected_seconds: integer(loss.protected_seconds, 0, 31536000), period_seconds: integer(loss.loss_period_seconds, 3600, 2592000), rate_bps: integer(loss.loss_rate_bps, 0, 10000) } : null };
-  if (rule.status === 'published' && (rule.rate_bps === null || rule.due_seconds === null || !rule.loss)) invalid();
+  if (rule.status === 'published' && (rule.rate_bps === null || (!source && (rule.due_seconds === null || !rule.loss)))) invalid();
   return rule;
 }
-export async function loadNodeEconomy(node: number, page: number) {
-  const r = record((await readApi(url(node, 'economy'), { params: { page } })).data), entries = record(r.entries), meta = record(entries._meta);
+export interface GrantTarget { id: number; name: string; parent_id: number | null }
+export async function loadNodeEconomy(node: number, page: number, includeTargets = false) {
+  const r = record((await readApi(url(node, 'economy'), { params: includeTargets ? { page, include: 'grant_targets' } : { page } })).data), entries = record(r.entries), meta = record(entries._meta);
   if (r.currency !== 'Cr' || !Array.isArray(entries.items) || entries.items.length > 50) invalid();
   const b = r.balances === null ? null : record(r.balances), owner = boolean(r.can_view_finances);
   const rule = collectionRule(r.collection_rule), collect = boolean(r.collect_available), pay = boolean(r.can_pay), catchingUp = boolean(r.treasury_catching_up);
@@ -26,7 +28,15 @@ export async function loadNodeEconomy(node: number, page: number) {
   const items = entries.items.map(value => { const item = record(value); return { id: id(item.id), kind: text(item.kind, 32), amount: creditAmount(item.amount), purpose: text(item.purpose), created_at: integer(item.created_at) }; });
   const total = integer(meta.totalCount), pageSize = integer(meta.perPage, 50, 50), currentPage = integer(meta.currentPage, 1, 1000000);
   if (integer(meta.pageCount) !== Math.ceil(total / pageSize) || new Set(items.map(i => i.id)).size !== items.length || id(r.node_id) !== node) invalid();
-  return { treasury_enabled: r.treasury_enabled === undefined ? true : boolean(r.treasury_enabled), node_id: node, balances: b ? { budget: creditAmount(b.budget), reserved: creditAmount(b.reserved), available: creditAmount(b.available), treasury: creditAmount(b.treasury) } : null,
+  const child = r.child_policy == null ? null : record(r.child_policy);
+  const childPolicy = child ? { rate: integer(child.rate_bps, 0, 10000), configured: boolean(child.configured_here), world: boolean(child.world) } : null;
+  const rawTargets = r.grant_targets ?? [];
+  if (!Array.isArray(rawTargets)) return invalid();
+  const targets: GrantTarget[] = rawTargets.map((raw: unknown) => {
+    const t = record(raw);
+    return { id: id(t.id), name: text(t.name), parent_id: t.parent_id === null ? null : id(t.parent_id) };
+  });
+  return { targets, unified: r.unified_budget === true, childPolicy, treasury_enabled: r.treasury_enabled === undefined ? true : boolean(r.treasury_enabled), node_id: node, balances: b ? { budget: creditAmount(b.budget), reserved: creditAmount(b.reserved), available: creditAmount(b.available), treasury: creditAmount(b.treasury) } : null,
     can_invest: boolean(r.can_invest), can_grant: boolean(r.can_grant), wallet_ready: boolean(r.wallet_ready), can_collect: collect, can_pay: pay, catching_up: catchingUp, rule, entries: { items, total, pageSize, currentPage } };
 }
 export async function loadObligations(node: number, page: number) {
@@ -64,6 +74,17 @@ export async function previewPayment(node: number, obligation: number) {
   const quote = parseWorldQuote((await apiClient.post(url(node, 'pay-preview'), input)).data), t = quote.terms;
   if (id(t.node_id) !== node || id(t.obligation_id) !== obligation || t.destination !== 'parent_treasury') invalid();
   return { quote, input, amount: creditAmount(t.payment_amount), parent_node_id: id(t.parent_node_id), budget_after: creditAmount(t.budget_after), reserved_after: creditAmount(t.reserved_after) };
+}
+export function childPolicyInput(value: unknown) {
+  const r = record(value);
+  if (r.scope !== 'children') invalid();
+  return { scope: 'children', rate_bps: r.rate_bps === null ? null : integer(r.rate_bps, 0, 10000) };
+}
+export async function previewChildPolicy(node: number, rate: number | null) {
+  const input = childPolicyInput({ scope: 'children', rate_bps: rate });
+  const quote = parseWorldQuote((await apiClient.post(url(node, 'finance-policy-preview'), input)).data);
+  if (quote.terms.node_id !== node || quote.terms.scope !== input.scope || quote.terms.rate_bps !== rate) invalid();
+  return { quote, input, effective: integer(quote.terms.effective_bps, 0, 10000) };
 }
 export interface FinancePolicyInput { rate_bps: number; due_seconds: number; protected_seconds: number; loss_period_seconds: number; loss_rate_bps: number; reason: string }
 export function financePolicyInput(value: unknown): FinancePolicyInput {
