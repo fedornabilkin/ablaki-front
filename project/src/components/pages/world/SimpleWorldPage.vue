@@ -77,7 +77,7 @@ onScopeDispose(() => { disposed = true; epoch++; });
     p(v-if="!children.length") Здесь пока нет объектов.
     n-pagination(v-if="total > pageSize" v-model:page="page" :page-size="pageSize" :item-count="total")
     simple-build-panel(v-if="current && current.hierarchy_level >= 4" :node="current" :owner="owner" :session="session" @changed="load")
-    world-cultivation-panel(v-if="current?.node_type === 'BED' && current.status === 'active' && canOwn" :bed-id="current.id" :session="session" :command="command")
+    world-cultivation-panel(v-if="current?.node_type === 'BED' && current.status === 'active' && (canOwn || !!home)" :bed-id="current.id" :session="session" :command="command")
     world-harvest-panel(v-if="current?.node_type === 'PLOT' && current.hierarchy_level === 5 && current.status === 'active'" :node-id="current.id" :session="session" :revision="current.revision" :command="command")
     world-housing-panel(v-if="current?.node_type === 'ROOM' && current.status === 'active' && canOwn" :node-id="current.id" :session="session" :command="command")
     n-card(v-if="current?.status === 'active' && canOwn && (current.hierarchy_level === 4 || current.building_kind === 'mine')" title="Добыча ресурсов")

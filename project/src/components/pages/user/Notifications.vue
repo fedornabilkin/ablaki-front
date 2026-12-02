@@ -23,13 +23,12 @@ const inbox = useNotificationInbox(), auth = useStore();
 const { search, appliedSearch, filters, page, reset } = useListQuery({ status: '', type: '' });
 const result = ref<Awaited<ReturnType<typeof notificationPage>> | null>(null);
 const loading = ref(false), error = ref('');
-const list = ref<HTMLElement | null>(null);
 let request: AbortController | undefined;
 async function load(resetList: boolean) {
   request?.abort();
   request = new AbortController();
   const { signal } = request;
-  if (resetList) { result.value = null; if (list.value) list.value.scrollTop = 0; }
+  if (resetList) result.value = null;
   loading.value = true; error.value = '';
   if (!inbox.owner) { result.value = null; loading.value = false; return; }
   try {
@@ -53,12 +52,11 @@ page-header(page-title="Уведомления" :extra-links="notificationSectio
   list-filters(v-model:search="search" v-model:values="filters" :filters="definitions" placeholder="Поиск по уведомлениям" @reset="reset")
   n-alert(v-if="inbox.actionError" type="warning" role="alert") {{ inbox.actionError }}
   request-state(:loading="loading && !result" :error="error" @retry="load(false)")
-    section.inbox-list(v-if="result?.items.length" ref="list" tabindex="0" aria-label="Список уведомлений")
+    section.inbox-list(v-if="result?.items.length" aria-label="Список уведомлений")
       notification-item(v-for="item in result.items" :key="item.id" :item="item")
     p.muted(v-else-if="result") {{ emptyText }}
   page-pager(v-if="result && !error" v-model:page="page" :result="result" :disabled="loading")
 </template>
 <style scoped>
-.inbox-list { max-height: 60dvh; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; background: var(--bg-surface); border: 1px solid var(--border); border-radius: .5rem; }
 .inbox-list > :first-child { border-top: 0; }
 </style>

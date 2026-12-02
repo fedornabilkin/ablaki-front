@@ -26,10 +26,13 @@ export async function loadNights(node: number, page: number, outcome: string, si
   const grace_until = timeOrNull(r.grace_until), first = r.first_eligible_night === null ? null : night(r.first_eligible_night), upcoming = r.current_or_next_night === null ? null : night(r.current_or_next_night);
   const protection_forecast = r.protection_forecast === null ? null : bool(r.protection_forecast);
   const enrollment_pending = bool(r.enrollment_pending), catching_up = bool(r.catching_up), processing_available = bool(r.processing_available);
+  const inn = r.public_inn ? record(r.public_inn) : null;
+  const publicInn = inn ? { node: id(inn.node_id), capacity: integer(inn.capacity, 1), free: integer(inn.free), price: String(inn.price_cr), booked: bool(inn.booked) } : null;
   if (enabled !== Boolean(rules) || (enabled && (grace_until === null || !first || !upcoming || protection_forecast === null))) invalid();
   if (rules && first && upcoming && grace_until !== null) {
-    if (grace_until < rules.activated_at + rules.day_seconds || first.started_at < grace_until || upcoming.ended_at <= server_time) invalid();
-    for (const interval of [first, upcoming]) if (interval.started_at !== rules.activated_at + interval.sequence * rules.day_seconds + rules.night_offset || interval.ended_at - interval.started_at !== rules.night_seconds) invalid();
+    if (grace_until < rules.activated_at || first.started_at < grace_until || upcoming.ended_at <= server_time) invalid();
+    // The server can change the world clock rate between two nights.
+    if (first.started_at < rules.activated_at || upcoming.started_at < rules.activated_at) invalid();
   }
   let health = null;
   if (r.health !== null) {
@@ -49,6 +52,6 @@ export async function loadNights(node: number, page: number, outcome: string, si
   const total = integer(meta.totalCount), pageSize = integer(meta.perPage, size, size), currentPage = integer(meta.currentPage, 1, 1000000);
   if (currentPage !== page || integer(meta.pageCount) !== Math.ceil(total / pageSize) || items.length > total || new Set(items.map(item => item.id)).size !== items.length) invalid();
   if (!enabled && (health || grace_until !== null || first || upcoming || protection_forecast !== null || enrollment_pending || catching_up || processing_available || total > 0)) invalid();
-  return { enabled, policy: rules, grace_until, first_eligible_night: first, current_or_next_night: upcoming, protection_forecast, health, enrollment_pending, catching_up, processing_available,
+  return { enabled, publicInn, policy: rules, grace_until, first_eligible_night: first, current_or_next_night: upcoming, protection_forecast, health, enrollment_pending, catching_up, processing_available,
     history: { items, total, pageSize, currentPage }, server_time };
 }

@@ -17,7 +17,7 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
 <template lang="pug">
 .container.page.stack
   section.hero
-    h1 Играйте. Общайтесь.<br>Возвращайтесь к своим.
+    h1 Играйте. Общайтесь. Возвращайтесь к своим.
     p.muted Игры с другими участниками, обсуждения на форуме и обмен кредитами — всё в одном месте.
   .home-features
     world-activity-panel(public-feed :session="store.state.auth.revision")
@@ -40,8 +40,8 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
   random-tip
 </template>
 <style scoped lang="scss">
-.hero { padding: 1rem 0 2rem; max-width: 45rem; }
-.hero h1 { font-size: clamp(2.1rem, 6vw, 3.8rem); line-height: 1.12; letter-spacing: -.035em; margin: 1rem 0; }
+.hero { padding: 1rem 0 2rem; }
+.hero h1 { font-size: clamp(1.45rem, 3vw, 2.2rem); line-height: 1.12; letter-spacing: -.035em; margin: 1rem 0; }
 .hero p { font-size: 1.1rem; line-height: 1.7; max-width: 35.625rem; }
 .home-features { display: grid; align-items: start; gap: 1.5rem; }
 .home-games { min-width: 0; }

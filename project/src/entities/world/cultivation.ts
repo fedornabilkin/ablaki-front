@@ -12,7 +12,7 @@ export interface CultivationStage {
 
 /** Server timestamps define the current stage; commands still require a fresh quote. */
 export function cultivationStage(bed: Bed | null, now: number): CultivationStage | null {
-  if (!bed) return null;
+  if (!bed || bed.occupiedByOther) return null;
   const c = bed.cycle;
   if (!c) return bed.dug
     ? { kind: 'sow', title: 'Грядка готова к посадке', button: 'Посадить семена', icon: 'seedling', action: 'sow', until: null }

@@ -46,6 +46,9 @@ onScopeDispose(() => { disposed = true; generation++; });
           p(v-if="state.grace_until !== null") Льготный период — до {{ date(state.grace_until) }}. Первая учитываемая ночь — {{ date(state.first_eligible_night.started_at) }}.
           p {{ state.current_or_next_night.started_at <= state.server_time ? 'Текущая ночь' : 'Ближайшая ночь' }}: {{ date(state.current_or_next_night.started_at) }} — {{ date(state.current_or_next_night.ended_at) }}.
           n-alert(closable :type="state.protection_forecast ? 'success' : 'warning'") {{ state.protection_forecast ? 'Текущее назначение обеспечивает защиту на эту ночь.' : 'Текущее назначение не обеспечивает защиты на всю ночь.' }}
+          p(v-if="state.publicInn")
+            router-link(:to="'/world/nodes/' + state.publicInn.node") Общественный ночлег
+            |  · {{ Number(state.publicInn.price) }} Cr за ночь · {{ state.publicInn.booked ? 'ваше место оплачено' : 'свободно ' + state.publicInn.free + ' из ' + state.publicInn.capacity }}. Без собственного ночлега персонаж отправится сюда на отдых.
           n-alert(closable v-if="!state.processing_available" type="warning") Обработка приостановлена. Завершённые ночи будут рассчитаны после возобновления.
           n-alert(closable v-else-if="state.catching_up || state.enrollment_pending" type="info") Фоновый расчёт ещё не завершён. Показаны уже обработанные результаты.
           template(v-if="state.health")

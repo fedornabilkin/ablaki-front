@@ -20,6 +20,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/users/logout', component: () => import('./components/pages/user/Logout.vue') },
   { path: '/users/profile', component: () => import('./components/pages/user/Profile.vue'), meta: { requiresAuth: true } },
   { path: '/notification', component: () => import('./components/pages/user/Notifications.vue'), meta: { requiresAuth: true } },
+  { path: '/notifications/absence/:period([1-9][0-9]*)?', component: () => import('./components/pages/user/AbsenceReport.vue'), props: route => ({ period: route.params.period ? Number(route.params.period) : undefined }), meta: { requiresAuth: true } },
   { path: '/notifications/settings', component: () => import('./components/pages/user/NotificationSettings.vue'), meta: { requiresAuth: true } },
   { path: '/users/notification-settings', redirect: '/notifications/settings' },
   { path: '/users/referrals', component: () => import('./components/pages/user/Referrals.vue'), meta: { requiresAuth: true } },

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, type ObjectDirective } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, watchPostEffect, type ObjectDirective } from 'vue';
 import { NButton, NAlert, NSpin } from 'naive-ui';
 import { useWorldActivity } from '@/hooks/useWorldActivity';
 import type { ActivityScope } from '@/services/api/worldActivity';
@@ -12,6 +12,22 @@ const scope = computed<ActivityScope>(() => props.publicFeed ? 'chronicle' : per
 const { items, freshIds, next, loading, error, more, markSeen, reload } = useWorldActivity(scope, computed(() => props.nodeId ?? null), computed(() => props.session), computed(() => props.owner ?? 0));
 const toggleLabel = computed(() => personal.value ? (props.world ? 'К хронике мира' : 'К хронике объекта') : 'Личная хроника');
 const date = (value: number) => new Date(value * 1000).toLocaleString('ru-RU');
+
+const list = ref<HTMLOListElement | null>(null);
+const listHeight = ref<string>();
+watchPostEffect(onCleanup => {
+  const count = items.value.length;
+  const element = list.value;
+  if (!props.publicFeed || !element || count <= 10) { listHeight.value = undefined; return; }
+  const rows = Array.from(element.children).slice(0, 10);
+  const measure = () => { listHeight.value = rows.reduce((height, row) => height + row.getBoundingClientRect().height, 0) + 'px'; };
+  measure();
+  if (typeof ResizeObserver !== 'undefined') {
+    const sizes = new ResizeObserver(measure);
+    rows.forEach(row => sizes.observe(row));
+    onCleanup(() => sizes.disconnect());
+  }
+});
 
 const visible = new Set<Element>();
 const observed = new Map<Element, string>();
@@ -72,7 +88,7 @@ section.world-activity(:aria-label="title")
   n-button(v-if="error" @click="reload") Повторить
   n-spin(v-if="loading && !items.length")
   p(v-else-if="!items.length && !error") Здесь пока нет событий.
-  ol
+  ol(ref="list" :class="{ scrollable: publicFeed }" :style="{ maxHeight: listHeight }" :tabindex="listHeight ? 0 : undefined")
     li(v-for="item in items" :key="item.id" :class="{ 'is-new': freshIds.has(item.id) }")
       time.event-time(v-new-entry="freshIds.has(item.id) && item.id" tabindex="0" :datetime="new Date(item.server_time * 1000).toISOString()" :aria-label="date(item.server_time)")
         font-awesome-icon(icon="clock" aria-hidden="true")
@@ -85,7 +101,9 @@ section.world-activity(:aria-label="title")
 @media (min-width: 48rem) { .world-activity { width: 50%; } }
 header, ol > li { display: flex; gap: .65rem; }
 header { align-items: center; justify-content: space-between; }
-h2 { margin: 0; }
+h2 { margin: 0; font-size: 1.2rem; }
+ol.scrollable { overflow-y: auto; scrollbar-gutter: stable; }
+.scrollable > li:first-child .date-tip { top: 100%; bottom: auto; }
 ol { list-style: none; padding: 0; margin: .75rem 0; }
 ol > li { align-items: baseline; padding: .5rem .4rem; border-inline-start: 3px solid transparent; border-bottom: 1px solid var(--border); transition: background-color .7s ease-out, border-inline-start-color .7s ease-out; }
 ol > li.is-new { background-color: var(--primary-soft); border-inline-start-color: var(--primary); }

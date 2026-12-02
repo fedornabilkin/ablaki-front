@@ -136,14 +136,17 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
     world-help-hint(label="Как выращивать урожай")
       p Вскопайте землю, посадите семена, полейте сразу и повторно по таймеру, затем соберите урожай.
       p Семена, вода и лопата — из рюкзака. Урожай попадёт в мини-склад, а при его отсутствии — в рюкзак.
-      p(v-if="state && !state.owner") Помогите владельцу вскопать грядку: оплата поступит из бюджета огорода на ваш баланс. Лопата нужна своя.
+      p(v-if="state?.shared") На свободной грядке можно посадить свои семена. Посев закрепляется за садоводом до сбора. Урожай гостя поступает в его рюкзак.
+      p(v-if="state?.shared && !state.owner") Если в бюджете огорода есть средства, за вскапывание полагается оплата. Сумма указана перед началом работы.
+      p(v-else-if="state && !state.owner") Помогите владельцу вскопать грядку: оплата поступит из бюджета огорода на ваш баланс. Лопата нужна своя.
   n-alert(closable v-if="error" type="error") {{ error }}
   n-alert(closable v-if="digReceipt !== null" type="success" @close="digReceipt = null")
     | Грядка вскопана.
     template(v-if="Number(digReceipt) > 0")  Зачислено: #[world-credits(:value="digReceipt")].
   template(v-if="state")
     p(v-if="typeof quote?.value.terms.worker_reward_cr === 'string' && Number(quote.value.terms.worker_reward_cr) > 0") Оплата: #[world-credits(:value="quote.value.terms.worker_reward_cr")].
-    template(v-if="!cycle")
+    p(v-if="state.occupiedByOther") На грядке растёт урожай другого садовода.
+    template(v-else-if="!cycle")
       .cultivation-dig(v-if="!state.dug")
         n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="locked || !ready" @click="execute")
           template(#icon)
@@ -151,7 +154,7 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
           | Вскопать
         world-help-hint(label="Расход прочности лопаты" symbol="!")
           p {{ tool ? `Расходуется ${tool.wear} ед. прочности лопаты. ${tool.available ? 'Лопата доступна.' : 'Нужна исправная лопата в рюкзаке.'}` : 'Для перекопки нужна исправная лопата в рюкзаке.' }}
-      template(v-else-if="state.owner")
+      template(v-else-if="state.owner || state.shared")
         world-slot-grid.crop-tiles(label="Культуры для посадки")
           button.crop-tile(v-for="entry in crops" :key="entry.id" type="button" :class="{ selected: selected === entry.id }" :aria-pressed="selected === entry.id" :disabled="locked" :draggable="!locked" @dragstart="dragSeed($event, entry.id)" @click="selected = entry.id")
             font-awesome-icon(icon="seedling" aria-hidden="true")

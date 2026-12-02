@@ -6,7 +6,7 @@ const url = (path = '') => config.makeApiUrl('v1/notifications' + path);
 function text(value: unknown): string { if (typeof value !== 'string' || value.length > 10000) throw new Error('invalid-notification'); return value; }
 export function parseNotification(value: unknown): Notification {
   const r = record(value);
-  if (r.target !== null && (typeof r.target !== 'string' || !/^\/world\/nodes\/[1-9][0-9]*$/.test(r.target))) throw new Error('invalid-target');
+  if (r.target !== null && (typeof r.target !== 'string' || !/^\/(?:world\/nodes\/[1-9][0-9]*|notifications\/absence(?:\/[1-9][0-9]*)?)$/.test(r.target))) throw new Error('invalid-target');
   return { id: integer(r.id, 1), type: text(r.type), title: text(r.title), body: text(r.body), created_at: integer(r.created_at),
     read_at: r.read_at === null ? null : integer(r.read_at), target: r.target as string | null };
 }

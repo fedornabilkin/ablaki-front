@@ -9,7 +9,7 @@ import { phases } from '@/services/api/worldAutomation';
 import { useServerClock } from '@/hooks/useServerClock';
 import { worldError } from '@/services/api/world';
 
-const props = defineProps<{ session: number; owner: number }>();
+const props = defineProps<{ session: number; owner: number; period?: number }>();
 const page = ref<AbsencePage | null>(null), expanded = ref(false), busy = ref(false), error = ref('');
 const groups = computed(() => absenceGroups(page.value?.entries ?? []));
 const now = useServerClock(computed(() => page.value?.character.serverTime));
@@ -61,11 +61,11 @@ async function acknowledge() {
   } finally { if (!request.signal.aborted) busy.value = false; }
 }
 function returned() {
-  if (document.visibilityState === 'visible' && props.owner) void load();
+  if (document.visibilityState === 'visible' && props.owner) void load(page.value?.id ?? props.period);
 }
-watch(() => [props.owner, props.session], () => {
+watch(() => [props.owner, props.session, props.period], () => {
   controller?.abort(); page.value = null; error.value = ''; expanded.value = false;
-  if (props.owner) void load();
+  if (props.owner) void load(props.period);
 }, { immediate: true, flush: 'sync' });
 onMounted(() => { if (typeof document !== 'undefined') document.addEventListener('visibilitychange', returned); });
 onScopeDispose(() => { controller?.abort(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', returned); });
