@@ -19,6 +19,51 @@ import { useWorldActivity } from '../src/hooks/useWorldActivity';
 import { effectScope, ref, nextTick } from 'vue';
 import { setSocketSession, subscribeSocket } from '../src/services/worldSocket';
 
+it('uses the restored account on a pending handshake and discards guest subscriptions', () => {
+  vi.useFakeTimers();
+  class Socket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static instances: Socket[] = [];
+    readyState = Socket.CONNECTING;
+    send = vi.fn();
+    close = vi.fn(() => { this.readyState = 3; });
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor() { Socket.instances.push(this); }
+    open() { this.readyState = Socket.OPEN; this.onopen?.(); }
+  }
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location: new URL('http://localhost:5273') }));
+  vi.stubGlobal('WebSocket', Socket);
+  try {
+    const guest = vi.fn(), member = vi.fn(), revoked = vi.fn();
+    subscribeSocket('online', () => ({}), guest, revoked);
+    const [ws] = Socket.instances;
+    setSocketSession('restored');
+    subscribeSocket('inbox', () => ({}), member, vi.fn());
+    expect(Socket.instances).toHaveLength(1);
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(revoked).toHaveBeenCalledWith(true);
+    ws.open();
+    expect(ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ op: 'auth', token: 'restored' }));
+    ws.onmessage?.({ data: JSON.stringify({ ready: true }) });
+    const subs = ws.send.mock.calls.map(([json]) => JSON.parse(json)).filter(frame => frame.op === 'sub');
+    expect(subs.map(frame => frame.channel)).toEqual(['inbox']);
+    ws.onmessage?.({ data: JSON.stringify({ key: subs[0].key, data: 'snapshot' }) });
+    expect(member).toHaveBeenCalledWith('snapshot');
+    expect(guest).not.toHaveBeenCalled();
+    setSocketSession('');
+    expect(ws.close).toHaveBeenCalledOnce();
+    const off = subscribeSocket('online', () => ({}), guest, vi.fn());
+    off();
+    const abandoned = Socket.instances[1];
+    abandoned.open();
+    expect(abandoned.close).toHaveBeenCalledOnce();
+    expect(abandoned.send).not.toHaveBeenCalled();
+  } finally { setSocketSession(''); vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
 it('multiplexes tab subscriptions, resumes the cursor and lets a hidden tab lapse', async () => {
   vi.useFakeTimers();
   class Socket {
