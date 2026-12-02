@@ -8,7 +8,9 @@ header.world-hero-surface
     .world-hero-surface__icon(aria-hidden="true")
       font-awesome-icon(:icon="icon")
     .world-hero-surface__heading
-      h1 {{ title }}
+      .world-hero-surface__title
+        h1 {{ title }}
+        slot(name="title-action")
       .world-hero-surface__meta(v-if="parentTo || $slots.default")
         router-link.world-hero-surface__parent(v-if="parentTo" :to="parentTo")
           font-awesome-icon(icon="arrow-left" aria-hidden="true")
@@ -22,6 +24,7 @@ header.world-hero-surface
 .world-hero-surface { display: grid; gap: .65rem; padding: .875rem .75rem; margin-inline: -.75rem; border-block: 1px solid var(--border); background: linear-gradient(110deg, var(--bg-surface) 50%, var(--primary-soft)), var(--bg-surface); }
 .world-hero-surface__identity { display: flex; align-items: center; gap: .75rem; min-width: 0; }
 .world-hero-surface__icon { display: grid; place-items: center; flex: 0 0 2.75rem; height: 2.75rem; border-radius: .65rem; border: 1px solid color-mix(in srgb, var(--primary) 60%, var(--border)); background: var(--primary-soft); color: var(--primary); font-size: 1.4rem; }
+.world-hero-surface__title { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
 .world-hero-surface__heading { min-width: 0; }
 h1 { margin: 0; font-size: clamp(1.25rem, 2.2vw, 1.75rem); line-height: 1.25; overflow-wrap: anywhere; }
 .world-hero-surface__meta { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; margin-top: .2rem; color: var(--text-muted); font-size: .75rem; }
