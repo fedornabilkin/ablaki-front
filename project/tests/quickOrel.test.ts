@@ -22,7 +22,7 @@ const renderer = createRenderer<any, any>({ createElement: () => ({}), createTex
 let app: ReturnType<typeof renderer.createApp>;
 afterEach(() => app.unmount());
 beforeEach(async () => {
-  context.route = reactive({ path: '/games/orel', fullPath: '/games/orel', query: {} });
+  context.route = reactive({ path: '/world/nodes/21/casino/orel', fullPath: '/world/nodes/21/casino/orel', meta: { casinoGame: 'orel' }, query: {} });
   context.store = reactive({ state: { auth: { revision: 1 } }, getters: { 'auth/user': { id: 37, person: { credit: 100 } } }, dispatch: vi.fn().mockResolvedValue(null) });
   context.page = ref({ items: [{ id: 9, user_id: 38, username: 'Test02', kon: 5, created_at: 1 }], total: 1, pageSize: 20, currentPage: 1, pageCount: 1 });
   context.mutate.mockReset(); context.refresh.mockReset(); context.refreshSummary.mockReset();
@@ -63,4 +63,12 @@ it('refuses insufficient balance and invalid coin sides', () => {
   const game = context.page.value.items[0]; context.state.quickPlay(game, 3);
   context.store.getters['auth/user'].person.credit = 0; context.state.quickPlay(game, 1);
   expect(context.mutate).not.toHaveBeenCalled();
+});
+it('keeps Saper creation closed even when an old creation link is opened', async () => {
+  context.route.meta.casinoGame = 'saper';
+  context.route.query = { create: '1' };
+  await flush();
+  expect(context.state.saper.value).toBe(true);
+  expect(context.state.showCreate.value).toBe(false);
+  expect(context.state.validCreate.value).toBe(false);
 });

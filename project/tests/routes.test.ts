@@ -48,14 +48,21 @@ describe('portal route access', () => {
     expect(workspaceNode(['12'])).toBeUndefined();
     expect(workspaceNode('99999999999')).toBeUndefined();
   });
-  it.each(['/world/character', '/world/storage/21', '/world/workspace/21', '/world/workspace/inventory', '/world/equipment/21/wear', '/world/recovery', '/forum/my', '/users/profile', '/users/referrals', '/balance', '/rating', '/transfer', '/games/five', '/games/five/my', '/games/five/history', '/games/duel/history', '/games/orel/history', '/games/orel', '/games/orel/my', '/games/saper', '/games/saper/my', '/games/saper/history', '/exchange/my'])('requires a verified session for %s', path => {
+  it.each(['/world/character', '/world/storage/21', '/world/workspace/21', '/world/workspace/inventory', '/world/equipment/21/wear', '/world/recovery', '/forum/my', '/users/profile', '/users/referrals', '/balance', '/rating', '/transfer', '/games', '/games/five', '/games/five/my', '/games/five/history', '/games/duel/history', '/games/orel/history', '/games/orel', '/games/orel/my', '/games/saper', '/games/saper/my', '/games/saper/history', '/exchange/my'])('requires a verified session for %s', path => {
     expect(router.resolve(path).matched.some(record => record.meta.requiresAuth)).toBe(true);
   });
-  it.each(['/', '/games', '/forum', '/forum/read/1', '/users', '/wall/preview', '/statistic'])('allows public discovery of %s', path => {
+  it.each(['/', '/forum', '/forum/read/1', '/users', '/wall/preview', '/statistic'])('allows public discovery of %s', path => {
     const resolved = router.resolve(path);
     expect(resolved.matched.length).toBeGreaterThan(0);
     expect(resolved.matched.some(record => record.meta.requiresAuth)).toBe(false);
     expect(resolved.matched[0].path).not.toContain('pathMatch');
+  });
+  it.each(['orel', 'saper', 'duel', 'five'])('opens %s inside the casino object for every game section', kind => {
+    for (const suffix of ['', '/my', '/history']) {
+      const match = router.resolve(`/world/nodes/23/casino/${kind}${suffix}`);
+      expect(match.matched[0].path).toBe('/world/nodes/:id');
+      expect(match.meta).toMatchObject({ requiresAuth: true, casinoGame: kind });
+    }
   });
   it('does not attach the orlyanka history to saper', () => {
     expect(router.resolve('/games/saper/history').matched[0].redirect).toBeUndefined();

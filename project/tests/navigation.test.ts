@@ -4,7 +4,8 @@ import { activeNavigation } from '@/config/navigation';
 describe('main navigation sections', () => {
   it('highlights the section throughout nested pages', () => {
     for (const path of ['/world', '/world/nodes/83', '/world/workspace/83', '/world/storage/137']) expect(activeNavigation(path)).toBe('/world');
-    expect(activeNavigation('/games/five/123')).toBe('/games');
+    expect(activeNavigation('/world/nodes/83/casino/five/my')).toBe('/world');
+    expect(activeNavigation('/games/five')).toBeUndefined();
     expect(activeNavigation('/forum/read/64')).toBe('/forum');
   });
   it('prefers referrals to the broader users section and respects path boundaries', () => {

@@ -6,7 +6,6 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
 import { NAlert, NButton, NCard, NInputNumber, NModal, NPopconfirm } from 'naive-ui';
-import PageHeader from '@/components/PageHeader.vue';
 import PagePager from '@/components/PagePager.vue';
 import RequestState from '@/components/RequestState.vue';
 import GameStakeFilter from '../GameStakeFilter.vue';
@@ -83,8 +82,7 @@ async function create() {
 }
 </script>
 <template lang="pug">
-page-header(page-title="5 яблок")
-  game-toolbar(kind="five" :busy="play.busy.value || deleting" @create="showCreate = true" @changed="onToolbarChanged")
+game-toolbar(kind="five" :busy="play.busy.value || deleting" @create="showCreate = true" @changed="onToolbarChanged")
 game-page-layout(kind="five" :version="overviewVersion" :snapshot="snapshot")
   n-alert(v-if="play.error.value" type="error" title="Не удалось обновить игру") {{ play.error.value }} Обновите состояние перед следующим ходом.
   n-alert(v-if="play.notice.value" type="info") {{ play.notice.value }}

@@ -1,5 +1,4 @@
 export const navigation = [
-  { to: '/games', title: 'Игры', icon: 'dice' },
   { to: '/world', title: 'Мир', icon: 'mountain', account: true },
   { to: '/forum', title: 'Форум', icon: 'comments' },
   { to: '/users', title: 'Участники', icon: 'users' },
