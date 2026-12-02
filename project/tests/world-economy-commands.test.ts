@@ -66,6 +66,7 @@ describe('new economy command recovery', () => {
     const first = scope(() => useWorldCommand(ref(1), ref(11), vi.fn()));
     await first.submitTransfer(5, payload);
     const restored = scope(() => useWorldCommand(ref(1), ref(11), vi.fn()));
+    expect(restored.pending.value?.path).toBe(destination === undefined ? '/nodes/5/invest' : '/nodes/5/budget-grant');
     expect(restored.pending.value?.body).toEqual({ ...payload, request_key: expect.any(String) });
     calls.quoted.mockImplementationOnce((_path, body) => Promise.resolve({ request_key: body.request_key, changed_node_ids: [5] }));
     await restored.retry();
