@@ -17,6 +17,25 @@ vi.mock('naive-ui', () => {
 clientView(WorldGround, 'components/pages/world/WorldGround.vue');
 afterEach(() => vi.clearAllMocks());
 describe('public ground', () => {
+  it('polls empty ground once per minute and resumes immediately when the tab becomes visible', async () => {
+    vi.useFakeTimers();
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('document', doc);
+    calls.load.mockResolvedValue({ dump: false, items: [], backpack: [], next: null });
+    const view = mountView(WorldGround, () => ({ nodeId: 5, owner: 9, session: 1 }));
+    try {
+      await flushView();
+      await vi.advanceTimersByTimeAsync(59999);
+      expect(calls.load).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls.load).toHaveBeenCalledTimes(2);
+      doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(calls.load).toHaveBeenCalledTimes(2);
+      doc.hidden = false; doc.dispatchEvent(new Event('visibilitychange'));
+      expect(calls.load).toHaveBeenCalledTimes(3);
+    } finally { view.app.unmount(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
   it('picks the shown stack and refreshes the ground after acknowledgement', async () => {
     const row = { id: 21, revision: 3, name: 'Верёвка', quantity: 2 };
     calls.load.mockResolvedValue({ dump: true, items: [row], backpack: [], next: null });

@@ -3,7 +3,8 @@ import config from '@/config/config';
 import { record, type RecordData } from './portal';
 import type { HistoryGameKind } from './gameHistory';
 export async function homeRecentGames(kind: HistoryGameKind): Promise<RecordData[]> {
-  const { data } = await readApi(config.makeApiUrl('v1/stat/recent-games'), { params: { kind } });
+  const response = await readApi(config.makeApiUrl('v1/stat/recent-games'), { params: { kind: 'all' } });
+  const data = response.data?.[kind];
   if (!Array.isArray(data) || data.length > 3) throw new Error('invalid-response');
   return data.map(value => {
     const game = record(value);
