@@ -18,7 +18,7 @@ const filterFields = [
   { key: 'direction', label: 'Движение средств', options: [{ value: '', label: 'Все' }, ...Object.entries(financeDirections).map(([value, label]) => ({ value, label }))] },
 ];
 const state = shallowRef<Awaited<ReturnType<typeof loadFinanceReport>> | null>(null), loading = ref(false), error = ref('');
-const roles = { budget: 'Бюджет', treasury: 'Казна' };
+const roles = { budget: 'Бюджет', treasury: 'Архив казны' };
 let generation = 0, disposed = false;
 async function load() {
   const current = ++generation; state.value = null; loading.value = true; error.value = '';
@@ -36,20 +36,19 @@ section.world-finance-report#finance-report
   .report-heading
     h3 Финансовый отчёт объекта
     world-help-hint(label="Что показывает финансовый отчёт")
-      p Сводка охватывает историю только этого объекта. Переводы между его бюджетом и казной — внутренние движения; вложение владельца, внешние поступления и платежи показаны отдельно. Поиск и фильтры меняют журнал операций, но не итоговые суммы.
-      p Личные кредиты → бюджет. Поступления → казна → свой бюджет → казна родителя или оплата развития.
-      p Сводка охватывает всю историю только этого объекта. Платежи между объектами и сбор собственной казны не создают новые кредиты; это не общая выручка мира.
+      p Отчёт показывает историю этого объекта. Поиск и фильтры применяются к журналу операций.
+      p В журнале видны доходы объекта, отчисления родителю и расходы на развитие.
   n-button(:theme-overrides="worldActionButtonTheme" :loading="loading" @click="load") Обновить отчёт
   n-alert(closable v-if="error" type="error" role="alert") {{ error }}
   template(v-if="state")
     p Снимок на {{ date(state.now) }}. Поиск и фильтры ниже меняют только журнал операций.
     h4 Движение средств за всё время
     dl.flows
-      template(v-for="flow in state.flows" :key="flow.key")
+      template(v-for="flow in state.flows.filter(flow => Number(flow.amount))" :key="flow.key")
         dt {{ flow.label }}
         dd #[world-credits(:value="flow.amount")]
     h4 Остатки и сверка с журналом
-    article(v-for="account in state.balances" :key="account.role")
+    article(v-for="account in state.balances.filter(account => account.role === 'budget' || Number(account.amount) || !account.matches)" :key="account.role")
       h5 {{ roles[account.role] }}
       p Остаток #[world-credits(:value="account.amount")]  · резерв #[world-credits(:value="account.reserved")]  · доступно #[world-credits(:value="account.available")]
       p(v-if="account.matches") Остаток совпадает с журналом поступлений и списаний.

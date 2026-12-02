@@ -42,7 +42,7 @@ onScopeDispose(() => { disposed = true; generation++; previewGeneration++; });
 <template lang="pug">
 section.order-delivery
   h3 Сдать: {{ order.item_name }}
-  p Поселение использует переданное сырьё для указанной в заказе цели. Оплата поступит в казну вашей стоянки, откуда её можно собрать в бюджет.
+  p Поселение использует переданное сырьё для указанной в заказе цели. Оплата поступит в бюджет вашей стоянки.
   n-alert(closable v-if="error" type="error" role="alert") {{ error }}
   n-spin(v-if="loading" aria-label="Загрузка предметов")
   template(v-else-if="stock")
@@ -55,10 +55,11 @@ section.order-delivery
     n-button(:theme-overrides="worldActionButtonTheme" :loading="calculating" :disabled="!writable || !selected || !quantity || quantity > maximum || busy || Boolean(pending)" @click="preview") Рассчитать сдачу
   section(v-if="quote" aria-live="polite")
     p Будет передано {{ quote.input.quantity }} шт. Оплата: #[world-credits(:value="quote.earned")] .
-    router-link(:to="`/world/nodes/${quote.site_node_id}`") Казна вашей стоянки
+    router-link(:to="`/world/nodes/${quote.site_node_id}`") Бюджет вашей стоянки
     p(v-if="quote.initialize_policy") При первой сдаче стоянка получит начальные условия этого заказа.
-    p Отчисления при сборе: {{ quote.policy.rate_bps / 100 }}%. Срок оплаты отчислений: {{ quote.policy.due_seconds / 3600 }} ч.
-    p Защита поступления: {{ quote.policy.protected_seconds / 3600 }} ч; затем потеря {{ quote.policy.loss_rate_bps / 100 }}% остатка каждые {{ quote.policy.loss_period_seconds / 3600 }} ч.
+    p(v-if="quote.unified") Автоматическое отчисление родителю — {{ quote.policy.rate_bps / 100 }}%.
+    p(v-else) Отчисления при сборе: {{ quote.policy.rate_bps / 100 }}%. Срок оплаты отчислений: {{ quote.policy.due_seconds / 3600 }} ч.
+    p(v-if="!quote.unified") Защита поступления: {{ quote.policy.protected_seconds / 3600 }} ч; затем потеря {{ quote.policy.loss_rate_bps / 100 }}% остатка каждые {{ quote.policy.loss_period_seconds / 3600 }} ч.
     n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="!writable || busy || Boolean(pending)" @click="deliver") Передать сырьё и получить оплату
 </template>
 <style scoped>

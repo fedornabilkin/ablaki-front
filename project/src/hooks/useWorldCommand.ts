@@ -4,7 +4,7 @@ import { isAxiosError } from 'axios';
 import { isWorldCommandPath, parseRevisions, sendWorldCommand, worldError } from '@/services/api/world';
 import type { WorldCommandResult, WorldQuote } from '@/entities/world/types';
 import { investmentAmount } from '@/entities/world/credits';
-import { financePolicyInput } from '@/services/api/worldEconomy';
+import { childPolicyInput, financePolicyInput } from '@/services/api/worldEconomy';
 import { orderDeliveryInput, orderPublicationInput } from '@/services/api/worldOrders';
 import { premisesPublicationInput } from '@/services/api/worldPremises';
 import { shelterInput, type ShelterAction } from '@/services/api/worldShelter';
@@ -12,7 +12,7 @@ import { gardenInput, type GardenAction } from '@/services/api/worldGarden';
 import { harvestInput, type HarvestAction } from '@/services/api/worldHarvest';
 import { equipmentExpansionInput } from '@/services/api/worldEquipmentExpansion';
 
-interface PendingCommand { path: string; body: Record<string, unknown> & { request_key: string; quote_id: string; expected_revisions: Record<string, number> } }
+interface PendingCommand { path: string; body: Record<string, unknown> & { request_key: string; quote_id?: string; expected_revisions?: Record<string, number> } }
 /** A retry resends the immutable snapshot, never a newly calculated price or key. */
 export function useWorldCommand(session: Ref<number>, owner: Ref<number>, completed: (result: WorldCommandResult) => void) {
   const busy = ref(false), error = ref(''), pending = shallowRef<PendingCommand | null>(null);
@@ -28,7 +28,11 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
       const value = JSON.parse(raw);
       if (!value || typeof value.path !== 'string' || !isWorldCommandPath(value.path)) return;
       const body = value.body;
-      if (!body || typeof body !== 'object' || !/^[A-Za-z0-9_-]{16,80}$/.test(body.request_key) || !/^[a-f0-9]{32}$/.test(body.quote_id)) return;
+      if (!body || typeof body !== 'object' || !/^[A-Za-z0-9_-]{16,80}$/.test(body.request_key)) return;
+      const immediate = body.quote_id === undefined && body.expected_revisions === undefined;
+      if (immediate) {
+        if (!/^\/nodes\/[1-9]\d*\/(invest|budget-grant)$/.test(value.path) || !/^[1-9]\d*\.0000$/.test(body.amount)) return;
+      } else if (typeof body.quote_id !== 'string' || !/^[a-f0-9]{32}$/.test(body.quote_id)) return;
       if (/^\/nodes\/[1-9]\d*\/invest$/.test(value.path)) {
         if (investmentAmount(body.amount) !== body.amount || typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 255) return;
       } else if (/^\/nodes\/[1-9]\d*\/(collect|supplies-starter|supplies-gather|housing-lodge|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|demolish)$/.test(value.path)) {
@@ -38,7 +42,8 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
       } else if (/^\/nodes\/[1-9]\d*\/pay$/.test(value.path)) {
         if (!Number.isSafeInteger(body.obligation_id) || body.obligation_id < 1 || body.obligation_id > 2147483647) return;
       } else if (/^\/nodes\/[1-9]\d*\/finance-policy$/.test(value.path)) {
-        financePolicyInput(body);
+        if (body.scope === 'children') childPolicyInput(body);
+        else financePolicyInput(body);
       } else if (/^\/nodes\/[1-9]\d*\/order-publish$/.test(value.path)) {
         orderPublicationInput(body);
       } else if (/^\/nodes\/[1-9]\d*\/order-deliver$/.test(value.path)) {
@@ -87,7 +92,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
         if (!Number.isSafeInteger(body.settlement_id) || body.settlement_id < 1) return;
       } else if (typeof body.reason !== 'string' || body.reason.length > 255 || body.reason.trim() === '') return;
       if (value.path.endsWith('/move') && (!Number.isSafeInteger(body.parent_id) || body.parent_id < 1)) return;
-      body.expected_revisions = parseRevisions(body.expected_revisions);
+      if (!immediate) body.expected_revisions = parseRevisions(body.expected_revisions);
       pending.value = { path: value.path, body };
     } catch { /* Untrusted local storage cannot become an unchecked command. */ }
   }
@@ -112,9 +117,14 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
     const command = JSON.parse(JSON.stringify({ path, body: { ...payload, quote_id: quote.quote_id, expected_revisions: quote.expected_revisions, request_key } })) as PendingCommand;
     return send(command);
   }
+  function submitTransfer(node: number, payload: { amount: string; purpose: string; destination_node_id?: number }) {
+    if (busy.value || pending.value) return Promise.resolve();
+    const action = payload.destination_node_id === undefined ? 'invest' : 'budget-grant';
+    return send({ path: `/nodes/${node}/${action}`, body: { ...payload, request_key: createRequestKey() } });
+  }
   const retry = () => pending.value ? send(pending.value) : Promise.resolve();
   watch([session, owner], () => { epoch++; busy.value = false; error.value = ''; pending.value = null; restore(); }, { immediate: true, flush: 'sync' });
   onScopeDispose(() => { disposed = true; epoch++; });
-  return { busy, error, pending, submit, retry };
+  return { busy, error, pending, submit, submitTransfer, retry };
 }
 export type WorldCommandRunner = ReturnType<typeof useWorldCommand>;

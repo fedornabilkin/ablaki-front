@@ -106,7 +106,7 @@ section.world-premises#premises
     page-pager(v-model:page="page" query-prefix="premises" :result="state" :disabled="busy")
     details(v-if="state.can_publish")
       summary Опубликовать предложение
-      p Опубликуйте стоимость готового помещения. Оплата покупок поступает в казну этого поселения; действующие покупки не меняются при снятии предложения.
+      p Опубликуйте стоимость готового помещения. Оплата покупок поступает в бюджет этого поселения; действующие покупки не меняются при снятии предложения.
       label Название
         n-input(v-model:value="form.name" :maxlength="120" :disabled="locked")
       label Тип
@@ -127,7 +127,7 @@ section.world-premises#premises
     section(v-if="quote" aria-live="polite")
       h3 {{ quote.action === 'withdraw' ? 'Снять предложение' : quote.action === 'buy' ? 'Подтвердить покупку' : 'Подтвердить публикацию' }}: {{ quote.name }}
       template(v-if="quote.room?.repair")
-        p Договор полного ремонта: #[world-credits(:value="quote.room.repair.full_price")]  из бюджета здания в казну поселения. Расход пропорционален повреждению с округлением вверх.
+        p Договор полного ремонта: #[world-credits(:value="quote.room.repair.full_price")]  из бюджета здания в бюджет поселения. Расход пропорционален повреждению с округлением вверх.
         ul
           li(v-for="material in quote.room.repair.materials" :key="material.item_id") {{ material.name }}: {{ material.quantity }}
       p(v-else-if="quote.room") Договор ремонта не включён.
@@ -142,7 +142,7 @@ section.world-premises#premises
         p(v-if="quote.room.expansion_limit > quote.room.slots") Последующее расширение до {{ quote.room.expansion_limit }} мест из бюджета комнаты. Базовая цена: #[world-credits(:value="quote.room.expansion_base_price")] ; стоимость каждого следующего места растёт на 20%. Условия сохраняются после покупки.
         p {{ quote.room.exposure_class === 'covered' ? 'Защита: навес.' : 'Защита: помещение.' }} {{ quote.room.lodging_places ? 'Включена одна койка. Ночлег назначается отдельно.' : 'Мест ночлега нет.' }}
       template(v-if="quote.payment")
-        p Источник — бюджет этой площадки. Получатель — казна поселения «{{ quote.payment.recipient_name }}». Личный баланс не списывается.
+        p Источник — бюджет этой площадки. Получатель — бюджет поселения «{{ quote.payment.recipient_name }}». Личный баланс не списывается.
         p(v-if="quote.room?.delivery === 'ready'") Покупка постоянная. Возврат, снос и перенос постройки пока недоступны.
       p(v-if="quote.action === 'withdraw'") Новые покупки по этому предложению прекратятся. Купленные помещения сохранятся.
       n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="locked" @click="confirm") {{ quote.action === 'buy' ? (quote.room?.delivery === 'construction' ? 'Зарезервировать кредиты и материалы, начать стройку' : 'Оплатить из бюджета и получить помещение') : quote.action === 'withdraw' ? 'Подтвердить снятие' : 'Опубликовать' }}

@@ -1,72 +1,65 @@
 <script setup lang="ts">
-import WorldSectionHeading from './WorldSectionHeading.vue';
-import WorldCredits from '@/components/pages/world/WorldCredits.vue';
-import { worldActionButtonTheme, worldNeutralButtonTheme } from '@/entities/world/theme';
-import WorldCreditInput from './WorldCreditInput.vue';
-import { formatCredits } from '@/entities/world/credits';
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { NAlert, NButton, NInput, NInputNumber } from 'naive-ui';
-import { previewBudgetGrant } from '@/services/api/worldEconomy';
-import { worldError } from '@/services/api/world';
-import type { WorldNode } from '@/entities/world/types';
+import { computed, ref, watch } from 'vue';
+import type { GrantTarget } from '@/services/api/worldEconomy';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
-import WorldHelpHint from './WorldHelpHint.vue';
-import WorldPaymentSources from './WorldPaymentSources.vue';
+import WorldTransferForm from './WorldTransferForm.vue';
+import WorldSectionHeading from './WorldSectionHeading.vue';
 
-const props = defineProps<{ nodeId: number; children: WorldNode[]; session: number; command: WorldCommandRunner }>();
-const destination = ref<number | null>(null), amount = ref(''), purpose = ref('');
-const quote = shallowRef<Awaited<ReturnType<typeof previewBudgetGrant>> | null>(null);
-const calculating = ref(false), error = ref('');
-const receipt = ref<{amount: string; destination: number} | null>(null);
-const options = computed(() => props.children.filter(child => child.permissions.storage && child.status === 'active' && child.has_finances !== false && !['ROOM', 'BED'].includes(child.type) && child.details.building_kind !== 'warehouse'));
-let generation = 0;
-watch([() => props.nodeId, () => props.session, destination, amount, purpose], () => { generation++; quote.value = null; receipt.value = null; error.value = ''; });
-onScopeDispose(() => { generation++; });
-async function preview() {
-  if (!destination.value || calculating.value || props.command.pending.value) return;
-  const current = ++generation; calculating.value = true; error.value = '';
-  try {
-    const result = await previewBudgetGrant(props.nodeId, destination.value, amount.value, purpose.value);
-    if (current === generation) quote.value = result;
-  } catch (cause) { if (current === generation) error.value = worldError(cause); }
-  finally { if (current === generation) calculating.value = false; }
-}
-async function confirm() {
-  if (!quote.value || props.command.busy.value || props.command.pending.value) return;
-  const accepted = quote.value, current = generation;
-  const result = await props.command.submit(`/nodes/${props.nodeId}/budget-grant`, accepted.input, accepted.quote);
-  if (result && current === generation) { quote.value = null; receipt.value = {amount: accepted.input.amount, destination: accepted.input.destination_node_id}; }
+const props = defineProps<{ nodeId: number; session: number; targets: GrantTarget[]; command: WorldCommandRunner }>();
+const selected = ref<number | null>(null), expanded = ref(new Set<number>());
+const emit = defineEmits<{ paid: [receipt: { amount: string; recipient: string }] }>();
+const formKey = ref(0);
+const { busy, pending } = props.command;
+const rows = computed(() => {
+  const children = new Map<number | null, GrantTarget[]>();
+  for (const target of props.targets) {
+    const siblings = children.get(target.parent_id);
+    if (siblings) siblings.push(target); else children.set(target.parent_id, [target]);
+  }
+  const visible: { target: GrantTarget; depth: number; branch: boolean }[] = [];
+  function visit(parent: number | null, depth: number) {
+    for (const target of children.get(parent) ?? []) {
+      visible.push({ target, depth, branch: children.has(target.id) });
+      if (expanded.value.has(target.id)) visit(target.id, depth + 1);
+    }
+  }
+  visit(null, 0);
+  return visible;
+});
+const recipient = computed(() => rows.value.find(row => row.target.id === selected.value)?.target);
+watch([() => props.nodeId, () => props.session], () => { selected.value = null; expanded.value = new Set(); formKey.value++; }, { flush: 'sync' });
+watch(rows, () => { if (!recipient.value) selected.value = null; }, { flush: 'sync' });
+function toggle(id: number) { if (expanded.value.has(id)) expanded.value.delete(id); else expanded.value.add(id); }
+async function transfer(value: { amount: string; purpose: string }) {
+  const to = recipient.value, source = props.nodeId, session = props.session;
+  if (!to || busy.value || pending.value) return;
+  const result = await props.command.submitTransfer(source, { ...value, destination_node_id: to.id });
+  if (result && source === props.nodeId && session === props.session) {
+    emit('paid', { amount: value.amount, recipient: to.name }); formKey.value++;
+  }
 }
 </script>
 <template lang="pug">
-section.world-budget-grant#budget-grant(aria-label="Перевод в бюджет дочернего объекта")
-  world-section-heading(title="Передать дочернему объекту" icon="exchange-alt" level="h3")
-    world-help-hint(label="Как работает перевод в дочерний бюджет")
-      p Кредиты переходят из свободной части бюджета этого объекта в бюджет выбранной дочерней ноды. Казна и личный баланс не затрагиваются; обратный перевод автоматически не выполняется.
-  n-alert(closable v-if="error" type="error" role="alert") {{ error }}
-  n-alert(v-if="receipt" type="success" closable @close="receipt = null") Переведено #[world-credits(:value="receipt.amount")] в бюджет объекта №{{ receipt.destination }}.
-  n-button(v-if="receipt" @click="receipt = null") Новый перевод
-  .grant-options(v-if="!receipt && options.length")
-    span Быстрый выбор:
-    n-button(v-for="child in options" :key="child.id" :theme-overrides="destination === child.id ? worldActionButtonTheme : worldNeutralButtonTheme" :aria-pressed="destination === child.id" size="small" @click="destination = child.id") {{ child.label }} · №{{ child.id }}
-  label(v-if="!receipt") ID получателя
-    n-input-number(v-model:value="destination" :min="1" :max="2147483647" :precision="0" placeholder="Дочерний объект или свой огород")
-  label(v-if="!receipt") Сумма
-    world-credit-input(v-model:value="amount" inputmode="decimal" placeholder="10" :maxlength="20")
-  label(v-if="!receipt") Назначение
-    n-input(v-model:value="purpose" :maxlength="255" placeholder="На развитие объекта")
-  n-button(v-if="!receipt" :theme-overrides="worldActionButtonTheme" :loading="calculating" :disabled="!destination || !amount || !purpose.trim() || Boolean(command.pending.value)" @click="preview") Рассчитать перевод
-  section.grant-quote(v-if="quote" aria-live="polite")
-    world-payment-sources(mode="budget" :price="quote.input.amount")
-    p Перевод: #[world-credits(:value="quote.input.amount")]  объекту №{{ quote.input.destination_node_id }}.
-    p В источнике останется свободно #[world-credits(:value="quote.sourceAvailableAfter")] ; бюджет получателя станет #[world-credits(:value="quote.destinationBudgetAfter")] .
-    n-button(:theme-overrides="worldActionButtonTheme" type="primary" :loading="command.busy.value" :disabled="Boolean(command.pending.value)" @click="confirm") Подтвердить перевод
+section.world-budget-grant#budget-grant(aria-label="Передать кредиты")
+  world-section-heading(title="Получатель" icon="exchange-alt" level="h3")
+  ul.grant-tree(v-if="rows.length" aria-label="Объекты для перевода")
+    li(v-for="row in rows" :key="row.target.id" :style="{ paddingInlineStart: `${row.depth * .85}rem` }")
+      button.branch-toggle(v-if="row.branch" type="button" :aria-expanded="expanded.has(row.target.id)" :disabled="busy || !!pending" :title="expanded.has(row.target.id) ? 'Свернуть' : 'Раскрыть'" :aria-label="`${expanded.has(row.target.id) ? 'Свернуть' : 'Раскрыть'}: ${row.target.name}`" @click="toggle(row.target.id)")
+        font-awesome-icon(icon="chevron-right" aria-hidden="true")
+      span.branch-space(v-else aria-hidden="true")
+      button.target(type="button" :aria-pressed="selected === row.target.id" :disabled="busy || !!pending" :title="`Выбрать: ${row.target.name}`" @click="selected = row.target.id") {{ row.target.name }}
+  p(v-else) Нет объектов для перевода.
+  world-transfer-form(v-if="rows.length" :key="formKey" :label="recipient ? `Передать кредиты: ${recipient.name}` : 'Выберите получателя'" icon="arrow-right" :disabled="!recipient || busy || !!pending" @transfer="transfer")
 </template>
 <style scoped>
-.grant-heading { display: flex; align-items: start; justify-content: space-between; gap: .6rem; }.grant-heading h3 { margin: 0; }
-.world-budget-grant { display: grid; gap: .75rem; min-width: 0; }
-.world-budget-grant > .n-button { justify-self: start; max-width: 100%; min-height: 2.75rem; }
-.world-budget-grant label { display: grid; gap: .3rem; max-width: 34rem; }
-.grant-options { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.grant-quote { padding: 1rem; border: 1px solid var(--primary); border-radius: .5rem; }
+.world-budget-grant { display: grid; gap: .55rem; min-width: 0; }
+.grant-tree { list-style: none; margin: 0; padding: 0; }
+.grant-tree li { display: flex; align-items: center; gap: .15rem; }
+.grant-tree button { border: 0; border-radius: .35rem; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.branch-toggle, .branch-space { flex: 0 0 2rem; height: 2rem; }
+.branch-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.target { text-align: start; padding: .3rem .55rem; overflow-wrap: anywhere; min-height: 2rem; }
+.grant-tree button:hover, .target[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); }
+.target[aria-pressed="true"] { font-weight: 650; box-shadow: inset 2px 0 var(--primary); }
+.world-budget-grant p { margin: 0; font-size: .85rem; }
 </style>

@@ -96,7 +96,7 @@ app-dialog(icon="list-check" v-model:show="show" title="Мой путь в ми�
       .journey-reward
         div
           strong Награда · #[world-credits(:value="activeGoal.credits")]
-          p В казну стоянки; после сбора действуют отчисления.
+          p В бюджет стоянки с учётом отчислений.
         n-button(v-if="!activeGoal.claimed" :theme-overrides="worldActionButtonTheme" type="primary" :disabled="busy || !activeGoal.canClaim" :loading="runner.busy.value" @click="act('economy/goals/claim', { code: activeGoal.code })") {{ !activeGoal.funded && activeGoal.steps.every(step => step.completed) ? 'Ожидает резерва' : 'Получить' }}
         font-awesome-icon(v-else icon="check" title="Награда получена")
       n-alert(closable v-if="!activeGoal.funded && !activeGoal.claimed" type="info") Награда ожидает резерва из бюджета родительского поселения. Средства на неё выделяет владелец бюджета.

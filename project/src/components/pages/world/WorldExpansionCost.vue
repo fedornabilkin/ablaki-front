@@ -16,5 +16,5 @@ div
   p Всего: #[world-credits(:value="payment.total")] . Доступно в бюджете: #[world-credits(:value="payment.available")] .
   p Взнос с личного баланса в бюджет: #[world-credits(:value="payment.charge")] .
   p(v-if="payment.walletAfter !== null") Личный баланс после взноса: #[world-credits(:value="payment.walletAfter")] .
-  p Затем из бюджета будет оплачено #[world-credits(:value="payment.total")]  в казну поселения «{{ payment.recipient }}».
+  p Затем из бюджета будет оплачено #[world-credits(:value="payment.total")]  в бюджет поселения «{{ payment.recipient }}».
 </template>

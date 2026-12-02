@@ -38,8 +38,10 @@ export async function loadOrderStock(node: number, item: number, currentPage: nu
   if (id(r.item_id) !== item) invalid();
   return page(r, value => { const row = record(value); return { id: id(row.id), quantity: integer(row.quantity, 1, 2147483647), position: id(row.position) }; });
 }
-function policy(value: unknown) {
-  const r = record(value), loss = record(r.loss_policy);
+function policy(value: unknown, unified = false) {
+  const r = record(value);
+  if (unified) return { rate_bps: integer(r.rate_bps, 0, 10000), due_seconds: 0, protected_seconds: 0, loss_period_seconds: 0, loss_rate_bps: 0 };
+  const loss = record(r.loss_policy);
   return { rate_bps: integer(r.rate_bps, 0, 10000), due_seconds: integer(r.due_seconds, 3600, 31536000),
     protected_seconds: integer(loss.protected_seconds, 0, 31536000), loss_period_seconds: integer(loss.loss_period_seconds, 3600, 2592000), loss_rate_bps: integer(loss.loss_rate_bps, 0, 10000) };
 }
@@ -61,12 +63,13 @@ async function preview(node: number, action: string, input: Record<string, unkno
 export async function previewOrderPublication(node: number, payload: unknown) {
   const input = orderPublicationInput(payload), quote = await preview(node, 'publish', input), terms = quote.terms;
   if (terms.goods_consumed !== true) invalid();
-  return { quote, input, cost: creditAmount(terms.reserved_cost), item_name: text(terms.item_name, 120), policy: policy(terms.starter_policy) };
+  return { quote, input, unified: terms.unified_budget === true, cost: creditAmount(terms.reserved_cost), item_name: text(terms.item_name, 120), policy: policy(terms.starter_policy, terms.unified_budget === true) };
 }
 export async function previewOrderDelivery(node: number, payload: unknown) {
   const input = orderDeliveryInput(payload), quote = await preview(node, 'deliver', input), terms = quote.terms, income = record(terms.income_policy);
-  if (terms.goods_consumed !== true || terms.destination !== 'site_treasury') invalid();
-  return { quote, input, earned: creditAmount(terms.earned), item_id: id(terms.item_id), site_node_id: id(terms.site_node_id), initialize_policy: bool(income.initialize), policy: policy(income.policy) };
+  if (terms.goods_consumed !== true || !['site_treasury', 'site_budget', 'garden_budget', 'garden_treasury'].includes(String(terms.destination))) invalid();
+  const garden = terms.destination === 'garden_budget' || terms.destination === 'garden_treasury';
+  return { quote, input, unified: String(terms.destination).endsWith('_budget'), earned: creditAmount(terms.earned), item_id: id(terms.item_id), site_node_id: id(terms.site_node_id), initialize_policy: garden ? false : bool(income.initialize), policy: policy(garden ? income : income.policy, String(terms.destination).endsWith('_budget')) };
 }
 export async function previewOrderCancellation(node: number, order: number) {
   const input = { order_id: id(order) }, quote = await preview(node, 'cancel', input);

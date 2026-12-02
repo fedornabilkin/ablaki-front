@@ -7,7 +7,6 @@ import WorldTravel from './WorldTravel.vue';
 import WorldPresenceBadge from './WorldPresenceBadge.vue';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
 import AppFacts from '@/components/AppFacts.vue';
-import AppPopover from '@/components/AppPopover.vue';
 import WorldActionBar from './WorldActionBar.vue';
 import WorldNextGoal from './WorldNextGoal.vue';
 import WorldWorkspace from './WorldWorkspace.vue';
@@ -123,10 +122,7 @@ const activeView = computed<WorldView>(() => {
   const requested = route.hash.slice(1) as WorldView;
   return views.value.includes(requested) ? requested : activeTab.value;
 });
-const primaryViews = computed<WorldView[]>(() => views.value.filter(view => view !== 'workshop' && view !== 'finance'));
-const secondaryViews = computed<WorldView[]>(() => views.value.filter(view => view === 'workshop' || view === 'finance'));
-const extraViewsOpen = ref(false);
-watch(() => route.fullPath, () => { extraViewsOpen.value = false; });
+const primaryViews = computed<WorldView[]>(() => views.value.filter(view => view !== 'finance'));
 const mapActive = computed(() => ['map', 'build', 'items'].includes(activeView.value));
 const mapMode = computed<'map' | 'build' | 'items'>(() => activeView.value === 'build' || activeView.value === 'items' ? activeView.value : 'map');
 const craftVisited = ref(false);
@@ -139,7 +135,7 @@ const viewDetails: Record<WorldView, { label: string; icon: string; hint: string
   items: { label: 'Предметы', icon: 'cubes', hint: 'Выберите свободную ячейку, затем предмет для размещения из рюкзака.' },
   craft: { label: 'Крафт', icon: 'hammer', hint: 'Выберите рецепт, проверьте материалы и подтвердите изготовление.' },
   workshop: { label: 'Хранилища', icon: 'box', hint: 'Переносите вещи между рюкзаком и доступными хранилищами.' },
-  finance: { label: 'Финансы', icon: 'coins', hint: 'Бюджет, казна и финансовые операции объекта.' },
+  finance: { label: 'Финансы', icon: 'coins', hint: 'Доступные средства, отчисления и операции объекта.' },
 };
 const visitedTabs = ref<NodeTab[]>(['map']);
 watch([nodeId, session], () => { visitedTabs.value = ['map']; }, { flush: 'sync' });
@@ -217,15 +213,6 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     world-start-panel(:node="world.node" :writable="Boolean(world.capabilities?.world_write)" :owner="owner" :session="session" :revision="world.dataRevision" @changed="changed([world.node.id])")
     .world-object-tabs
       world-action-bar.world-mode-nav(label="Разделы мира" :items="primaryViews.map(view => ({ id: view, to: tabLink(view), ...viewDetails[view], active: activeView === view }))")
-        app-popover(v-if="secondaryViews.length" trigger="click" placement="bottom-end" :show="extraViewsOpen" @update:show="extraViewsOpen = $event")
-          template(#trigger)
-            button.world-extra-view(type="button" :class="{ active: secondaryViews.includes(activeView) }" :aria-expanded="extraViewsOpen" aria-label="Хранилища и финансы" title="Хранилища и финансы")
-              font-awesome-icon(:icon="secondaryViews.includes(activeView) ? viewDetails[activeView].icon : 'ellipsis-v'" aria-hidden="true")
-              span(v-if="secondaryViews.includes(activeView)") {{ viewDetails[activeView].label }}
-          nav.world-extra-links(aria-label="Хранилища и финансы")
-            router-link(v-for="view in secondaryViews" :key="view" :to="tabLink(view)" :aria-current="activeView === view ? 'page' : undefined" @click="extraViewsOpen = false")
-              font-awesome-icon(:icon="viewDetails[view].icon" aria-hidden="true")
-              span {{ viewDetails[view].label }}
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
       section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
         .world-panel-heading
@@ -258,8 +245,8 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
           world-storage-panel.world-content-card.world-storage-card(v-if="features.storage" :node="world.node" :map="world.map" :node-id="world.node.id" :revision="world.dataRevision" :writable="Boolean(world.capabilities?.world_write)" :command="command" :session="session")
           world-node-extensions(slot="equipment" v-bind="extensionProps" @changed="changed([world.node.id])")
 
-      section.world-tab-panel(v-if="visitedTabs.includes('finance') && features?.finance" v-show="activeView === 'finance'" aria-label="Бюджет и казна")
-        world-economy-panel(v-if="world.node.permissions.manage" :node-id="world.node.id" :children="world.map?.items ?? []" :session="session" :command="command" :can-configure="world.node.permissions.administer")
+      section.world-tab-panel(v-if="visitedTabs.includes('finance') && features?.finance" v-show="activeView === 'finance'" aria-label="Бюджет объекта")
+        world-economy-panel(v-if="world.node.permissions.manage || world.node.permissions.administer" :revision="world.dataRevision" :node-id="world.node.id" :session="session" :command="command" :can-configure="world.node.permissions.administer")
           world-finance-policy.world-finance-card(v-if="world.node.permissions.administer" :node-id="world.node.id" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command")
         p(v-else) Финансовые данные доступны владельцу объекта.
 
@@ -272,11 +259,6 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 @media(min-width: 64rem) { .world-node-kind { display: inline; } }
 .world-object-tabs { min-width: 0; margin-inline: -.75rem; background: var(--bg-base); }
 .world-mode-nav { padding: 0 .75rem .75rem; }
-.world-extra-view { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-width: 2.75rem; min-height: 2.75rem; padding: .55rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--bg-surface); color: var(--text-muted); font: inherit; font-size: .8125rem; cursor: pointer; }
-.world-extra-view.active, .world-extra-view:hover { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
-.world-extra-view:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.world-extra-view > span { display: none; }
-.world-extra-links { display: grid; gap: .35rem; min-width: 12rem; }.world-extra-links > a { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: .5rem .75rem; border-radius: .5rem; }.world-extra-links > a:hover, .world-extra-links > [aria-current] { background: var(--primary-soft); }
 .world-panel, .world-tab-panel { min-width: 0; }
 .world-tab-panel { padding: 0; }
 .world-workspace-links { padding-inline: .75rem; }
@@ -302,5 +284,4 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   .world-storage-card { grid-column: 1 / -1; }
   .world-inline-links { display: flex; flex-wrap: wrap; align-items: center; }
 }
-@media(min-width: 64rem) { .world-extra-view > span { display: inline; } }
 </style>

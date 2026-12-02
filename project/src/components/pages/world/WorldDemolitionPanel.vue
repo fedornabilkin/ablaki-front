@@ -37,7 +37,7 @@ onScopeDispose(() => { disposed = true; generation++; previewGeneration++; });
 <template lang="pug">
 section.world-demolition#demolition
   world-section-heading(title="Снос постройки" icon="hammer")
-  p Перед сносом заберите имущество, отмените ночлег и завершите финансовые обязательства. Бюджеты и казны здания и комнаты должны быть пустыми.
+  p Перед сносом заберите имущество, отмените ночлег и завершите финансовые обязательства. Для сноса остаток на счёте должен быть нулевым.
   n-button(:theme-overrides="worldActionButtonTheme" :loading="loading" :disabled="busy || Boolean(pending)" @click="load") Обновить условия сноса
   n-alert(closable v-if="error" type="error" role="alert") {{ error }}
   n-spin(v-if="loading" aria-label="Загрузка условий сноса")

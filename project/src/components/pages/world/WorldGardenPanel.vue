@@ -103,7 +103,7 @@ section.world-garden#garden(v-if="!existingOnly || state?.garden || loading || e
         span Пополните бюджет усадьбы перед покупкой.
         router-link(:to="{ path: `/world/nodes/${nodeId}`, hash: '#finance' }") Пополнить бюджет
       template(v-if="state.can_buy")
-        p Оплата из бюджета этой стоянки. Получатель — казна поселения «{{ state.settlement_name }}».
+        p Оплата из бюджета этой стоянки. Получатель — бюджет поселения «{{ state.settlement_name }}».
         world-payment-sources(v-model:checked="topUp" :price="state.offer.price" :available="state.site_budget_available" :disabled="locked")
         n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="locked || calculating || (!topUp && state.offer.can_afford === false)" @click="preview('buy')") Купить огород#[world-credits(:value="state.offer.price ?? '0'" cost)]
       p(v-else) Покупка доступна на собственной стартовой стоянке после включения экономики и хранения мира.
