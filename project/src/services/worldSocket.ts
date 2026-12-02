@@ -32,7 +32,11 @@ function connect() {
   const ws = new WebSocket(url);
   socket = ws;
   const deadline = setTimeout(() => { if (!ready && socket === ws) ws.close(); }, 12000);
-  ws.onopen = () => { if (socket === ws) send(token ? { op: 'auth', token } : { op: 'guest' }); };
+  ws.onopen = () => {
+    if (socket !== ws) return;
+    if (!subscriptions.size) { ws.close(); return; }
+    send(token ? { op: 'auth', token } : { op: 'guest' });
+  };
   ws.onmessage = event => {
     if (socket !== ws) return;
     try {
@@ -61,7 +65,10 @@ function connect() {
 
 export function setSocketSession(next: string) {
   clearTimeout(retry); retry = undefined; clearInterval(pulseTimer);
-  const old = socket; socket = null; ready = false; old?.close();
+  // While the handshake is pending no credentials have been sent. onopen uses the current session.
+  const old = socket;
+  ready = false;
+  if (old && old.readyState !== WebSocket.CONNECTING) { socket = null; old.close(); }
   for (const entry of subscriptions.values()) entry.down(true);
   subscriptions.clear(); token = next; failures = 0; lastVisit = 0;
   if (typeof window === 'undefined') return;
