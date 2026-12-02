@@ -21,7 +21,6 @@ const cards = computed(() => {
   if (!stats) return [];
   return [
     { title: 'Участники', chart: stats.charts?.users, chartLabel: 'Регистрации', rows: [{ label: 'Регистрации', stats: stats.users }, { label: 'Посетили', stats: { total: null, today: stats.visitorsToday, yesterday: null } }] },
-    { title: 'Завершённые игры', chart: stats.charts?.games, chartLabel: 'Орлянка и сапёр', rows: [{ label: 'Орлянка', stats: stats.games.orel }, { label: 'Сапёр', stats: stats.games.saper }] },
     { title: 'Общение', chart: stats.charts?.forum, chartLabel: 'Темы и сообщения', rows: [{ label: 'Темы', stats: stats.forum.themes }, { label: 'Сообщения', stats: stats.forum.comments }, { label: 'Передано кредитов', stats: stats.forum.credits }] },
     { title: 'Передача кредитов', chart: stats.charts?.transfers, chartLabel: 'Передачи', rows: [{ label: 'Передачи', stats: stats.transfers }] },
     { title: 'Биржа', chart: stats.charts?.exchange, chartLabel: 'Сделки', rows: [{ label: 'Сделки', stats: stats.exchange }] },
@@ -48,7 +47,7 @@ page-header(page-title="Статистика")
               td(v-for="column in columns" :key="column.key")
                 formatted-number(:value="row.stats?.[column.key]")
         stat-chart(:points="card.chart" :label="card.chartLabel")
-    p.muted.small Сегодня и вчера — календарные дни по московскому времени. Для игр и сделок период определяется датой создания записи. Прочерк означает, что сервер не предоставил данные.
+    p.muted.small Сегодня и вчера — календарные дни по московскому времени. Для сделок период определяется датой создания записи. Прочерк означает, что сервер не предоставил данные.
   n-card(title="Рейтинг участников")
     p.muted За всё время показан текущий рейтинг, за выбранный период — полученный рейтинг. Сутки — последние 24 часа.
     choice-buttons.period-buttons(:model-value="filters.period" :options="rankingPeriods" label="Период рейтинга" @update:model-value="choosePeriod")

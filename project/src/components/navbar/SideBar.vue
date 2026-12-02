@@ -6,32 +6,13 @@ import { NButton } from "naive-ui";
 const store = useStore();
 const isAuthenticated = computed(() => store.getters['auth/isAuthenticated']);
 
-const menuItems = computed(() => {
-    let games = [
-        {anchor: 'Сапер', url: '/games/saper', title: 'Игра сапер', icon: 'fa fa-apple-alt'},
-        {anchor: 'Орел-решка', url: '/games/orel', title: 'Игра Орел-решка', icon: 'fa fa-adjust'},
-        {anchor: 'Дуэль', url: '/games/duel', title: 'Игра дуэль', icon: 'fa fa-crosshairs'},
-        {anchor: '5 яблок', url: '/games/five', title: 'Игра 5 яблок', icon: 'fa fa-apple-alt'}
-    ];
-    if (isAuthenticated.value) {
-        return [
-            ...games,
-            // {anchor: 'Заказать выплату',url: 'balance/zakaz',title: 'Заказать выплату',icon: 'money'},
-            // {anchor: 'Кабинет', url: '/users/profile', title: 'Кабинет', icon: 'user'},
-            // {anchor: 'Выход', url: '/users/logout', title: 'Выход', icon: 'circle-close'}
-        ]
-    } else {
-        return [
-            {anchor: 'Войти', url: '/users/login', title: 'Авторизация', icon: 'user'},
-            ...games
-        ]
-    }
-})
-
+const menuItems = computed(() => isAuthenticated.value ? [] : [
+    {anchor: 'Войти', url: '/users/login', title: 'Авторизация', icon: 'user'}
+]);
 </script>
 
 <template lang="pug">
-  .sidebar-bar
+  .sidebar-bar(v-if="menuItems.length")
     .container.menu-games
       router-link.menu-games-item(v-for='item in menuItems' :key='item.url' :to='item.url')
         n-button(text)

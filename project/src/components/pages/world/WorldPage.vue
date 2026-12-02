@@ -59,7 +59,7 @@ async function refreshActiveWork() {
   catch (cause) { if (current === session.value) workError.value = worldError(cause); }
 }
 async function checkWork(to: RouteLocationNormalized) {
-  if (!owner.value || !world.capabilities?.world_write || to.path === route.path) return true;
+  if (!owner.value || !world.capabilities?.world_write || to.path === route.path || (to.matched[0] === route.matched[0] && to.params.id === route.params.id)) return true;
   const current = session.value;
   try {
     const active = await activeBuild();
@@ -118,12 +118,22 @@ const views = computed<WorldView[]>(() => [
   ...(features.value?.manufacturing ? ['craft' as const] : []),
   ...tabs.value.filter(tab => tab !== 'map'),
 ]);
+const casinoGames = [
+  { id: 'five', label: '5 яблок', icon: 'apple-alt' },
+  { id: 'orel', label: 'Орлянка', icon: 'coins' },
+  { id: 'saper', label: 'Сапёр', icon: 'bomb' },
+  { id: 'duel', label: 'Дуэль', icon: 'crosshairs' },
+];
+const isCasino = computed(() => world.node?.id === nodeId.value && world.node?.extensions?.includes('casino'));
+const game = computed(() => route.meta.casinoGame);
+const atCasino = computed(() => isCasino.value && (presence.current.value ? presence.current.value.node_id === nodeId.value : world.node?.is_here));
 const activeView = computed<WorldView>(() => {
+  if (game.value) return 'map';
   const requested = route.hash.slice(1) as WorldView;
   return views.value.includes(requested) ? requested : activeTab.value;
 });
 const primaryViews = computed<WorldView[]>(() => views.value.filter(view => view !== 'finance'));
-const mapActive = computed(() => ['map', 'build', 'items'].includes(activeView.value));
+const mapActive = computed(() => !game.value && ['map', 'build', 'items'].includes(activeView.value));
 const mapMode = computed<'map' | 'build' | 'items'>(() => activeView.value === 'build' || activeView.value === 'items' ? activeView.value : 'map');
 const craftVisited = ref(false);
 watch([nodeId, session], () => { craftVisited.value = false; }, { flush: 'sync' });
@@ -163,7 +173,13 @@ const facts = computed(() => {
   ];
 });
 const extensionProps = computed(() => ({ node: world.node!, owner: owner.value, session: session.value, revision: world.dataRevision, writable: Boolean(world.capabilities?.world_write), command }));
-function tabLink(tab: WorldView) { return { path: route.path, query: route.query, hash: `#${tab}` }; }
+function tabLink(tab: WorldView) {
+  return { path: `/world/nodes/${world.node?.id}`, query: game.value ? {} : route.query, hash: `#${tab}` };
+}
+const objectActions = computed(() => [
+  ...primaryViews.value.map(view => ({ id: view, to: tabLink(view), ...viewDetails[view], active: !game.value && activeView.value === view })),
+  ...(isCasino.value ? casinoGames.map(item => ({ ...item, to: `/world/nodes/${nodeId.value}/casino/${item.id}`, active: game.value === item.id })) : []),
+]);
 function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(mode)) void router.push(tabLink(mode)); }
 </script>
 
@@ -212,8 +228,12 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     world-ground(v-if="owner && presence.groundEnabled.value && world.capabilities?.storage_v2 && presence.current.value?.node_id === world.node.id" :key="owner + ':' + world.node.id" :node-id="world.node.id" :owner="owner" :session="session" @changed="changed([world.node.id])")
     world-start-panel(:node="world.node" :writable="Boolean(world.capabilities?.world_write)" :owner="owner" :session="session" :revision="world.dataRevision" @changed="changed([world.node.id])")
     .world-object-tabs
-      world-action-bar.world-mode-nav(label="Разделы мира" :items="primaryViews.map(view => ({ id: view, to: tabLink(view), ...viewDetails[view], active: activeView === view }))")
+      world-action-bar.world-mode-nav(label="Разделы мира" :items="objectActions")
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
+      section.world-panel.casino-game(v-if="game" :aria-label="casinoGames.find(item => item.id === game)?.label")
+        router-view(v-if="atCasino" :key="String(game) + ':' + session")
+        p(v-else-if="isCasino") Дойдите до казино, чтобы открыть игру.
+        p(v-else role="alert") Игры доступны в казино на стоянке бота.
       section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
         .world-panel-heading
           .world-map-tools
@@ -260,6 +280,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 .world-object-tabs { min-width: 0; margin-inline: -.75rem; background: var(--bg-base); }
 .world-mode-nav { padding: 0 .75rem .75rem; }
 .world-panel, .world-tab-panel { min-width: 0; }
+.casino-game { display: grid; gap: 1rem; padding-inline: .75rem; }
 .world-tab-panel { padding: 0; }
 .world-workspace-links { padding-inline: .75rem; }
 .world-map-panel > .world-panel-heading { padding: .25rem .75rem .65rem; }
@@ -279,7 +300,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   .world-object-tabs { margin-inline: 0; }
   .world-mode-nav { padding-inline: 0; }
   .world-map-panel > .world-panel-heading { padding-inline: 0; }
-  .world-workspace-links { padding-inline: 0; }
+  .world-workspace-links, .casino-game { padding-inline: 0; }
   .world-content-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); }
   .world-storage-card { grid-column: 1 / -1; }
   .world-inline-links { display: flex; flex-wrap: wrap; align-items: center; }

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { NCard } from 'naive-ui';
 import { useStore } from 'vuex';
-import GameTypeCards from '@/components/pages/games/GameTypeCards.vue';
 import WorldActivityPanel from './world/WorldActivityPanel.vue';
 import RandomTip from '@/components/RandomTip.vue';
 import PrizeFund from '@/components/home/PrizeFund.vue';
@@ -21,11 +20,7 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
     p.muted Игры с другими участниками, обсуждения на форуме и обмен кредитами — всё в одном месте.
   .home-features
     world-activity-panel(public-feed :session="store.state.auth.revision")
-    .home-games.stack
-      section.stack(aria-labelledby="games-heading")
-        h2#games-heading Игры
-        game-type-cards(recent)
-      prize-fund
+    prize-fund
   .split
     n-card(title="Обсуждения")
       template(#header-extra)
@@ -44,11 +39,9 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
 .hero h1 { font-size: clamp(1.45rem, 3vw, 2.2rem); line-height: 1.12; letter-spacing: -.035em; margin: 1rem 0; }
 .hero p { font-size: 1.1rem; line-height: 1.7; max-width: 35.625rem; }
 .home-features { display: grid; align-items: start; gap: 1.5rem; }
-.home-games { min-width: 0; }
 @media (min-width: 48rem) {
   .home-features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-features > .world-activity { width: 100%; }
-  .home-games :deep(.cards.with-recent) { grid-template-columns: 1fr; }
 }
 .split :deep(.n-card-header) { flex-wrap: wrap; gap: .35rem .75rem; }
 .split :deep(.n-card-header__extra) { margin-left: auto; white-space: nowrap; }

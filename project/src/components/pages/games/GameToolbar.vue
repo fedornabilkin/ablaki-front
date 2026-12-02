@@ -15,7 +15,7 @@ const route = useRoute();
 const removing = ref(false);
 const error = ref('');
 const notice = ref('');
-const base = computed(() => '/games/' + props.kind);
+const base = computed(() => `/world/nodes/${route.params.id}/casino/${props.kind}`);
 const tabs = computed(() => [{ to: base.value, label: 'Игры', icon: 'users' }, { to: base.value + '/my', label: 'Мои', icon: 'user' }, { to: base.value + '/history', label: 'История', icon: 'calendar-days' }]);
 const help = computed(() => props.kind === 'saper'
   ? 'Выберите игру и нажмите «Начать». Затем открывайте по одной клетке в каждом ряду снизу вверх. Мина завершает игру; пройти все ряды — победа.'
@@ -45,8 +45,8 @@ async function removeAll() {
 <template lang="pug">
 .stack
   nav.toolbar(aria-label="Управление играми")
-    create-button(v-if="inlineCreate" :disabled="busy || removing" @click="emit('create')")
-    router-link(v-else :to="{ path: base, query: { create: '1' } }" custom v-slot="{ href, navigate }")
+    create-button(v-if="kind !== 'saper' && inlineCreate" :disabled="busy || removing" @click="emit('create')")
+    router-link(v-else-if="kind !== 'saper'" :to="{ path: base, query: { create: '1' } }" custom v-slot="{ href, navigate }")
       n-button.create-link(tag="a" :href="href" type="primary" aria-label="Создать" @click="navigate")
         template(#icon)
           font-awesome-icon(icon="fa fa-plus")
@@ -68,7 +68,8 @@ async function removeAll() {
   n-alert(v-if="notice" type="success") {{ notice }}
 </template>
 <style scoped>
+.toolbar { position: relative; padding-right: 2rem; }
 .game-help { width: min(20rem, calc(100vw - 4rem)); max-width: 100%; margin: 0; overflow-wrap: anywhere; }
-.game-help-trigger { position: absolute; top: 1rem; right: 1rem; font-size: 1.1rem; }
+.game-help-trigger { position: absolute; top: 50%; right: 0; transform: translateY(-50%); font-size: 1.1rem; }
 @media (max-width: 600px) { .create-link span, .game-tab-label, .game-delete-label { display: none; } .create-link :deep(.n-button__icon), .game-tab :deep(.n-button__icon), .game-delete :deep(.n-button__icon) { margin: 0; } }
 </style>

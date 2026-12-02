@@ -6,7 +6,6 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
 import { NAlert, NButton, NCard, NForm, NFormItem, NInputNumber, NModal, NPopconfirm } from 'naive-ui';
-import PageHeader from '@/components/PageHeader.vue';
 import PagePager from '@/components/PagePager.vue';
 import RequestState from '@/components/RequestState.vue';
 import GameStakeFilter from './GameStakeFilter.vue';
@@ -22,10 +21,9 @@ import { overviewSnapshot, type GameOverviewSnapshot } from '@/services/api/game
 const route = useRoute();
 const store = useStore();
 const session = computed(() => store.state.auth.revision);
-const saper = computed(() => route.path.startsWith('/games/saper'));
+const saper = computed(() => route.meta?.casinoGame === 'saper');
 const kind = computed(() => saper.value ? 'saper' : 'orel');
 const mode = computed(() => route.path.endsWith('/my') ? 'my' : route.path.endsWith('/history') ? 'history' : '');
-const unit = computed(() => saper.value ? 'Кг' : 'Cr');
 const available = computed(() => person(store.getters['auth/user'])[saper.value ? 'balance' : 'credit']);
 const canPlay = (game: RecordData) => Number.isFinite(Number(available.value)) && Number(game.kon) > 0 && Number(available.value) >= Number(game.kon);
 const { page, filters, params } = useListQuery({ kon: '' });
@@ -72,11 +70,11 @@ function quickPlay(game: RecordData, hod: number) {
   void submitQuick(game.id, hod);
 }
 watch(selected, () => { completed.value = false; });
-watch(() => route.query.create, value => { if (value === '1') showCreate.value = true; }, { immediate: true });
-watch([kind, mode, session], () => { selected.value = null; showCreate.value = route.query.create === '1'; actionError.value = ''; notice.value = ''; });
+watch(() => route.query.create, value => { if (!saper.value && value === '1') showCreate.value = true; }, { immediate: true });
+watch([kind, mode, session], () => { selected.value = null; showCreate.value = !saper.value && route.query.create === '1'; actionError.value = ''; notice.value = ''; });
 let disposed = false;
 onBeforeUnmount(() => { disposed = true; });
-const validCreate = computed(() => kon.value !== null && Number.isFinite(kon.value) && (saper.value || Number.isSafeInteger(kon.value)) && kon.value >= (saper.value ? .01 : 1) && kon.value <= 1000000000 && count.value !== null && Number.isInteger(count.value) && count.value >= 1 && count.value <= 100 && kon.value * count.value <= Number(available.value));
+const validCreate = computed(() => kon.value !== null && Number.isFinite(kon.value) && !saper.value && Number.isSafeInteger(kon.value) && kon.value >= 1 && kon.value <= 1000000000 && count.value !== null && Number.isInteger(count.value) && count.value >= 1 && count.value <= 100 && kon.value * count.value <= Number(available.value));
 async function act(path: string, method: 'post' | 'delete', body?: unknown) {
   if (busy.value) return;
   busy.value = true; actionError.value = ''; notice.value = '';
@@ -129,8 +127,7 @@ function gameCompleted(response: unknown) {
 }
 </script>
 <template lang="pug">
-page-header(:page-title="saper ? 'Сапёр' : 'Орлянка'")
-  game-toolbar(:kind="kind" :busy="busy || (!!selected && !completed)" @create="showCreate = true" @changed="refreshAll")
+game-toolbar(:kind="kind" :busy="busy || (!!selected && !completed)" @create="showCreate = true" @changed="refreshAll")
 game-page-layout(:kind="kind" :version="overviewVersion" :snapshot="snapshot")
   n-alert(v-if="actionError" type="error") {{ actionError }}
   n-alert(v-if="notice" :type="noticeType") {{ notice }}
@@ -160,16 +157,15 @@ game-page-layout(:kind="kind" :version="overviewVersion" :snapshot="snapshot")
               font-awesome-icon.coin-side(icon="circle" :class="{ hollow: side === 1 }" aria-hidden="true")
           n-button(v-else :disabled="busy || (!!selected && !completed) || !canPlay(game)" @click="selected = game") Играть
     page-pager(v-if="!error && mode === 'my'" v-model:page="page" :result="data" :disabled="loading || busy")
-app-dialog(icon="dice" v-model:show="showCreate" title="Создать игру" :style="{ width: 'min(27.5rem, calc(100vw - 2rem))' }" :mask-closable="!busy" :closable="!busy" :close-on-esc="!busy")
+app-dialog(v-if="!saper" icon="dice" v-model:show="showCreate" title="Создать игру" :style="{ width: 'min(27.5rem, calc(100vw - 2rem))' }" :mask-closable="!busy" :closable="!busy" :close-on-esc="!busy")
   n-form(@submit.prevent="validCreate && act(kind, 'post', { kon, count })")
     p.muted Созданные игры доступны другим участникам. До начала их можно отменить во вкладке «Мои игры».
-    n-form-item(:label="'Ставка, ' + unit" :label-props="{ for: 'game-kon' }")
-      n-input-number(:min="saper ? .01 : 1" :max="Math.min(1000000000, Number(available))" :step="saper ? 0.00001 : 1" :precision="saper ? 5 : 0" :input-props="{ id: 'game-kon' , type: 'number', inputmode: saper ? 'decimal' : 'numeric', min: saper ? .01 : 1, max: Math.min(1000000000, Number(available)), step: saper ? 0.00001 : 1}" v-model:value="kon" :disabled="busy")
+    n-form-item(label="Ставка, Cr" :label-props="{ for: 'game-kon' }")
+      n-input-number(:min="1" :max="Math.min(1000000000, Number(available))" :step="1" :precision="0" :input-props="{ id: 'game-kon' , type: 'number', inputmode: 'numeric', min: 1, max: Math.min(1000000000, Number(available)), step: 1}" v-model:value="kon" :disabled="busy")
     n-form-item(label="Количество игр" :label-props="{ for: 'game-count' }")
       n-input-number(:min="1" :max="100" :step="1" :input-props="{ id: 'game-count' , type: 'number', inputmode: 'numeric', min: 1, max: 100, step: 1}" v-model:value="count" :precision="0" :disabled="busy")
     p Итого:
-      template(v-if="saper") {{ kon && count ? kon * count : 0 }} Кг
-      world-credits(v-else :value="kon && count ? kon * count : 0")
+      world-credits(:value="kon && count ? kon * count : 0")
     n-alert.mb-3(v-if="actionError" type="error") {{ actionError }}
     n-button(type="primary" attr-type="submit" :loading="busy" :disabled="!validCreate") Создать и списать ставку
 app-dialog(icon="dice" :show="!saper && !!selected" title="Орёл или решка?" :style="{ width: 'min(27.5rem, calc(100vw - 2rem))' }" :mask-closable="!busy" :closable="!busy" :close-on-esc="!busy" @update:show="!busy && (selected = null)")

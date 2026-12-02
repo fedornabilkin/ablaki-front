@@ -18,13 +18,13 @@ watch(() => props.version, () => { version.value++; });
 watch(() => props.snapshot, value => { if (value) summary.replace(value.summary); });
 </script>
 <template lang="pug">
-.container.page.stack
+.stack
   .quick-stats-sticky(:aria-busy="summary.loading.value")
     game-quick-stats(v-if="summary.data.value" :summary="summary.data.value" :unit="kind === 'saper' ? 'Кг' : 'Cr'" :kind="kind")
     request-state(v-else :loading="summary.loading.value" :error="summary.error.value" @retry="summary.refresh")
     n-button(v-if="summary.data.value && summary.error.value" size="tiny" @click="summary.refresh") Повторить обновление статистики
   .game-page-columns(:class="{ 'game-page-columns--single': !showRecent }")
-    main.game-page-main
+    .game-page-main
       slot
     aside.game-page-recent(v-if="showRecent" aria-label="Последние игры")
       recent-games(:kind="kind" :version="version" :snapshot="snapshot")

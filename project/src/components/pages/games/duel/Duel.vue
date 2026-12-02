@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef } from "@vue/reactivity";
 import CreateDuelGame from "./CreateDuelGame.vue";
-import PageHeader from '../../../PageHeader.vue';
 import { watch } from 'vue';
 import { useRoute } from 'vue-router';
 import GameToolbar from '../GameToolbar.vue';
@@ -42,8 +41,7 @@ const onGamePlayed = (response: unknown) => {
 </script>
 
 <template lang="pug">
-  page-header(pageTitle='Дуэль')
-    game-toolbar(kind="duel" @create="dialogCreate = true" @changed="onGameCreated")
+  game-toolbar(kind="duel" @create="dialogCreate = true" @changed="onGameCreated")
   create-duel-game(:isOpen='dialogCreate' @gameCreated='onGameCreated' @close='closeDialogCreate')
   game-page-layout(kind="duel" :version="overviewVersion" :snapshot="snapshot")
     router-view(@newGameClick='openDialogCreate' @changed="onGameChanged" @played="onGamePlayed" :reloadListTrigger='reloadListTrigger')

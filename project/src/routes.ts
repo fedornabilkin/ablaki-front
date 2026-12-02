@@ -3,16 +3,24 @@ import { legacyCraftLocation, workspaceSections } from './entities/world/workspa
 const gameLobby = () => import('./components/pages/games/GameLobby.vue');
 const history = () => import('./components/pages/user/History.vue');
 const unavailable = () => import('./components/pages/Unavailable.vue');
+const casinoRoutes: RouteRecordRaw[] = [
+  ...['orel', 'saper', 'five'].map(kind => ({
+    path: `casino/${kind}/:section(my)?`,
+    component: kind === 'five' ? () => import('./components/pages/games/five/FiveLobby.vue') : gameLobby,
+    meta: { casinoGame: kind },
+  })),
+  { path: 'casino/duel', component: () => import('./components/pages/games/duel/Duel.vue'), meta: { casinoGame: 'duel' }, children: [
+    { path: '', component: () => import('./components/pages/games/duel/GamesPage.vue') },
+    { path: 'my', component: () => import('./components/pages/games/duel/MyGamesPage.vue') },
+  ] },
+  ...['orel', 'saper', 'duel', 'five'].map(kind => ({
+    path: `casino/${kind}/history`, component: () => import('./components/pages/games/GameHistoryPage.vue'),
+    props: { kind }, meta: { casinoGame: kind },
+  })),
+];
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: () => import('./components/pages/Main.vue') },
-  { path: '/games', component: () => import('./components/pages/games/Games.vue') },
-  ...['orel', 'saper', 'duel', 'five'].map(kind => ({ path: `/games/${kind}/history`, component: () => import('./components/pages/games/GameHistoryPage.vue'), props: { kind }, meta: { requiresAuth: true } })),
-  ...['/games/orel', '/games/orel/my', '/games/saper', '/games/saper/my'].map(path => ({ path, component: gameLobby, meta: { requiresAuth: true } })),
-  { path: '/games/duel', component: () => import('./components/pages/games/duel/index.js').then(module => module.default), meta: { requiresAuth: true }, children: [
-    { path: '', component: () => import('./components/pages/games/duel/index.js').then(module => module.DuelGames) },
-    { path: 'my', component: () => import('./components/pages/games/duel/index.js').then(module => module.MyDuelGames) },
-  ] },
-  ...['/games/five', '/games/five/my'].map(path => ({ path, component: () => import('./components/pages/games/five/FiveLobby.vue'), meta: { requiresAuth: true } })),
+  { path: '/games/:kind(orel|saper|duel|five)?/:section(my|history)?', component: () => import('./components/pages/games/CasinoRedirect.vue'), meta: { requiresAuth: true } },
   { path: '/users', component: () => import('./components/pages/user/Members.vue') },
   { path: '/users/registration', component: () => import('./components/pages/user/Registration.vue') },
   { path: '/users/login', component: () => import('./components/pages/user/Login.vue') },
@@ -44,7 +52,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/city/demo', component: () => import('./components/pages/city/City.vue'), meta: { requiresAuth: true } },
   { path: '/world', component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
   { path: '/world/character', component: () => import('./components/pages/world/WorldCharacterPage.vue'), meta: { requiresAuth: true } },
-  { path: '/world/nodes/:id', component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
+  { path: '/world/nodes/:id', children: casinoRoutes, component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
     { path: '/world/storage/:id', component: () => import('./components/pages/world/WorldStoragePage.vue'), meta: { requiresAuth: true } },
     { path: '/world/equipment/:id/wear', component: () => import('./components/pages/world/WorldEquipmentWearPage.vue'), meta: { requiresAuth: true } },
     { path: '/world/workspace', redirect: to => ({ path: '/world/workspace/recipes', query: to.query, hash: to.hash }), meta: { requiresAuth: true } },
