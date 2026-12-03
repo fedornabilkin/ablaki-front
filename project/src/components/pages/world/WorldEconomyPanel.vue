@@ -31,7 +31,7 @@ const operation = ref(operationForHash());
 const operations = computed<WorldAction[]>(() => [
   ...(state.value?.unified ? [] : [{ id: 'treasury', label: 'Доходы и выплаты', icon: 'coins', hint: 'Сбор доходов и оплата обязательств объекта.' }]),
   ...(state.value?.can_grant ? [{ id: 'grant', label: 'Передать', icon: 'exchange-alt', hint: 'Передача бюджета дочернему объекту.' }] : []),
-  ...((state.value?.unified ? state.value.childPolicy : props.canConfigure) ? [{ id: 'policy', label: 'Правила', icon: 'cog', hint: 'Ставка для дочерних объектов.' }] : []),
+  ...(state.value?.balances && (state.value.unified ? state.value.childPolicy : props.canConfigure) ? [{ id: 'policy', label: 'Правила', icon: 'cog', hint: 'Ставка для дочерних объектов.' }] : []),
 ].map(item => ({ ...item, iconOnly: true, active: item.id === operation.value })));
 watch(operations, items => { if (state.value && !items.some(item => item.id === operation.value)) operation.value = items[0]?.id ?? ''; });
 watch(() => route.hash, hash => { if (hash === '#budget-grant') operation.value = 'grant'; if (hash === '#finance-report') reportOpen.value = true; });
@@ -113,7 +113,6 @@ section.world-economy(aria-label="Финансы объекта")
           slot
     template(v-else)
       p Детали счёта доступны владельцу объекта.
-      world-child-policy(v-if="state.unified && canConfigure && state.childPolicy" :node-id="nodeId" :settings="state.childPolicy" :writable="state.wallet_ready && state.can_invest" :command="command" @changed="load(true)")
   app-dialog(icon="scroll" v-model:show="reportOpen" title="Операции объекта" :style="{width: 'min(60rem, 94vw)'}")
     world-finance-report(v-if="reportOpen" :node-id="nodeId" :session="session")
 </template>

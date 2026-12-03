@@ -24,7 +24,7 @@ export function nodeFeatures(node: WorldNode, capabilities: WorldCapabilities | 
     manufacturing: active && Boolean(capabilities?.storage_v2) && (storage || extensions.has('public_workspace')),
     nights: active && storage && extensions.has('nights'),
     housing: active && storage && extensions.has('housing'),
-    finance: node.has_finances !== false && Boolean(node.permissions.manage || node.permissions.administer),
+    finance: node.has_finances !== false && node.permissions.storage,
     cultivation: active && Boolean(capabilities?.storage_v2) && extensions.has('cultivation'),
   };
 }
