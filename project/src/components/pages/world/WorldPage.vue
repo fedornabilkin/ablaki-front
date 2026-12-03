@@ -269,7 +269,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
           world-node-extensions(slot="equipment" v-bind="extensionProps" @changed="changed([world.node.id])")
 
       section.world-tab-panel(v-if="visitedTabs.includes('finance') && features?.finance" v-show="activeView === 'finance'" aria-label="Бюджет объекта")
-        world-economy-panel(v-if="world.node.permissions.manage || world.node.permissions.administer" :revision="world.dataRevision" :node-id="world.node.id" :session="session" :command="command" :can-configure="world.node.permissions.administer")
+        world-economy-panel(v-if="world.node.permissions.storage" :revision="world.dataRevision" :node-id="world.node.id" :session="session" :command="command" :can-configure="world.node.permissions.administer")
           world-finance-policy.world-finance-card(v-if="world.node.permissions.administer" :node-id="world.node.id" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command")
         p(v-else) Финансовые данные доступны владельцу объекта.
 

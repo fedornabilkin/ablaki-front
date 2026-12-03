@@ -20,6 +20,7 @@ import WorldHelpHint from './WorldHelpHint.vue';
 const props = withDefaults(defineProps<{ bedId: number; session: number; command: WorldCommandRunner; droppedCrop?: { id: number; sequence: number } | null; active?: boolean }>(), { active: true });
 const personalContribution = ref(false);
 const digReceipt = ref<string | null>(null);
+const harvestReceipt = ref<{ amount: string; saleNode: number | null } | null>(null);
 const payerNode = ref<number | null>(null);
 const { available: availableBudget, refresh: refreshBudget } = useWorldBudget(payerNode, computed(() => props.session));
 const state = shallowRef<Awaited<ReturnType<typeof loadCultivation>> | null>(null), crops = shallowRef<Awaited<ReturnType<typeof loadCrops>>['items']>([]);
@@ -77,7 +78,7 @@ async function confirm() {
 }
 async function execute() {
   if (!ready.value || locked.value || !quote.value) return;
-  const shown = quote.value, current = ++previewGeneration; calculating.value = true; error.value = '';
+  const shown = quote.value, current = ++previewGeneration, bed = props.bedId, session = props.session; calculating.value = true; error.value = '';
   try {
     const fresh = await previewCultivation(props.bedId, shown.action, shown.input);
     if (disposed || current !== previewGeneration) return;
@@ -85,12 +86,17 @@ async function execute() {
     if (JSON.stringify(fresh.terms) !== JSON.stringify(shown.value.terms)) { error.value = 'Условия изменились. Проверьте обновлённый расход ресурсов.'; return; }
     const result = await props.command.submit(`/beds/${props.bedId}/${shown.action}`, shown.input, fresh);
     if (props.command.error.value) error.value = props.command.error.value;
+    if (disposed || props.bedId !== bed || props.session !== session) return;
     if (result && shown.action === 'dig' && typeof fresh.terms.worker_reward_cr === 'string') digReceipt.value = fresh.terms.worker_reward_cr;
+    if (result && shown.action === 'harvest' && typeof fresh.terms.harvest_reward_cr === 'string') {
+      const node = fresh.terms.sale_node_id;
+      harvestReceipt.value = { amount: fresh.terms.harvest_reward_cr, saleNode: typeof node === 'number' && Number.isSafeInteger(node) && node > 0 ? node : null };
+    }
     if (!disposed && !props.command.pending.value && !props.command.error.value) await load();
   } catch (cause) { if (!disposed && current === previewGeneration) error.value = worldError(cause); }
   finally { if (!disposed && current === previewGeneration) calculating.value = false; }
 }
-watch([() => props.bedId, () => props.session], () => { checkedDeadlines.clear(); cataloguePage = null; state.value = null; crops.value = []; digReceipt.value = null; payerNode.value = null; personalContribution.value = false; if (props.active !== false) void load(); }, { immediate: true });
+watch([() => props.bedId, () => props.session], () => { checkedDeadlines.clear(); cataloguePage = null; state.value = null; crops.value = []; digReceipt.value = null; harvestReceipt.value = null; payerNode.value = null; personalContribution.value = false; if (props.active !== false) void load(); }, { immediate: true });
 watch(page, () => { if (props.active !== false) void load(); });
 watch(selected, () => { quote.value = null; previewGeneration++; calculating.value = false; }, { flush: 'sync' });
 watch(personalContribution, () => { quote.value = null; previewGeneration++; calculating.value = false; }, { flush: 'sync' });
@@ -135,15 +141,20 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
   world-section-heading.cultivation-heading(icon="seedling" :title="stage?.title ?? 'Выращивание'")
     world-help-hint(label="Как выращивать урожай")
       p Вскопайте землю, посадите семена, полейте сразу и повторно по таймеру, затем соберите урожай.
-      p Семена, вода и лопата — из рюкзака. Урожай попадёт в мини-склад, а при его отсутствии — в рюкзак.
-      p(v-if="state?.shared") На свободной грядке можно посадить свои семена. Посев закрепляется за садоводом до сбора. Урожай гостя поступает в его рюкзак.
-      p(v-if="state?.shared && !state.owner") Если в бюджете огорода есть средства, за вскапывание полагается оплата. Сумма указана перед началом работы.
+      p Семена, вода и лопата — из рюкзака садовода.
+      p(v-if="state?.owner && !state.shared") Урожай поступит в мини-склад. Если его нет, урожай поступит в ваш рюкзак.
+      p(v-if="state?.shared") Садовод ухаживает за посевом до сбора. Урожай поступает в мини-склад огорода, где его можно купить при открытой продаже.
+      p(v-if="state?.shared && !state.owner") За сбор бот платит половину складской стоимости собранной партии. При посеве бюджет огорода резервирует оплату за полный урожай.
       p(v-else-if="state && !state.owner") Помогите владельцу вскопать грядку: оплата поступит из бюджета огорода на ваш баланс. Лопата нужна своя.
   n-alert(closable v-if="error" type="error") {{ error }}
   n-alert(closable v-if="digReceipt !== null" type="success" @close="digReceipt = null")
     | Грядка вскопана.
     template(v-if="Number(digReceipt) > 0")  Зачислено: #[world-credits(:value="digReceipt")].
+  n-alert(closable v-if="harvestReceipt" type="success" @close="harvestReceipt = null")
+    | Урожай на мини-складе. Зачислено #[world-credits(:value="harvestReceipt.amount")].
+    router-link(v-if="harvestReceipt.saleNode" :to="`/world/nodes/${harvestReceipt.saleNode}`") Купить на мини-складе
   template(v-if="state")
+    p(v-if="typeof quote?.value.terms.harvest_reward_cr === 'string'") {{ quote.action === 'sow' ? 'Оплата за полный урожай' : 'Оплата за сбор' }} · #[world-credits(:value="quote.value.terms.harvest_reward_cr")].
     p(v-if="typeof quote?.value.terms.worker_reward_cr === 'string' && Number(quote.value.terms.worker_reward_cr) > 0") Оплата: #[world-credits(:value="quote.value.terms.worker_reward_cr")].
     p(v-if="state.occupiedByOther") На грядке растёт урожай другого садовода.
     template(v-else-if="!cycle")
