@@ -24,11 +24,12 @@ describe('city market building', () => {
   it('lets a visitor inspect offers while travelling and buy on arrival', async () => {
     const isHere = ref(false);
     const item = { inventoryId: 31, name: 'Камень', quantity: 3, icon: 'cube', buy: '1.5000', sell: '0.5000', bid: '0.6000' };
-    calls.load.mockResolvedValue({ cityId: 4, buy: [item], sell: [], version: 7, buyRemaining: 2, maximum: 10, fees: {} });
+    calls.load.mockResolvedValue({ cityId: 4, buy: [item], sell: [], version: 7, buyRemaining: 2, maximum: 10, nextDelivery: Math.floor(Date.now() / 1000) + 1800, fees: {} });
     const view = mountView(WorldMarketPanel, () => ({ owner: 8, nodeId: 72, session: 1, writable: true, isHere: isHere.value }));
     try {
       await flushView();
       expect(calls.load).toHaveBeenCalledWith(72);
+      expect(viewText(view.root)).toContain('До рейса со складов');
       expect(viewText(view.root)).toContain('дойдите до рынка');
       findView(view.root, n => n.tag === 'button' && n.props.class === 'market-tile')!.props.onClick();
       await flushView();
