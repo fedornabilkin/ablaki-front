@@ -20,7 +20,7 @@ import { useStore } from 'vuex';
 import { NAlert, NButton, NSpin } from 'naive-ui';
 import { useWorldCommand } from '@/hooks/useWorldCommand';
 import { useWorldStore } from '@/store/world';
-import { nodeLabels, type NodeType } from '@/entities/world/types';
+import { nodeLabels, worldMapIcon } from '@/entities/world/types';
 import { nodeFeatures, tabForHash, tabsForNode, type NodeTab } from '@/entities/world/nodeLayout';
 import WorldNodeExtensions from './WorldNodeExtensions.vue';
 import WorldMap from './WorldMap.vue';
@@ -127,7 +127,8 @@ const casinoGames = [
 ];
 const isCasino = computed(() => world.node?.id === nodeId.value && world.node?.extensions?.includes('casino'));
 const game = computed(() => route.meta.casinoGame);
-const atCasino = computed(() => isCasino.value && (presence.current.value ? presence.current.value.node_id === nodeId.value : world.node?.is_here));
+const isHere = computed(() => presence.current.value ? presence.current.value.node_id === world.node?.id : Boolean(world.node?.is_here));
+const atCasino = computed(() => isCasino.value && isHere.value);
 const activeView = computed<WorldView>(() => {
   if (game.value) return 'map';
   const requested = route.hash.slice(1) as WorldView;
@@ -153,8 +154,7 @@ watch([nodeId, session], () => { visitedTabs.value = ['map']; }, { flush: 'sync'
 watch([activeTab, nodeId, session], ([tab]) => { if (!visitedTabs.value.includes(tab)) visitedTabs.value = [...visitedTabs.value, tab]; }, { immediate: true });
 const statuses: Record<string, string> = { active: 'Действует', archived: 'Архив', planned: 'Запланирован', constructing: 'Строится', paused: 'Приостановлен', damaged: 'Повреждён', destroyed: 'Разрушен' };
 const statusIcons: Record<string, string> = { active: 'check-circle', archived: 'box', planned: 'clock', constructing: 'hammer', paused: 'pause', damaged: 'exclamation-circle', destroyed: 'times-circle' };
-const icons: Record<NodeType, string> = { WORLD: 'globe', REGION: 'mountain', SETTLEMENT: 'city', BUILDING: 'house', ROOM: 'house', PLOT: 'seedling', BED: 'seedling', CHEST: 'box', PLACE: 'cube' };
-const nodeIcon = computed(() => world.node ? icons[world.node.type] : 'globe');
+const nodeIcon = computed(() => world.node ? worldMapIcon(world.node) : 'globe');
 const nodeKind = computed(() => world.node ? nodeLabels[world.node.type] : 'Мир');
 const parentName = computed(() => world.breadcrumbs.find(node => node.id === world.node?.parent_id)?.label ?? 'Родительский объект');
 const detail = computed(() => world.node?.details ?? {});
@@ -173,7 +173,7 @@ const facts = computed(() => {
     { key: 'exposure', label: 'Защита', icon: 'house', value: exposureLabels[exposure] ?? exposure },
   ];
 });
-const extensionProps = computed(() => ({ node: world.node!, owner: owner.value, session: session.value, revision: world.dataRevision, writable: Boolean(world.capabilities?.world_write), command }));
+const extensionProps = computed(() => ({ node: world.node!, isHere: isHere.value, owner: owner.value, session: session.value, revision: world.dataRevision, writable: Boolean(world.capabilities?.world_write), command }));
 function tabLink(tab: WorldView) {
   return { path: `/world/nodes/${world.node?.id}`, query: game.value ? {} : route.query, hash: `#${tab}` };
 }
@@ -215,7 +215,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? `/world/nodes/${world.node.parent_id}` : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
       template(#title-action)
         world-object-name-editor(v-if="world.node.owned_by_me && world.capabilities?.world_write" :key="owner + '.' + session + '.' + world.node.id" :node="world.node" :owner="owner" :session="session" @refresh="load(true)" @saved="changed([world.node.id, ...(world.node.parent_id ? [world.node.parent_id] : [])])")
-      world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="(presence.current.value ? presence.current.value.node_id === world.node.id : world.node.is_here)")
+      world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="isHere")
       span.world-node-reference(:aria-label="`${nodeKind} №${world.node.id}`")
         span.world-node-kind {{ nodeKind }} ·
         | №{{ world.node.id }}

@@ -22,7 +22,7 @@ export function parseMarket(value: unknown): MarketState {
     nextDelivery: integer(m.next_delivery_at), reserve: money(m.buyback_available_cr), buy: items(buy.items), sell: items(sell.items),
     buyRemaining: integer(record(buy.limits).remaining), sellRemaining: integer(record(sell.limits).remaining), fees: { delivery: integer(record(m.fees).delivery_bps, 0, 10000), city: integer(record(m.fees).city_bps, 0, 10000), owner: integer(record(m.fees).owner_bps, 0, 10000), sell: integer(record(m.fees).sell_burn_bps, 0, 10000) } };
 }
-export async function loadMarket(cityId: number) { return parseMarket((await readApi(config.makeApiUrl(`v1/world/markets/${cityId}`))).data); }
+export async function loadMarket(nodeId: number) { return parseMarket((await readApi(config.makeApiUrl(`v1/world/markets/${nodeId}`))).data); }
 export function marketTotal(unit: string, quantity: number): string {
   const [whole, fraction] = unit.split('.');
   const units = (BigInt(whole) * 10000n + BigInt(fraction)) * BigInt(quantity);

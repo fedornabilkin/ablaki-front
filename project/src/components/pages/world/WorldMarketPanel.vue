@@ -10,11 +10,11 @@ import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldHelpHint from './WorldHelpHint.vue';
 import WorldCredits from './WorldCredits.vue';
 import { creditUnits } from '@/entities/world/credits';
-const props = defineProps<{ nodeId: number; owner: number; session: number; writable: boolean; active?: boolean }>();
+const props = defineProps<{ nodeId: number; owner: number; session: number; writable: boolean; isHere?: boolean; active?: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
 const state = ref<MarketState | null>(null), loading = ref(false), error = ref(''), notice = ref('');
 const direction = ref<'buy' | 'sell'>('buy'), search = ref(''), selected = ref<number | null>(null), quantity = ref<number | null>(1);
-const runner = useSimpleWorldCommand(computed(() => `${props.owner}.market.${props.nodeId}`), computed(() => props.session));
+const runner = useSimpleWorldCommand(computed(() => `${props.owner}.market.${state.value?.cityId ?? props.nodeId}`), computed(() => props.session));
 const rows = computed(() => (state.value?.[direction.value] ?? []).filter(item => item.name.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())));
 const remaining = computed(() => direction.value === 'buy' ? state.value?.buyRemaining : state.value?.sellRemaining);
 const waiting = computed(() => loading.value || runner.busy.value || !!runner.pending.value);
@@ -29,7 +29,7 @@ function select(item: MarketItem) { selected.value = selected.value === item.inv
 function insufficient(item: MarketItem) { return direction.value === 'sell' && !!state.value && creditUnits(marketTotal(item.bid, quantity.value ?? 1)) > creditUnits(state.value.reserve); }
 function total(item: MarketItem) { return marketTotal(item[direction.value], quantity.value ?? 1); }
 async function trade(item?: MarketItem) {
-  if (!state.value) return;
+  if (!state.value || (item && (!props.isHere || !props.writable))) return;
   const current = generation, mode = direction.value;
   const result = item ? await runner.submit(`markets/${props.nodeId}/trade`, { direction: mode, inventory_id: item.inventoryId, quantity: quantity.value ?? 1, unit_price_cr: item[mode], profile_version: state.value.version }) : await runner.retry();
   if (current !== generation) return;
@@ -42,7 +42,7 @@ onScopeDispose(() => { generation++; });
 </script>
 <template lang="pug">
 world-panel.market-panel(aria-label="Городской рынок")
-  world-section-heading(title="Городской рынок" icon="exchange-alt" level="h3")
+  world-section-heading(title="Городской рынок" icon="store" level="h3")
     world-help-hint(label="Цены и доставка рынка")
       p Здесь торгует только бот. На его складах сырьё дешевле. Цена рынка включает доставку {{ (state?.fees.delivery ?? 1500) / 100 }}%, комиссию городу {{ (state?.fees.city ?? 500) / 100 }}% и владельцу рынка {{ (state?.fees.owner ?? 500) / 100 }}%.
       p Бот выкупает сырьё за 50% цены склада, удерживая {{ (state?.fees.sell ?? 1000) / 100 }}% этой суммы. Ниже показана сумма к получению. Доставка и удержание выводят кредиты из оборота.
@@ -50,6 +50,7 @@ world-panel.market-panel(aria-label="Городской рынок")
     n-button(size="small" :disabled="waiting" @click="load" aria-label="Обновить рынок")
       template(#icon)
         font-awesome-icon(icon="sync-alt")
+  p(v-if="!isHere") Чтобы купить или продать товар, дойдите до рынка.
   .market-toolbar
     .market-modes(role="group" aria-label="Направление торговли")
       n-button(:type="direction === 'buy' ? 'primary' : 'default'" :aria-pressed="direction === 'buy'" @click="direction = 'buy'") Купить
@@ -76,7 +77,7 @@ world-panel.market-panel(aria-label="Городской рынок")
           n-input-number(v-model:value="quantity" :min="1" :max="Math.min(item.quantity, state.maximum)" :precision="0" :disabled="waiting" :input-props="{ 'aria-label': 'Количество ресурса' }")
           small Цена за штуку: #[world-credits(exact :value="item[direction]")]. Все комиссии включены.
           small(v-if="insufficient(item)") У бота недостаточно свободных кредитов. Попробуйте меньшее количество или зайдите после новых покупок.
-          n-button(type="primary" :loading="runner.busy.value" :disabled="!writable || waiting || !quantity || !remaining || insufficient(item)" @click="trade(item)") {{ direction === 'buy' ? 'Купить' : 'Продать' }}
+          n-button(type="primary" :loading="runner.busy.value" :disabled="!isHere || !writable || waiting || !quantity || !remaining || insufficient(item)" @click="trade(item)") {{ direction === 'buy' ? 'Купить' : 'Продать' }}
     n-button(v-if="runner.pending.value" :disabled="runner.busy.value" @click="trade()") Проверить результат сделки
   p(v-if="notice" role="status") {{ notice }}
 </template>

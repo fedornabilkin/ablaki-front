@@ -1,0 +1,55 @@
+import { describe, expect, it, vi } from 'vitest';
+import { h, ref } from 'vue';
+import WorldMarketPanel from '../src/components/pages/world/WorldMarketPanel.vue';
+import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
+import { worldMapIcon } from '../src/entities/world/types';
+import { narrateActivity } from '../src/entities/world/activityStory';
+import { parseActivity } from '../src/services/api/worldActivity';
+
+const calls = vi.hoisted(() => ({ load: vi.fn(), submit: vi.fn() }));
+vi.mock('../src/services/api/worldMarket', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/services/api/worldMarket')>(), loadMarket: calls.load,
+}));
+vi.mock('../src/hooks/useSimpleWorldCommand', () => ({ useSimpleWorldCommand: () => ({
+  busy: ref(false), error: ref(''), pending: ref(null), submit: calls.submit,
+}) }));
+vi.mock('naive-ui', async importOriginal => {
+  const block = (tag: string) => ({ setup: (_: unknown, { slots, attrs }: any) => () => h(tag, attrs, slots.default?.()) });
+  return { ...await importOriginal<typeof import('naive-ui')>(), NSpin: block('span'), NButton: block('button'), NInputNumber: block('input'), NInput: block('input'),
+    NPopover: { setup: (_: unknown, { slots, attrs }: any) => () => h('aside', [slots.trigger?.(), attrs.show && slots.default?.()]) } };
+});
+clientView(WorldMarketPanel, 'components/pages/world/WorldMarketPanel.vue');
+
+describe('city market building', () => {
+  it('lets a visitor inspect offers while travelling and buy on arrival', async () => {
+    const isHere = ref(false);
+    const item = { inventoryId: 31, name: 'Камень', quantity: 3, icon: 'cube', buy: '1.5000', sell: '0.5000', bid: '0.6000' };
+    calls.load.mockResolvedValue({ cityId: 4, buy: [item], sell: [], version: 7, buyRemaining: 2, maximum: 10, fees: {} });
+    const view = mountView(WorldMarketPanel, () => ({ owner: 8, nodeId: 72, session: 1, writable: true, isHere: isHere.value }));
+    try {
+      await flushView();
+      expect(calls.load).toHaveBeenCalledWith(72);
+      expect(viewText(view.root)).toContain('дойдите до рынка');
+      findView(view.root, n => n.tag === 'button' && n.props.class === 'market-tile')!.props.onClick();
+      await flushView();
+      const confirmation = () => findView(view.root, n => n.tag === 'button' && n.props.type === 'primary' && n.props.loading !== undefined)!;
+      expect(confirmation().props.disabled).toBe(true);
+      await confirmation().props.onClick();
+      expect(calls.submit).not.toHaveBeenCalled();
+      isHere.value = true;
+      await flushView();
+      expect(confirmation().props.disabled).toBe(false);
+      await confirmation().props.onClick();
+      expect(calls.submit).toHaveBeenCalledWith('markets/72/trade', { direction: 'buy', inventory_id: 31, quantity: 1, unit_price_cr: '1.5000', profile_version: 7 });
+    } finally { view.app.unmount(); }
+  });
+  it('marks the building on the map and narrates its facts', () => {
+    expect(worldMapIcon({ type: 'BUILDING', extensions: ['market'] })).toBe('store');
+    expect(worldMapIcon({ type: 'BUILDING' })).toBe('house');
+    const fact = { id: 'm', cursor: 9, version: 1, server_time: 100, node_id: 72, world_id: 1,
+      node_name: 'Городской рынок', actor: { id: 8, name: 'demix' }, items: [{ code: 'stone', name: 'Камень', quantity: 2 }] };
+    for (const [type, text] of [['opened', 'открывается рынок'], ['restocked', 'два камня'], ['bought', 'demix забирает покупку'], ['sold', 'demix продаёт товар']]) {
+      expect(narrateActivity(parseActivity({ ...fact, type: 'world.market.' + type }))).toContain(text);
+    }
+  });
+});

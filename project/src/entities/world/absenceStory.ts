@@ -10,6 +10,8 @@ const titles: Record<string, string> = {
   'world.repair.started': 'Начало ремонта', 'world.building.repaired': 'Завершение ремонта',
   'world.crop.dig': 'Подготовка грядки', 'world.crop.sow': 'Посев', 'world.crop.harvested': 'Урожай',
   'world.build.hiring': 'Работа на стройке', 'world.repair.hiring': 'Работа на ремонте',
+  'world.market.opened': 'Открытие рынка', 'world.market.restocked': 'Поставки на рынок',
+  'world.market.bought': 'Покупки на рынке', 'world.market.sold': 'Продажи на рынке',
   'world.mine.stock-arrived': 'Поставка на склад', 'world.sale.listed': 'Товары в продаже',
   'world.canteen.serving': 'Общественная столовая', 'world.dump.scavenged': 'Посещение свалки',
   'world.item.found': 'Находки', 'world.item.left': 'Находки, оставленные на земле', 'world.item.lost': 'Потерянные вещи',

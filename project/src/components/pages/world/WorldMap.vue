@@ -9,7 +9,7 @@ import type { WorldMapData, WorldNode } from '@/entities/world/types';
 import { occupiesCell } from '@/entities/world/coordinates';
 import { mapNameLines } from '@/entities/world/names';
 import type { MapPoint } from '@/entities/world/coordinates';
-import { nodeLabels } from '@/entities/world/types';
+import { nodeLabels, worldMapIcon } from '@/entities/world/types';
 import { discountedCredits, formatCredits, creditCost, needsPersonalTopUp } from '@/entities/world/credits';
 import { useWorldBudget } from '@/hooks/useWorldBudget';
 import { loadGarden, previewGarden } from '@/services/api/worldGarden';
@@ -58,7 +58,6 @@ watch([() => props.map?.exploration?.allowed && props.node.owned_by_me, () => pr
   catch { /* The map still provides authoritative exploration requirements. */ }
 }, { immediate: true });
 const size = 88, key = (p: MapPoint) => `${p.x}:${p.y}`;
-const icons = { WORLD: 'globe', REGION: 'mountain', SETTLEMENT: 'city', BUILDING: 'house', ROOM: 'house', PLOT: 'seedling', BED: 'seedling', CHEST: 'box', PLACE: 'cube' };
 const myCampsite = (child: WorldNode) => props.node.type === 'SETTLEMENT' && child.type === 'PLOT' && child.owned_by_me;
 const statuses: Record<string, string> = { active: '', archived: 'Архив', planned: 'Запланирован', constructing: 'Строится', paused: 'На паузе', damaged: 'Повреждён', destroyed: 'Разрушен' };
 const drag = ref<{ start: MapPoint; end: MapPoint; x: number; y: number; moved: boolean; additive: boolean } | null>(null);
@@ -314,7 +313,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
           rect(x="3" y="3" :width="size - 6" :height="size - 6" rx="6")
           font-awesome-icon(v-if="myCampsite(child)" icon="flag" x="9" y="8" width="14" height="14" aria-label="Ваша стоянка")
           font-awesome-icon(v-if="child.details.is_lodging" icon="bed" x="65" y="7" width="14" height="14" aria-label="Ваш ночлег")
-          font-awesome-icon(:icon="icons[child.type]" x="32" y="8" width="24" height="24" aria-hidden="true")
+          font-awesome-icon(:icon="worldMapIcon(child)" x="32" y="8" width="24" height="24" aria-hidden="true")
           font-awesome-icon(v-if="child.status === 'constructing'" icon="hammer" x="64" y="8" width="16" height="16" aria-hidden="true")
           text(v-for="(line, index) in mapNameLines(child.label)" :key="index" :x="size / 2" :y="mapNameLines(child.label).length === 1 ? 53 : 46 + index * 12" text-anchor="middle" :textLength="Array.from(line).length >= 12 ? 72 : undefined" lengthAdjust="spacingAndGlyphs" class="map-object-label") {{ line }}
           font-awesome-icon(v-if="lockedBed(child)" icon="lock" x="64" y="8" width="14" height="14" aria-label="Недоступно")
@@ -338,7 +337,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
         button.world-inspector-close(v-if="selected.length" type="button" aria-label="Снять выделение" @click="clearSelection") ×
         template(v-if="selectedNode")
           h3.world-selected-heading
-            font-awesome-icon(:icon="icons[selectedNode.type]" :title="nodeLabels[selectedNode.type]" aria-hidden="true")
+            font-awesome-icon(:icon="worldMapIcon(selectedNode)" :title="nodeLabels[selectedNode.type]" aria-hidden="true")
             span {{ selectedNode.label }}
           world-object-preview(:node="selectedNode" :session="session ?? 0" :active="active")
           world-repair-panel(:key="selectedNode.id" :node="selectedNode" :owner="owner" :session="session ?? 0" :writable="writable" @changed="emit('changed', [selectedNode.id])")
