@@ -5,6 +5,7 @@ import { phases } from '@/services/api/worldAutomation';
 
 export const sectionNames = { personal: 'Персонаж', here: 'Здесь', nearby: 'Рядом' };
 const titles: Record<string, string> = {
+  'world.character.activity': 'Дела персонажей',
   'world.source.completed': 'Добыча ресурсов', 'world.mining.completed': 'Партии сырья',
   'world.construction.started': 'Начало стройки', 'world.construction.finished': 'Новая постройка',
   'world.repair.started': 'Начало ремонта', 'world.building.repaired': 'Завершение ремонта',
