@@ -38,3 +38,8 @@ export interface WorldCommandResult { operation_id: string; request_key: string;
 export interface WorldOnboarding { world_id: number; joined: boolean; starter_site_id: number | null; joined_at: number | null; grace_until: number | null; server_time: number; join_available: boolean }
 export const nodeLabels: Record<NodeType, string> = { WORLD: 'Мир', REGION: 'Регион', SETTLEMENT: 'Поселение', BUILDING: 'Постройка', ROOM: 'Помещение', PLOT: 'Участок', BED: 'Грядка', CHEST: 'Сундук', PLACE: 'Место' };
 export const nodeIcons: Record<NodeType, string> = { WORLD: 'globe', REGION: 'map', SETTLEMENT: 'city', BUILDING: 'home', ROOM: 'door-open', PLOT: 'seedling', BED: 'leaf', CHEST: 'box', PLACE: 'cube' };
+
+const mapIcons: Record<NodeType, string> = { WORLD: 'globe', REGION: 'mountain', SETTLEMENT: 'city', BUILDING: 'house', ROOM: 'house', PLOT: 'seedling', BED: 'seedling', CHEST: 'box', PLACE: 'cube' };
+export function worldMapIcon(node: Pick<WorldNode, 'type' | 'extensions'>): string {
+  return node.type === 'BUILDING' && node.extensions?.includes('market') ? 'store' : mapIcons[node.type];
+}

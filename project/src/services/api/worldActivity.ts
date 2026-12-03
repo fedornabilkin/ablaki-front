@@ -33,6 +33,7 @@ export function parseActivity(value: unknown): Activity {
   if (!['world.source.completed', 'world.mining.completed', 'world.construction.started', 'world.construction.finished',
     'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested',
     'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed', 'world.canteen.serving',
+    'world.market.opened', 'world.market.restocked', 'world.market.bought', 'world.market.sold',
     'world.dump.scavenged', 'world.item.found', 'world.item.left', 'world.item.lost',
     'world.character.arrived', 'world.character.departed', 'world.supply.gathered'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');

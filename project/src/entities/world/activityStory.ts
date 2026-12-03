@@ -87,6 +87,14 @@ export function narrateActivity(event: Activity): string {
       const venue = event.node_name === 'Общественная столовая' ? 'В общественной столовой' : `В столовой${place ? ' ' + place : ''}`;
       return `${venue} накрыли столы${meal ? ' к ' + meal : ''}.${menu}`;
     }
+    case 'world.market.opened':
+      return 'В городе открывается рынок. Торговец уже за прилавком и ждёт первых покупателей.';
+    case 'world.market.restocked':
+      return `На городской рынок привезли товар.${contents ? ' На прилавках — ' + contents + '.' : ''}`;
+    case 'world.market.bought':
+      return `${traveler} забирает покупку с прилавка.${contents ? ' В свёртке — ' + contents + '.' : ''}`;
+    case 'world.market.sold':
+      return `${traveler} продаёт товар на рынке.${contents ? ' На прилавке теперь — ' + contents + '.' : ''}`;
     case 'world.sale.listed': {
       const resource = event.resource?.name || event.resource?.code;
       const offer = resource && event.unit_price ? ` Теперь здесь можно купить «${resource}». За штуку просят ${priceText(event.unit_price)}.` : '';
