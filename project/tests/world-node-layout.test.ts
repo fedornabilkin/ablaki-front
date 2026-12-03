@@ -178,6 +178,11 @@ it('accepts declared extensions and rejects malformed capability values', () => 
   expect(() => parseWorldNode({ ...node('BED'), extensions: [true] })).toThrow('invalid-world-response');
 });
 
+it('hides foreign budget controls even when the viewer administers the world', () => {
+  const foreign = { ...node('PLOT', {}, false), permissions: { storage: false, manage: true, administer: true } };
+  expect(tabsForNode(foreign, nodeFeatures(foreign, capabilities))).not.toContain('finance');
+});
+
 it('opens new construction and budgets inside the restored world screen', () => {
   for (const type of ['ROOM', 'CHEST', 'PLOT'] as const) {
     const current = { ...node(type, type === 'PLOT' ? { plot_kind: 'garden' } : {}), owned_by_me: true };

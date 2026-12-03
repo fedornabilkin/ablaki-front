@@ -1022,6 +1022,20 @@ describe('map permissions and embedded mini-storage', () => {
 
 describe('one-click world actions', () => {
   const props = () => ({ nodeId: 1, bedId: 1, session: 1, writable: true, command: mocks.runner });
+  it.each([45, null])('shows the harvest wage and links to the shop only for an open sale (%s)', async saleNode => {
+    mocks.cultivation.mockResolvedValue({ owner: false, shared: true, writable: true, server_time: 100,
+      cycle: { name: 'Морковь', ready_at: 95, expires_at: 200, water_due_at: null, water_deadline_at: null } });
+    mocks.crops.mockResolvedValue({ items: [], pageCount: 0 });
+    mocks.cultivationPreview.mockResolvedValue({ ...quote, terms: { price_cr: '0.0000', harvest_reward_cr: '7.5000', sale_node_id: saleNode,
+      output: { quantity: 3, fits: true } } });
+    mocks.runner.submit.mockResolvedValueOnce({ changed_node_ids: [1] });
+    const view = mount(WorldCultivationPanel, props); await flushView();
+    const button = findView(view.root, n => n.tag === 'button' && viewText(n).includes('Собрать'))!;
+    expect(button.props.disabled).toBe(false);
+    await button.props.onClick(); await flushView();
+    expect(viewText(view.root)).toContain('Урожай на мини-складе');
+    expect(Boolean(findView(view.root, n => n.tag === 'a' && n.props.to === '/world/nodes/45'))).toBe(saleNode !== null);
+  });
   it('keeps garden loading errors visible and allows retry even in existing-only mode', async () => {
     mocks.garden.mockRejectedValueOnce(new Error('load failed')).mockResolvedValueOnce({ garden: null, offer: null });
     const view = mount(WorldGardenPanel, () => ({ ...props(), existingOnly: true })); await flushView();

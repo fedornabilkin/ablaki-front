@@ -57,7 +57,7 @@ section.world-travel(aria-label="Перемещение персонажа")
       | {{ duration(estimate) }}
     n-button(size="small" circle :loading="busy" :title="journey ? 'Изменить маршрут' : 'Идти сюда'" :aria-label="journey ? 'Изменить маршрут' : 'Идти сюда'" @click="$emit('go')")
       template(#icon)
-        font-awesome-icon(icon="arrow-right" aria-hidden="true")
+        font-awesome-icon(icon="person-walking" aria-hidden="true")
   p(v-if="error" role="alert") {{ error }}
 </template>
 <style scoped>
