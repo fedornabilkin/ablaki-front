@@ -9,6 +9,7 @@ import WorldPanel from './WorldPanel.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldHelpHint from './WorldHelpHint.vue';
 import WorldCredits from './WorldCredits.vue';
+import WorldCountdown from './WorldCountdown.vue';
 import { creditUnits } from '@/entities/world/credits';
 const props = defineProps<{ nodeId: number; owner: number; session: number; writable: boolean; isHere?: boolean; active?: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -45,8 +46,8 @@ world-panel.market-panel(aria-label="Городской рынок")
   world-section-heading(title="Городской рынок" icon="store" level="h3")
     world-help-hint(label="Цены и доставка рынка")
       p Здесь торгует только бот. На его складах сырьё дешевле. Цена рынка включает доставку {{ (state?.fees.delivery ?? 1500) / 100 }}%, комиссию городу {{ (state?.fees.city ?? 500) / 100 }}% и владельцу рынка {{ (state?.fees.owner ?? 500) / 100 }}%.
-      p Бот выкупает сырьё за 50% цены склада, удерживая {{ (state?.fees.sell ?? 1000) / 100 }}% этой суммы. Ниже показана сумма к получению. Доставка и удержание выводят кредиты из оборота.
-      p Запасы доставляются каждые 30 минут, если на складе бота есть ресурсы. Средства выкупа конечны; средства, уже выделенные на зарплаты, не используются.
+      p Бот выкупает сырьё за 50% цены склада, удерживая {{ (state?.fees.sell ?? 1000) / 100 }}% этой суммы. Ниже показана сумма к получению. Доставка и удержание выводят кредиты из оборота. Для выкупа бот использует свободные средства после резерва на зарплаты.
+      p До рейса сырьё можно купить дешевле прямо на складах и мини-складах бота. На рынок поступает свободный остаток, пока есть место для этого ресурса.
     n-button(size="small" :disabled="waiting" @click="load" aria-label="Обновить рынок")
       template(#icon)
         font-awesome-icon(icon="sync-alt")
@@ -61,6 +62,7 @@ world-panel.market-panel(aria-label="Городской рынок")
   template(v-if="state")
     .market-caption
       span {{ direction === 'buy' ? 'На рынке' : 'В рюкзаке' }} · сделок осталось {{ remaining }}
+      span(v-if="direction === 'buy' && state.nextDelivery") До рейса со складов · #[world-countdown(:until="state.nextDelivery")]
       span(v-if="direction === 'sell'") Резерв выкупа: #[world-credits(exact :value="state.reserve")]
     p.market-empty(v-if="!rows.length") {{ direction === 'buy' ? 'Подходящих ресурсов пока нет. Загляните после следующей доставки.' : 'Нет подходящего сырья в свободных ячейках рюкзака.' }}
     .market-grid(v-else)

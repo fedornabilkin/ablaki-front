@@ -92,7 +92,7 @@ world-panel.harvest-panel(:inset="embedded" :class="{ 'harvest-panel--embedded':
   world-section-heading.harvest-heading(icon="box" :level="embedded ? 'h3' : 'h2'" :title="embedded ? 'Ресурсы мини-склада' : state?.owned_by_me ? 'Вещи на складе' : 'Продукция склада'")
     world-help-hint(label="Хранение и покупка ресурсов")
       p Покупки поступают в рюкзак, оплата — родительскому объекту склада.
-      p(v-if="state?.npc_supply") Здесь продаётся сырьё, добытое игроками. Выручка возвращается в бюджеты стартовых объектов NPC для оплаты работы.
+      p(v-if="state?.npc_supply") Здесь сырьё можно купить по складской цене до отправки на городской рынок. Выручка возвращается в бюджеты стартовых объектов NPC для оплаты работы.
       p(v-else) Урожай после 14 суток хранения однократно теряет 30% количества.
   world-action-bar(v-if="ownerStorage && state?.allow_sales" label="Режим склада" :items="modes.map(item => ({ id: item.value, label: item.label, icon: item.icon, hint: item.label, active: mode === item.value, disabled: saving || command.busy.value || !!command.pending.value }))" @select="mode = $event")
   router-link.harvest-inventory-link(v-if="embedded && state?.owned_by_me" :to="`/world/nodes/${nodeId}#workshop`")
