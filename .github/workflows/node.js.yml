@@ -72,6 +72,7 @@ jobs:
       api_url: ${{ steps.build-config.outputs.api_url }}
       publish: ${{ steps.plan.outputs.publish }}
       base: ${{ steps.plan.outputs.base }}
+      rehearse: ${{ steps.rehearsal.outputs.enabled }}
     defaults:
       run:
         working-directory: project
@@ -134,6 +135,15 @@ jobs:
         run: |
           bash -n ../automation/deploy/frontend-deploy.sh
           bash -n ../automation/deploy/frontend-stage.sh
+
+      - name: Select rollback rehearsal for changes to activation
+        id: rehearsal
+        env:
+          BASE: ${{ steps.plan.outputs.base }}
+        run: |
+          if [[ -z "$BASE" ]] || ! git diff --quiet "$BASE" HEAD -- ../deploy/frontend-deploy.sh ../deploy/rehearse-frontend.py; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Test deployment targets and URL validation
         run: node --test ../automation/deploy/*.test.mjs
@@ -269,6 +279,17 @@ jobs:
           printf 'Host %s\n  ControlMaster auto\n  ControlPersist 60\n  ControlPath %s/frontend-ssh-%%C\n' "$DEPLOY_HOST" "$RUNNER_TEMP" > "$HOME/.ssh/config"
           chmod 600 "$HOME/.ssh/config"
 
+      - name: Rehearse a failed asset and recovery in temporary directories on the test host
+        if: env.DEPLOY_TARGET == 'test' && needs.frontend.outputs.rehearse == 'true'
+        run: |
+          tar -C deploy -cf - rehearse-frontend.py frontend-deploy.sh |
+            ssh -i "$HOME/.ssh/deploy_key" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" '
+              set -eu
+              tmp=$(mktemp -d)
+              cd "$tmp"
+              trap "rm -f -- rehearse-frontend.py frontend-deploy.sh; rmdir -- \"$tmp\"" EXIT
+              tar -xf -
+              python3 rehearse-frontend.py'
       - name: Upload and activate frontend
         shell: bash
         run: |
