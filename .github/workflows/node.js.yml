@@ -66,6 +66,7 @@ jobs:
       DEPLOY_TARGET: ${{ needs.configuration.outputs.target }}
       VITE_API_URL: ${{ vars[needs.configuration.outputs.api_variable] }}
       PRODUCTION_API_URL: ${{ vars.VITE_API_URL }}
+      VITE_WS_URL: ${{ vars[needs.configuration.outputs.ws_variable] }}
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
       api_url: ${{ steps.build-config.outputs.api_url }}
@@ -108,8 +109,25 @@ jobs:
           FORCE_FULL: ${{ inputs.force_full }}
           GH_TOKEN: ${{ github.token }}
 
+      - name: Find a prepared package for the selected source and environment
+        if: steps.plan.outputs.publish == 'true' && !inputs.force_full
+        id: candidate
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node ../automation/deploy/frontend-package.mjs lookup
+
+      - name: Download the checked candidate
+        if: steps.candidate.outputs.run != ''
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.candidate.outputs.run }}
+          name: ${{ steps.candidate.outputs.name }}
+          path: release
+
       - name: Install dependencies
-        if: steps.plan.outputs.checks == 'true'
+        if: steps.plan.outputs.checks == 'true' && !steps.candidate.outputs.run
         run: npm ci
 
       - name: Check deployment script syntax
@@ -126,7 +144,7 @@ jobs:
         run: node ../automation/deploy/deployment-target.mjs validate-build
 
       - name: Run mandatory unit tests (full suite before production)
-        if: steps.plan.outputs.checks == 'true'
+        if: steps.plan.outputs.checks == 'true' && !steps.candidate.outputs.run
         shell: bash
         run: |
           if [[ "$DEPLOY_TARGET" = test && '${{ steps.plan.outputs.publish }}' = true ]]; then
@@ -136,7 +154,7 @@ jobs:
           fi
 
       - name: Build frontend
-        if: steps.plan.outputs.checks == 'true'
+        if: steps.plan.outputs.checks == 'true' && !steps.candidate.outputs.run
         run: npm run build
         env:
           VITE_CRAFT_MOCK: '0'
@@ -145,12 +163,24 @@ jobs:
           VITE_WS_URL: ${{ vars[needs.configuration.outputs.ws_variable] }}
           VITE_WORLD_SOCKET_ORIGIN: ${{ needs.configuration.outputs.target == 'test' && env.VITE_API_URL || '' }}
 
+      - name: Package locally built frontend
+        if: steps.plan.outputs.publish == 'true' && !steps.candidate.outputs.run
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: node ../automation/deploy/frontend-package.mjs pack dist ../release
+
+      - name: Verify the selected archive
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: node ../automation/deploy/frontend-package.mjs verify ../release
+
       - name: Upload frontend artifact
         if: steps.plan.outputs.publish == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: frontend-${{ needs.configuration.outputs.target }}-${{ steps.source.outputs.sha }}
-          path: project/dist
+          path: release
           if-no-files-found: error
           retention-days: 14
 
@@ -192,23 +222,19 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: frontend-${{ needs.configuration.outputs.target }}-${{ needs.frontend.outputs.source_sha }}
-          path: release/dist
+          path: release
 
       - name: Package frontend release
         shell: bash
         run: |
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           archive="frontend-$SOURCE_SHA.tar.gz"
-          printf '%s\n' "$SOURCE_SHA" > release/dist/deploy-version.txt
-          tar -C release/dist -czf "release/$archive" .
-          (
-            cd release/dist
-            find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "../$archive.files.sha256"
-          )
-          (
-            cd release
-            sha256sum "$archive" > "$archive.sha256"
-          )
+          (cd release && sha256sum -c "$archive.sha256")
+          if [[ "$DEPLOY_TARGET" = test ]]; then
+            mkdir -p release/dist
+            tar -C release/dist -xzf "release/$archive"
+            (cd release/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "../$archive.files.sha256")
+          fi
           cp deploy/frontend-deploy.sh release/
 
       - name: Validate environment isolation and fixed paths
@@ -260,7 +286,7 @@ jobs:
             cp deploy/frontend-stage.sh release/
             tar -C release -cf - "$archive.files.sha256" frontend-deploy.sh frontend-stage.sh | \
               ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-                "tar -xf - -C '$remote_dir' && bash '$remote_dir/frontend-stage.sh' activate '$DEPLOY_TARGET' '$DEPLOY_ROOT' '$WEB_ROOT' '$SOURCE_SHA' '$HEALTHCHECK_URL'"
+                "tar -xf - -C '$remote_dir' && bash '$remote_dir/frontend-stage.sh' activate '$DEPLOY_TARGET' '$DEPLOY_ROOT' '$WEB_ROOT' '$SOURCE_SHA' '$HEALTHCHECK_URL' '$RELEASE_BASE'"
           else
             ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$remote_dir'"
             scp "${options[@]}" -P "$DEPLOY_PORT" "release/$archive" "release/$archive.sha256" release/frontend-deploy.sh "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
