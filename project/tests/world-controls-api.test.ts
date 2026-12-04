@@ -169,7 +169,7 @@ it('validates activity version, scope fields and actual multi-resource output wi
   for (const rank of [0, 5, 1.5, '2', null]) {
     expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, rank }] })).toThrow();
   }
-  expect(narrateActivity(page.items[0])).toBe('<b>demix</b> заканчивает работу на участке «Шахта». На этот раз добыча — два камня и руда.');
+  expect(narrateActivity(page.items[0])).toBe('<b>demix</b> закончил работу на участке «Шахта». На этот раз добыча — два камня и руда.');
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, version: 2 }] })).toThrow();
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, items: [{ code: 'x', name: 'x', quantity: -1 }] }] })).toThrow();
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, node_id: '2' }] })).toThrow();
@@ -186,8 +186,8 @@ it('tells the same story on replay and keeps personal and collective work distin
   expect(narrateActivity({ ...event, actor: null, items: [] })).toBe('Работа на участке «Шахта» завершена.');
   expect(narrateActivity({ ...event, actor: { id: 3, name: '' }, node_name: '', items: [] })).toBe('Работа на участке завершена.');
   const collective = narrateActivity({ ...event, type: 'world.mining.completed' });
-  expect(collective).toBe('Из шахты «Шахта» поступает новая партия сырья. В ней — два камня и руда.');
-  expect(narrateActivity({ ...event, type: 'world.construction.finished', node_name: 'Лесной приют' })).toBe('Там, где шла стройка, теперь стоит «Лесной приют».');
+  expect(collective).toBe('Из шахты «Шахта» поступила новая партия сырья. В ней — два камня и руда.');
+  expect(narrateActivity({ ...event, type: 'world.construction.finished', node_name: 'Лесной приют' })).toBe('У стройки больше не слышалось стука молотков. На карте появилась новая постройка — «Лесной приют».');
   expect(narrateActivity({ ...event, type: 'notification.created' })).toBe('Пришло личное уведомление.');
 });
 it('keeps resource quantities and user-defined names in the narrative', () => {
@@ -218,14 +218,15 @@ it('distinguishes a shared labor fund, a stock arrival and a priced offer', () =
   expect(stories[1]).toContain('2,5 Cr');
   expect(stories[2]).toContain('новый ресурс — «Железная руда»');
   expect(stories[2]).not.toContain('цен');
-  expect(stories[3]).toContain('За штуку просят 0,0125 Cr');
+  expect(stories[3]).toContain('За штуку просили 0,0125 Cr');
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...rows[3], unit_price: '-1' }] })).toThrow();
 });
 it.each([
-  ['world.character.arrived', 'Стоянка бота', 'На стоянку бота приходит demix.'],
-  ['world.character.departed', 'Стоянка бота', 'demix оставляет позади стоянку бота.'],
-  ['world.character.arrived', 'У реки', '«У реки» встречает путника по имени demix.'],
-  ['world.character.departed', 'У реки', 'demix оставляет позади «У реки».'],
+  ['world.character.arrived', 'Жилище №17', 'demix добрался до жилища №17.'],
+  ['world.character.arrived', 'Стоянка бота', 'demix добрался до стоянки бота.'],
+  ['world.character.departed', 'Стоянка бота', 'demix оставил позади стоянку бота.'],
+  ['world.character.arrived', 'У реки', 'Для путника по имени demix дорога закончилась у цели — «У реки».'],
+  ['world.character.departed', 'У реки', 'demix оставил позади «У реки».'],
 ])('narrates %s at %s from a movement fact', (type, node_name, story) => {
   const fact = { ...activityFixture, type, node_name, rank: 4, actor: { id: 1, name: 'demix' }, items: [] };
   const [event] = parseActivityPage({ ...activityPageFixture, items: [fact] }).items;
@@ -241,7 +242,7 @@ it('narrates a canteen invitation with its meal, location, dish and exact price'
   expect(() => page({ ...fact, meal_code: 'unknown' })).toThrow();
 });
 it.each([
-  ['world.construction.started', 'стройплощадка', 2],
+  ['world.construction.started', 'появилась новая стройплощадка', 2],
   ['world.repair.started', 'заказ на работы', 4],
   ['world.building.repaired', 'снова в порядке', 3],
   ['world.crop.dig', 'вскопана', 4],

@@ -4,9 +4,11 @@ import WorldObjectNameEditor from './WorldObjectNameEditor.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
 
 import WorldGround from './WorldGround.vue';
+import AppDialog from '@/components/AppDialog.vue';
+import WorldTravelNotice from './WorldTravelNotice.vue';
 import WorldTravel from './WorldTravel.vue';
 import WorldPresenceBadge from './WorldPresenceBadge.vue';
-import { useWorldPresence } from '@/hooks/useWorldPresence';
+import { useWorldPresence, worldTravelKey } from '@/hooks/useWorldPresence';
 import AppFacts from '@/components/AppFacts.vue';
 import WorldActionBar from './WorldActionBar.vue';
 import WorldNextGoal from './WorldNextGoal.vue';
@@ -14,7 +16,7 @@ import WorldWorkspace from './WorldWorkspace.vue';
 import type { MvpState } from '@/services/api/worldMvp';
 import WorldWorkspaceNav from './WorldWorkspaceNav.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
 import { useStore } from 'vuex';
 import { NAlert, NButton, NSpin } from 'naive-ui';
@@ -49,10 +51,25 @@ const presenceNode = computed(() => {
   if (place.status === 'constructing') return place.parent_id;
   return place.status === 'active' ? place.id : null;
 });
-const presence = useWorldPresence(presenceNode, session);
+const presence = useWorldPresence(presenceNode, session, { onWorkBlocked: blockedDeparture });
 const mapSelection = ref<{ x: number; y: number }[]>([]);
 const purchasedRoom = ref<number | null>(null);
 const activeWork = ref<Build | null>(null), workError = ref('');
+const resumeAfterPause = shallowRef<(() => Promise<unknown>) | null>(null);
+const workDialog = ref(false);
+function closeWorkDialog() { workDialog.value = false; resumeAfterPause.value = null; }
+function promptToPause(resume: () => Promise<unknown>) {
+  workError.value = ''; resumeAfterPause.value = resume; workDialog.value = true;
+}
+async function blockedDeparture(resume: () => Promise<void>) {
+  const account = session.value, page = nodeId.value;
+  try {
+    const active = await activeBuild();
+    if (!active || account !== session.value || page !== nodeId.value) return false;
+    activeWork.value = active; promptToPause(resume);
+    return true;
+  } catch { return false; }
+}
 const pauseRunner = useSimpleWorldCommand(computed(() => `${owner.value}.pause-build`), session);
 async function refreshActiveWork() {
   const current = session.value;
@@ -66,19 +83,32 @@ async function checkWork(to: RouteLocationNormalized) {
     const active = await activeBuild();
     if (current !== session.value) return true;
     activeWork.value = active;
-    if (active && to.path !== `/world/nodes/${active.node_id}` && to.path !== `/world/nodes/${active.parent_id}`) { workError.value = 'Сначала приостановите строительство, чтобы перейти на другую карту.'; return false; }
+    if (active && to.path !== `/world/nodes/${active.node_id}` && to.path !== `/world/nodes/${active.parent_id}`) {
+      promptToPause(() => router.push(to.fullPath));
+      return false;
+    }
     return true;
-  } catch (cause) { workError.value = worldError(cause); return !activeWork.value && world.node?.status !== 'constructing'; }
+  } catch (cause) {
+    if (current !== session.value) return true;
+    const blocked = !!activeWork.value || world.node?.status === 'constructing';
+    if (blocked) promptToPause(() => router.push(to.fullPath));
+    workError.value = worldError(cause);
+    return !blocked;
+  }
 }
 async function pauseWork(retry = false) {
   if (!activeWork.value) return;
-  const workingNode = activeWork.value.node_id;
+  const workingNode = activeWork.value.node_id, resume = resumeAfterPause.value;
   const current = session.value;
   const result = retry ? await pauseRunner.retry() : await pauseRunner.submit(`builds/${activeWork.value.id}/stop`);
-  if (result && current === session.value) { activeWork.value = null; workError.value = ''; changed([world.node?.id ?? workingNode]); }
+  if (result && current === session.value) {
+    activeWork.value = null; workError.value = ''; closeWorkDialog();
+    changed([world.node?.id ?? workingNode]);
+    await resume?.();
+  }
 }
 onBeforeRouteUpdate(checkWork); onBeforeRouteLeave(checkWork);
-watch(session, () => { activeWork.value = null; workError.value = ''; if (owner.value) void refreshActiveWork(); }, { immediate: true });
+watch(session, () => { activeWork.value = null; workError.value = ''; closeWorkDialog(); if (owner.value) void refreshActiveWork(); }, { immediate: true });
 const command = useWorldCommand(session, owner, result => {
   if (result.room_id) purchasedRoom.value = result.room_id;
   if (result.return_node_id && nodeId.value === result.changed_node_ids[0] && result.changed_node_ids.includes(result.return_node_id)) {
@@ -157,6 +187,8 @@ const statusIcons: Record<string, string> = { active: 'check-circle', archived: 
 const nodeIcon = computed(() => world.node ? worldMapIcon(world.node) : 'globe');
 const nodeKind = computed(() => world.node ? nodeLabels[world.node.type] : 'Мир');
 const parentName = computed(() => world.breadcrumbs.find(node => node.id === world.node?.parent_id)?.label ?? 'Родительский объект');
+const travelLabel = computed(() => world.node?.status === 'constructing' ? parentName.value : world.node?.label ?? '');
+provide(worldTravelKey, { node: presenceNode, label: travelLabel, presence, onWorkBlocked: blockedDeparture });
 const detail = computed(() => world.node?.details ?? {});
 const facts = computed(() => {
   const current = world.node;
@@ -186,10 +218,17 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 
 <template lang="pug">
 .container.world-page
-  n-alert(closable v-if="workError" type="warning" role="alert")
-    p {{ workError || 'Вы работаете на стройке. Перед переходом на другую карту приостановите работу.' }}
-    n-button(:theme-overrides="worldActionButtonTheme" v-if="activeWork" :disabled="pauseRunner.busy.value" :loading="pauseRunner.busy.value" @click="pauseWork(!!pauseRunner.pending.value)") Остановить строительство
-    p(v-if="pauseRunner.error.value") {{ pauseRunner.error.value }}
+  app-dialog(:show="workDialog" @update:show="closeWorkDialog" title="Работа на стройке" icon="hammer" :closable="!pauseRunner.busy.value" :mask-closable="!pauseRunner.busy.value" :close-on-esc="!pauseRunner.busy.value")
+    p {{ workError || 'Чтобы уйти, приостановите работу.' }}
+    p(v-if="pauseRunner.error.value" role="alert") {{ pauseRunner.error.value }}
+    template(#footer)
+      .work-dialog-actions
+        n-button(:disabled="pauseRunner.busy.value" @click="closeWorkDialog") Остаться
+        n-button(v-if="activeWork" type="primary" :loading="pauseRunner.busy.value" :disabled="pauseRunner.busy.value" @click="pauseWork(!!pauseRunner.pending.value)")
+          template(#icon)
+            font-awesome-icon(icon="pause" aria-hidden="true")
+          | Приостановить и перейти
+  n-alert(closable v-if="workError && !workDialog" type="warning" @close="workError = ''") {{ workError }}
   n-alert(closable v-if="commandError && activeView !== 'craft'" type="error" role="alert") {{ commandError }}
   n-alert(closable v-if="pendingCommand && !commandBusy && activeView !== 'craft'" type="info")
     p Ответ на прошлое действие ещё не получен. Можно повторить тот же запрос.
@@ -226,7 +265,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
         world-page-actions(:node="world.node" @snapshot="progressSnapshot = $event")
         world-node-extensions(slot="header" v-bind="extensionProps" @changed="changed([world.node.id])")
     p(v-if="world.node.details.inn_capacity") {{ world.node.details.inn_capacity }} мест · {{ Number(world.node.details.inn_price_cr) }} Cr за ночь. Если своей кровати нет, ночью место оплачивается при прибытии.
-    world-travel(v-if="presence.destination.value && presence.current.value" :current="presence.current.value" :destination="presence.destination.value" :destination-label="world.node.status === 'constructing' ? (parentName || 'стройплощадка') : world.node.label" :server-time="presence.serverTime.value" :busy="presence.busy.value" :error="presence.error.value" @go="presence.go")
+    world-travel(v-if="presence.destination.value && presence.current.value" :current="presence.current.value" :destination="presence.destination.value" :destination-label="travelLabel" :server-time="presence.serverTime.value" :busy="presence.busy.value" :error="presence.error.value" @go="presence.go")
     p(v-else-if="presence.error.value" role="alert") {{ presence.error.value }}
     world-ground(v-if="owner && presence.groundEnabled.value && world.capabilities?.storage_v2 && presence.current.value?.node_id === world.node.id" :key="owner + ':' + world.node.id" :node-id="world.node.id" :owner="owner" :session="session" @changed="changed([world.node.id])")
     world-start-panel(:node="world.node" :writable="Boolean(world.capabilities?.world_write)" :owner="owner" :session="session" :revision="world.dataRevision" @changed="changed([world.node.id])")
@@ -235,7 +274,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
       section.world-panel.casino-game(v-if="game" :aria-label="casinoGames.find(item => item.id === game)?.label")
         router-view(v-if="atCasino" :key="String(game) + ':' + session")
-        p(v-else-if="isCasino") Дойдите до казино, чтобы открыть игру.
+        world-travel-notice(v-else-if="isCasino" :node-id="world.node.id" :session="session" message="Для игры дойдите до казино.")
         p(v-else role="alert") Игры доступны в казино на стоянке бота.
       section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
         .world-panel-heading
@@ -277,6 +316,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 </template>
 
 <style scoped>
+.work-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .world-page { display: grid; gap: 1rem; padding-block: 1rem 3rem; max-width: 1320px; }
 .world-node-kind { display: none; margin-right: .25rem; }
 @media(min-width: 64rem) { .world-node-kind { display: inline; } }

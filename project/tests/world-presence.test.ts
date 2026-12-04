@@ -7,7 +7,7 @@ vi.mock('../src/services/api/worldPresence', () => ({ loadPresence: calls.load, 
 const scopes: ReturnType<typeof effectScope>[] = [];
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); await nextTick(); };
 const state = (node: number | null, revision = 1) => ({ enabled: true, current: { node_id: node, revision }, counts: node ? { [node]: 1 } : {} });
-function setup(options: { enter?: boolean } = {}) {
+function setup(options: NonNullable<Parameters<typeof useWorldPresence>[2]> = {}) {
   const scope = effectScope(); scopes.push(scope); const node = ref<number | null>(83), session = ref(1);
   return { node, session, result: scope.run(() => useWorldPresence(node, session, options))! };
 }
@@ -46,6 +46,26 @@ describe('character presence lifecycle', () => {
     await vi.advanceTimersByTimeAsync(10000);
     expect(result.current.value?.node_id).toBe(83);
     expect(calls.visit.mock.calls.filter(args => !args[2])).toHaveLength(1);
+  });
+  it('offers to pause active work and only retries departure after confirmation', async () => {
+    const point = { world_id: 1, x: 0, y: 0 };
+    const standing = { ...state(8, 3), serverTime: 100, destination: {
+      node_id: 83, position: point, distance_m: 15, duration_seconds: 10, speed_m_s: 1.5,
+    } };
+    calls.load.mockResolvedValue(standing);
+    calls.visit.mockRejectedValueOnce({ isAxiosError: true, response: { data: { code: 'WORK_IN_PROGRESS' } } })
+      .mockResolvedValue({ node_id: 83, revision: 4 });
+    const onWorkBlocked = vi.fn(async (_resume: () => Promise<void>) => true);
+    const { result, node } = setup({ onWorkBlocked });
+    await flush(); await result.go();
+    expect(calls.visit).toHaveBeenCalledTimes(1);
+    expect(result.error.value).toBe('');
+    const [resume] = onWorkBlocked.mock.calls[0];
+    await resume();
+    expect(calls.visit.mock.calls[1].slice(0, 3)).toEqual([83, 3, false]);
+    node.value = 84; await flush();
+    await resume();
+    expect(calls.visit).toHaveBeenCalledTimes(2);
   });
   it('restores a journey after reload and can redirect to a different object', async () => {
     const point = { world_id: 1, x: 5, y: 20 };

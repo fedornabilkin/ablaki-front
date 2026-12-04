@@ -2,13 +2,14 @@ import { createRequestKey } from '@/services/requestKey';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { isAxiosError } from 'axios';
 import { command } from '@/services/api/simpleWorld';
-import { worldError } from '@/services/api/world';
+import { travelRequiredNode, worldError } from '@/services/api/world';
 
 interface Pending { path: string; body: Record<string, unknown>; key: string }
 const allowed = /^(nodes\/[1-9]\d*\/ground-(drop|pick)|markets\/[1-9]\d*\/trade|start|builds|builds\/[1-9]\d*\/(start|heartbeat|stop|cancel|settings)|objects\/[1-9]\d*\/(rename|budget|gather|repair|mining\/(start|heartbeat|stop|settings))|economy\/(food|buy-elixir|goals\/(claim|fund)))$/;
 /** Keep the same payload and key until the server has confirmed the result. */
 export function useSimpleWorldCommand(scope: Ref<string>, session: Ref<number>) {
   const busy = ref(false), error = ref(''), pending = shallowRef<Pending | null>(null);
+  const travelNode = ref<number | null>(null);
   let epoch = 0, disposed = false;
   const storageKey = () => `ablaki.simple-world.${scope.value}`;
   function persist(value: Pending | null) {
@@ -16,7 +17,7 @@ export function useSimpleWorldCommand(scope: Ref<string>, session: Ref<number>) 
   }
   async function send(value: Pending) {
     if (busy.value || disposed) return;
-    const token = epoch; busy.value = true; error.value = ''; pending.value = value; persist(value);
+    const token = epoch; busy.value = true; error.value = ''; travelNode.value = null; pending.value = value; persist(value);
     try {
       const result = await command(value.path, value.body, value.key);
       if (disposed || token !== epoch) return;
@@ -24,6 +25,7 @@ export function useSimpleWorldCommand(scope: Ref<string>, session: Ref<number>) 
     } catch (cause) {
       if (disposed || token !== epoch) return;
       error.value = worldError(cause);
+      travelNode.value = travelRequiredNode(cause);
       if (isAxiosError(cause) && cause.response && cause.response.status < 500 && ![408, 425, 429].includes(cause.response.status)) { pending.value = null; persist(null); }
     } finally { if (!disposed && token === epoch) busy.value = false; }
   }
@@ -38,7 +40,7 @@ export function useSimpleWorldCommand(scope: Ref<string>, session: Ref<number>) 
     return send({ path, body: JSON.parse(JSON.stringify(body)), key });
   }
   function restore() {
-    epoch++; busy.value = false; error.value = ''; pending.value = null;
+    epoch++; busy.value = false; error.value = ''; travelNode.value = null; pending.value = null;
     try {
       const raw = sessionStorage.getItem(storageKey()); if (!raw || raw.length > 8192) return;
       const value = JSON.parse(raw);
@@ -48,5 +50,5 @@ export function useSimpleWorldCommand(scope: Ref<string>, session: Ref<number>) 
   }
   watch([scope, session], restore, { immediate: true, flush: 'sync' });
   onScopeDispose(() => { disposed = true; epoch++; });
-  return { busy, error, pending, submit, retry: () => pending.value ? send(pending.value) : Promise.resolve(undefined) };
+  return { busy, error, travelNode, pending, submit, retry: () => pending.value ? send(pending.value) : Promise.resolve(undefined) };
 }

@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import WorldTravelNotice from './WorldTravelNotice.vue';
 import { computed, onMounted, onScopeDispose, ref, toRef, watch } from 'vue';
 import { NButton, NInputNumber, NSelect } from 'naive-ui';
 import { groundState, type GroundStack, type GroundState } from '@/services/api/worldGround';
-import { worldError } from '@/services/api/world';
+import { travelRequiredNode, worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 
 const props = defineProps<{nodeId: number; owner: number; session: number}>();
 const emit = defineEmits<{changed: []}>();
 const state = ref<GroundState | null>(null), error = ref(''), notice = ref('');
+const readTravelNode = ref<number | null>(null);
+const travelNode = computed(() => runner.travelNode.value ?? readTravelNode.value);
 const pages = ref([0]);
 const selected = ref<number | null>(null), quantity = ref<number | null>(1);
 const runner = useSimpleWorldCommand(computed(() => `${props.owner}.ground.${props.nodeId}`), toRef(props, 'session'));
@@ -37,10 +40,12 @@ async function load() {
   try {
     const result = await groundState(props.nodeId, controller.signal, pages.value[pages.value.length - 1]);
     if (controller.signal.aborted) return;
-    state.value = result;
+    state.value = result; readTravelNode.value = null;
     error.value = '';
     if (!stack.value) selected.value = null;
-  } catch (cause) { if (!controller.signal.aborted) error.value = worldError(cause); }
+  } catch (cause) {
+    if (!controller.signal.aborted) { error.value = worldError(cause); readTravelNode.value = travelRequiredNode(cause); }
+  }
   finally {
     if (request === controller && !controller.signal.aborted) { request = null; schedule(); }
   }
@@ -88,7 +93,8 @@ section.world-content-card.ground(v-if="state?.dump || state?.items.length || pa
       n-input-number(v-model:value="quantity" :precision="0" :min="1" :max="stack?.quantity || 1" :disabled="locked || !stack")
     n-button(attr-type="submit" :disabled="locked || !stack || !quantity || quantity > stack.quantity") Оставить на свалке
   p(v-if="notice" role="status") {{ notice }}
-  p(v-if="error || runner.error.value" role="alert") {{ runner.error.value || error }}
+  world-travel-notice(v-if="travelNode" :node-id="travelNode" :session="session")
+  p(v-else-if="error || runner.error.value" role="alert") {{ runner.error.value || error }}
   n-button(v-if="runner.pending.value" :disabled="runner.busy.value" @click="act()") Проверить результат
 </template>
 <style scoped>
