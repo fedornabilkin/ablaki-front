@@ -92,7 +92,8 @@ export default defineConfig(({mode}) => {
     fsModuleCache: true,
     tags: [{ name: 'slow', description: 'Rendering and broad interaction checks; required in test:full.' }],
     projects: [
-      { extends: true, test: { name: 'unit', include: ['tests/**/*.test.ts'], exclude: ['tests/**/*.slow.test.ts'], sequence: { groupOrder: 0 } } },
+      { extends: true, test: { name: 'unit', include: ['tests/**/*.test.ts'], exclude: ['tests/**/*.slow.test.ts', 'tests/**/*.view.test.ts'], setupFiles: ['./tests/unit-isolation.ts'], sequence: { groupOrder: 0 } } },
+      { extends: true, test: { name: 'views', include: ['tests/**/*.view.test.ts'] } },
       { extends: true, test: { name: 'slow', include: ['tests/**/*.slow.test.ts'], sequence: { groupOrder: 1 } } },
     ],
   },
