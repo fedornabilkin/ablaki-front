@@ -147,6 +147,7 @@ jobs:
         if: steps.plan.outputs.checks == 'true' && !steps.candidate.outputs.run
         shell: bash
         run: |
+          unset VITE_WS_URL
           if [[ "$DEPLOY_TARGET" = test && '${{ steps.plan.outputs.publish }}' = true ]]; then
             npm run test:unit -- tests/auth.test.ts tests/httpClient.test.ts
           else
