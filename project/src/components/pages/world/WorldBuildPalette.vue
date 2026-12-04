@@ -93,6 +93,7 @@ section.build-palette(aria-label="Каталог построек")
           p {{ item.description || item.name }}
           p {{ reason(item) }}
           p {{ item.material_summary || 'Материалы не нужны' }}
+          p(v-if="item.builder_elixir_used") Время с учётом одного эликсира из рюкзака.
           p Трудоёмкость: {{ formatDuration(item.build_seconds) }} реального времени работы. Владелец работает бесплатно; помощникам выделяется отдельный бюджет.
       button.build-tile.catalog-tile(type="button" :class="{ unavailable: item.compatible === false, shortage: item.compatible !== false && item.available !== true, ready: item.available === true && node.owned_by_me && writable && node.status === 'active' }" :disabled="blocked || !cell || item.available !== true" :title="reason(item)" @click="choose(item)")
         font-awesome-icon(:icon="icon(item)" aria-hidden="true")
@@ -102,6 +103,7 @@ section.build-palette(aria-label="Каталог построек")
           span.build-duration
             font-awesome-icon(icon="clock" aria-hidden="true")
             |  {{ formatDuration(item.build_seconds) }}
+          span(v-if="item.builder_elixir_used" title="Будет израсходован один эликсир") 🧪 ×1
   p.palette-empty(v-if="!loading && !filteredChoices.length") По этим фильтрам построек нет.
   build-settings-modal(v-model:show="open" :project="project" :name="name" :owner="owner" :session="session" :draft="draft" :budget-error="budgetError" :creating="runner.busy.value" :creation-error="runner.error.value" :creation-pending="!!runner.pending.value" @refresh-budget="refreshBudget" @create="create" @saved="emit('changed')")
 </template>

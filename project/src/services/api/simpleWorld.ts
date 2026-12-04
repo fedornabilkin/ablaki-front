@@ -5,7 +5,7 @@ import { record } from './world';
 export interface SimpleNode { id: number; parent_id: number | null; name: string; hierarchy_level: number; node_type: string; building_kind: string | null; owner_user_id: number | null; status: string; revision: number }
 export interface BuildResult { finished_at: number; participants: { user_id: number; name: string; owner: boolean; seconds: number; paid_cr: string }[]; labor_budget_cr: string; paid_cr: string; released_cr: string; object_price_cr: string; spent_cr: string; material_refund_percent: number }
 export interface Build { result?: BuildResult; id: number; node_id: number; owner_user_id: number; status: string; required_seconds: number; worked_seconds: number; labor_budget: string; parent_id?: number; can_reduce_budget?: boolean; minimum_labor_budget?: string; builder_limit?: number | null; job_kind?: string; initial_condition?: number; max_condition?: number; condition?: number; funding_node_id?: number; budget_available?: string; world_time_rate?: number; server_time?: number; live_work?: { accounted_at: number; last_seen_at: number }[] }
-export interface Template { id: number; name: string; description?: string; build_seconds: number; minimum_labor_budget?: string; material_summary: string; kind?: string; available?: boolean; compatible?: boolean; unavailable_reason?: string; world_build_seconds?: number; world_time_rate?: number; economy?: { profile_version: number; price_cr: string; terms_digest: string } }
+export interface Template { id: number; name: string; description?: string; build_seconds: number; minimum_labor_budget?: string; material_summary: string; kind?: string; available?: boolean; compatible?: boolean; unavailable_reason?: string; builder_elixir_used?: boolean; world_build_seconds?: number; world_time_rate?: number; economy?: { profile_version: number; price_cr: string; terms_digest: string } }
 const number = (value: unknown): number => {
   const result = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
   if (typeof result !== 'number' || !Number.isSafeInteger(result) || result < 0) throw new Error('invalid-world-response');
@@ -65,6 +65,7 @@ export async function templates(parent: number, fullCatalog = false) {
     return { id: number(row.id), compatible: row.compatible === undefined ? true : row.compatible as boolean, name: text(row.name), ...(row.description == null ? {} : { description: text(row.description) }), build_seconds: number(row.build_seconds), material_summary: text(row.material_summary), ...(row.kind === undefined ? {} : { kind: text(row.kind) }),
       ...(row.minimum_labor_budget === undefined ? {} : { minimum_labor_budget: money(row.minimum_labor_budget) }),
       ...(row.available === undefined ? {} : { available: row.available as boolean, unavailable_reason: text(row.unavailable_reason) }),
+      ...(row.builder_elixir_used === true ? { builder_elixir_used: true } : {}),
       ...(row.world_build_seconds === undefined ? {} : { world_build_seconds: number(row.world_build_seconds), world_time_rate: number(row.world_time_rate) }),
       ...(economy ? { economy: { profile_version: number(economy.profile_version), price_cr: money(economy.price_cr), terms_digest: text(economy.terms_digest) } } : {}) };
   };

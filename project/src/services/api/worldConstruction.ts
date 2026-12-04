@@ -15,7 +15,7 @@ export function parseConstructionMaterials(value: unknown) {
 export function parseConstructionSpec(value: unknown) {
   const row = record(value), delivery = row.delivery ?? 'ready';
   if (delivery !== 'ready' && delivery !== 'construction') return invalid();
-  const duration_seconds = integer(row.duration_seconds ?? 0, delivery === 'ready' ? 0 : 60, delivery === 'ready' ? 0 : 604800);
+  const duration_seconds = integer(row.duration_seconds ?? 0, delivery === 'ready' ? 0 : 1, delivery === 'ready' ? 0 : 604800);
   const materials = parseConstructionMaterials(row.materials ?? []);
   if ((delivery === 'ready' && materials.length !== 0) || (delivery === 'construction' && (!materials.length || row.cancellation !== 'full_refund_before_completion'))) invalid();
   return { delivery, duration_seconds, materials };
