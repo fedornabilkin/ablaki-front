@@ -69,6 +69,7 @@ jobs:
       VITE_WS_URL: ${{ vars[needs.configuration.outputs.ws_variable] }}
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
+      required_backend: ${{ steps.source.outputs.required_backend }}
       api_url: ${{ steps.build-config.outputs.api_url }}
       publish: ${{ steps.plan.outputs.publish }}
       base: ${{ steps.plan.outputs.base }}
@@ -85,7 +86,11 @@ jobs:
 
       - name: Record exact source commit
         id: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          api_sha=$(git show -s --format="%(trailers:key=Ablakin-Backend-$DEPLOY_TARGET,valueonly)" HEAD)
+          [[ -z "$api_sha" || "$api_sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "required_backend=$api_sha" >> "$GITHUB_OUTPUT"
 
       - name: Check out deployment automation from workflow revision
         uses: actions/checkout@v7
@@ -290,10 +295,9 @@ jobs:
               trap "rm -f -- rehearse-frontend.py frontend-deploy.sh; rmdir -- \"$tmp\"" EXIT
               tar -xf -
               python3 rehearse-frontend.py'
-      - name: Upload and activate frontend
+      - name: Stage frontend files on the server
         shell: bash
         run: |
-          started=$SECONDS
           [[ -z "$RELEASE_BASE" || "$RELEASE_BASE" =~ ^[a-f0-9]{40}$ ]]
           archive="frontend-$SOURCE_SHA.tar.gz"
           remote_dir="$DEPLOY_ROOT/incoming/$SOURCE_SHA"
@@ -308,11 +312,29 @@ jobs:
             cp deploy/frontend-stage.sh release/
             tar -C release -cf - "$archive.files.sha256" frontend-deploy.sh frontend-stage.sh | \
               ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-                "tar -xf - -C '$remote_dir' && bash '$remote_dir/frontend-stage.sh' activate '$DEPLOY_TARGET' '$DEPLOY_ROOT' '$WEB_ROOT' '$SOURCE_SHA' '$HEALTHCHECK_URL' '$RELEASE_BASE'"
+                "tar -xf - -C '$remote_dir'"
           else
             ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$remote_dir'"
             scp "${options[@]}" -P "$DEPLOY_PORT" "release/$archive" "release/$archive.sha256" release/frontend-deploy.sh "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
-            ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "bash '$remote_dir/frontend-deploy.sh' --target '$DEPLOY_TARGET' --deploy-root '$DEPLOY_ROOT' --web-root '$WEB_ROOT' --sha '$SOURCE_SHA' --base '$RELEASE_BASE' --archive '$remote_dir/$archive' --healthcheck-url '$HEALTHCHECK_URL'"
+          fi
+      - name: Confirm the paired API before switching the site
+        if: needs.frontend.outputs.required_backend != ''
+        env:
+          REQUIRED_BACKEND: ${{ needs.frontend.outputs.required_backend }}
+          GH_TOKEN: ${{ github.token }}
+        run: node deploy/wait-for-backend.mjs
+
+      - name: Upload and activate frontend
+        shell: bash
+        run: |
+          started=$SECONDS
+          [[ -z "$RELEASE_BASE" || "$RELEASE_BASE" =~ ^[a-f0-9]{40}$ ]]
+          remote_dir="$DEPLOY_ROOT/incoming/$SOURCE_SHA"
+          options=(-i "$HOME/.ssh/deploy_key" -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          if [[ "$DEPLOY_TARGET" = test ]]; then
+            ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "bash '$remote_dir/frontend-stage.sh' activate '$DEPLOY_TARGET' '$DEPLOY_ROOT' '$WEB_ROOT' '$SOURCE_SHA' '$HEALTHCHECK_URL' '$RELEASE_BASE'"
+          else
+            ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "bash '$remote_dir/frontend-deploy.sh' --target '$DEPLOY_TARGET' --deploy-root '$DEPLOY_ROOT' --web-root '$WEB_ROOT' --sha '$SOURCE_SHA' --base '$RELEASE_BASE' --archive '$remote_dir/frontend-$SOURCE_SHA.tar.gz' --healthcheck-url '$HEALTHCHECK_URL'"
           fi
           printf '### Frontend ready: `%s`\n\nPublished and HTTP checked in %s seconds. Extended tests continue separately.\n' "$SOURCE_SHA" "$((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
 
