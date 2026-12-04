@@ -2,6 +2,7 @@
     <div class="container page registration-page">
       <n-card>
         <template #header><h1>Регистрация</h1></template>
+        <p v-if="inviter">Вас приглашает {{ inviter }}. После привязки своего Telegram и первых игровых действий вы сможете получить 50 Cr и до 5 рейтинга.</p>
         <telegram-auth signup />
         <n-alert
             title="Получив халявные кредиты и Кг, потрать их с максимальной выгодой, а не как закалялась сталь."
@@ -45,6 +46,7 @@
 </template>
 
 <script>
+import { invitation } from '@/services/api/referrals';
 import TelegramAuth from '@/components/auth/TelegramAuth.vue';
 import { computed, ref } from "vue";
 import {
@@ -184,7 +186,7 @@ export default {
                     }).then((res) => {
                         notification.success({
                             title: 'Успешно',
-                            content: 'Письмо с подтверждением отправлено на Email',
+                            content: 'Аккаунт создан. Для участия в программе приглашений привяжите свой Telegram в профиле.',
                             duration: 4500,
                         });
 
@@ -204,6 +206,7 @@ export default {
         const btnEnabled = computed(() => form.value.username && form.value.email && form.value.password && form.value.passwordRepeat && form.value.rules);
 
         return {
+            inviter: invitation()?.username,
             formRef,
             form,
             rules,

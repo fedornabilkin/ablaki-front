@@ -17,6 +17,7 @@
 | Раздел | Методы |
 | --- | --- |
 | Форум | GET/POST v1/forum-theme; GET v1/forum-theme/my и /:id; GET/POST v1/forum-comment |
+| Приглашения и конкурсные ящики | `/u/:login` и `/users/referrals` используют `GET referral/wall`, `GET referral/dashboard`, `POST referral/visit`, `preference`, `handle` и `claim`. Привязка Telegram подтверждается в `/users/profile`, там же видна история. В личном списке призов показаны места и даты конкурса, после открытия — состав ящика и время получения. |
 | Участники | GET v1/users/last, v1/users/wall/:login, v1/users/profile; PATCH v1/users/wall |
 | История | GET v1/history/balance, v1/history/rating |
 | Переводы | GET/POST v1/transfer; GET v1/transfer/history; PUT/DELETE v1/transfer/:id |

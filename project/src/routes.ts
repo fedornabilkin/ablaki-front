@@ -34,7 +34,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/users/referrals', component: () => import('./components/pages/user/Referrals.vue'), meta: { requiresAuth: true } },
   { path: '/statistic', component: () => import('./components/pages/Statistics.vue') },
   { path: '/top', redirect: '/statistic' },
-  { path: '/wall/:login', component: () => import('./components/pages/user/Wall.vue') },
+  { path: '/wall/:login', alias: '/u/:login', component: () => import('./components/pages/user/Wall.vue') },
   { path: '/forum', component: () => import('./components/pages/forum/Forum.vue') },
   { path: '/forum/my', component: () => import('./components/pages/forum/Forum.vue'), meta: { requiresAuth: true } },
   { path: '/forum/read/:theme_id', component: () => import('./components/pages/forum/Read.vue') },
