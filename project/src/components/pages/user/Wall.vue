@@ -4,6 +4,8 @@ import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
 import { NAlert, NButton, NCard, NForm, NFormItem, NInput } from 'naive-ui';
 import PageHeader from '@/components/PageHeader.vue';
+import { shortWall } from '@/services/api/referrals';
+import WallInvite from './WallInvite.vue';
 import RequestState from '@/components/RequestState.vue';
 import { detail, field, date, person, mutate, errorText, type RecordData } from '@/services/api/portal';
 import { usePageRequest } from '@/hooks/usePageRequest';
@@ -11,8 +13,9 @@ import { submitShortcut } from '@/services/submitShortcut';
 const route = useRoute();
 const store = useStore();
 const login = computed(() => String(route.params.login));
-const own = computed(() => store.getters['auth/user']?.username === login.value);
-const { data, loading, error, refresh } = usePageRequest(() => detail('users/wall/' + encodeURIComponent(login.value)), null as RecordData | null, [login]);
+const short = computed(() => route.path.startsWith('/u/'));
+const { data, loading, error, refresh } = usePageRequest(() => short.value ? shortWall(login.value) : detail('users/wall/' + encodeURIComponent(login.value)), null as RecordData | null, [login, short, () => store.state.auth.revision]);
+const own = computed(() => Boolean(data.value && store.getters['auth/user']?.username === data.value.username));
 const description = ref('');
 const editing = ref(false);
 const saving = ref(false);
@@ -45,6 +48,9 @@ page-header(:page-title="login")
     n-card(v-if="data" title="Об участнике")
       p.muted В сообществе с {{ date(data.created_at) }}
       p Рейтинг: {{ field(person(data).rating) }}
+      wall-invite(:login="String(data.username)" :path="short ? '/u/' + encodeURIComponent(String(data.handle)) : '/wall/' + encodeURIComponent(login)")
+      p(v-if="typeof data.qualified_count === 'number'") Активные приглашённые: {{ data.qualified_count }}
+      p(v-if="Array.isArray(data.achievements) && data.achievements.length") Достижения: {{ data.achievements.join(', ') }}
       .wall-statistics
         n-card(title="Статистика")
           .wall-stat

@@ -7,7 +7,7 @@ import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import { faPaperPlane, faCheck, faArrowUpRightFromSquare, faCircleQuestion, faLinkSlash, faClock } from '@fortawesome/free-solid-svg-icons';
 import AppDialog from '@/components/AppDialog.vue';
 import AppPopover from '@/components/AppPopover.vue';
-import { completeTelegram, telegramConfig, telegramIdentity, unlinkTelegram, type TelegramPurpose } from '@/services/api/telegramAuth';
+import { completeTelegram, telegramConfig, telegramIdentity, unlinkTelegram, type TelegramPurpose, type BindingEvent } from '@/services/api/telegramAuth';
 import { useTelegramApproval } from '@/hooks/useTelegramApproval';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import TelegramRewardCard from './TelegramRewardCard.vue';
@@ -30,6 +30,8 @@ const unlinkPassword = ref('');
 const unlinkError = ref('');
 const unlinkBusy = ref(false);
 const unlinked = ref(false);
+const history = ref<BindingEvent[]>([]);
+const bindingEvents: Record<string, string> = { linked: 'Привязан', unlinked: 'Отвязан', legacy_binding: 'Восстановлена прежняя привязка', legacy_uncertain: 'Обнаружена прежняя привязка с неполной историей' };
 const reward = ref<TelegramReward | null>(null);
 const rewardCommand = useSimpleWorldCommand(computed(() => `${store.state.auth.user?.id ?? 0}.telegram-reward`), computed(() => store.state.auth.revision));
 const setupAbort = new AbortController();
@@ -65,6 +67,7 @@ onScopeDispose(() => setupAbort.abort());
 watch(() => store.state.auth.revision, () => {
   if (!['finishing', 'done'].includes(phase.value)) { flow.cancel(); show.value = false; }
   showUnlink.value = false; unlinkPassword.value = '';
+  history.value = [];
   reward.value = null;
 });
 async function refreshIdentity() {
@@ -73,6 +76,7 @@ async function refreshIdentity() {
     const identity = await telegramIdentity(setupAbort.signal);
     if (setupAbort.signal.aborted || revision !== store.state.auth.revision) return;
     connected.value = identity?.connected === true; connectedName.value = identity?.username ?? null;
+    history.value = identity.history ?? [];
     reward.value = identity?.reward ?? null;
   } catch { if (!setupAbort.signal.aborted && revision === store.state.auth.revision) setupError.value = 'Не удалось обновить состояние Telegram. Обновите страницу.'; }
 }
@@ -129,6 +133,10 @@ async function unlink() {
         font-awesome-icon(:icon="faPaperPlane" aria-hidden="true")
       | {{ purpose === 'link' ? 'Подключить Telegram' : 'Войти через Telegram' }}
     p.telegram-note(v-if="ready && !enabled") {{ setupError || 'Вход через Telegram пока недоступен.' }}
+  details(v-if="purpose === 'link' && history.length")
+    summary История привязок Telegram
+    ul
+      li(v-for="entry in history" :key="entry.id") {{ new Date(Number(entry.created_at) * 1000).toLocaleString('ru-RU') }} · {{ bindingEvents[entry.event] }} {{ entry.username ? '@' + entry.username : '' }}
   telegram-reward-card(v-if="purpose === 'link' && reward" :reward="reward" :busy="rewardCommand.busy.value" :disabled="!ready || (!connected && !enabled) || !!rewardCommand.pending.value" @link="open" @claim="claimReward")
   n-alert(v-if="purpose === 'link' && rewardCommand.error.value" type="warning") {{ rewardCommand.error.value }}
   n-button(v-if="purpose === 'link' && rewardCommand.pending.value" :loading="rewardCommand.busy.value" @click="claimReward") Проверить получение подарка
@@ -168,7 +176,7 @@ async function unlink() {
       n-alert(v-if="error" type="warning" role="alert") {{ error }}
   app-dialog(:show="showUnlink" title="Отвязать Telegram" icon="paper-plane" :closable="!unlinkBusy" :mask-closable="!unlinkBusy" :close-on-esc="!unlinkBusy" @update:show="closeUnlink")
     form.telegram-content(@submit.prevent="unlink")
-      p Вход через Telegram будет отключён. Ваш аккаунт и прогресс сохранятся.
+      p Вход через Telegram будет отключён. Реферальные выплаты будут приостановлены. Этот Telegram останется закреплён за вашим аккаунтом.
       p.telegram-note Подтвердите пароль аккаунта. Если вы входите только через Telegram, сначала настройте вход по паролю.
       n-input(v-model:value="unlinkPassword" type="password" placeholder="Пароль аккаунта" show-password-on="click" :disabled="unlinkBusy" :input-props="{ autocomplete: 'current-password', 'aria-label': 'Пароль аккаунта' }")
       n-alert(v-if="unlinkError" type="error" role="alert") {{ unlinkError }}
