@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the actual activation script with a loopback web root and a missing public JS file."""
-import functools
 import hashlib
 import http.server
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -32,7 +32,10 @@ def rehearsal():
         script = work/'activate.sh'
         text = Path(__file__).with_name('frontend-deploy.sh').read_text()
         script.write_text(text.replace('/opt/ablaki-frontend-test', str(deploy)).replace('/var/code/ablaki-front', str(web)))
-        site = http.server.ThreadingHTTPServer(('127.0.0.1',0), functools.partial(Site, directory=str(web)))
+        # The test VPS runs Python 3.6. Requests are sequential in this fixture.
+        original_dir = os.getcwd()
+        site = http.server.HTTPServer(('127.0.0.1',0), Site)
+        os.chdir(str(web))
         threading.Thread(target=site.serve_forever, daemon=True).start()
         try:
             def activate(sha, asset, base=''):
@@ -49,7 +52,8 @@ def rehearsal():
                 Path(str(archive)+'.sha256').write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
                 return subprocess.run(['bash', str(script), '--target','test','--deploy-root',str(deploy),'--web-root',str(web),
                                        '--sha',sha,'--base',base,'--archive',str(archive),'--healthcheck-url',
-                                       f'http://127.0.0.1:{site.server_port}'], text=True, capture_output=True, timeout=100)
+                                       f'http://127.0.0.1:{site.server_port}'], universal_newlines=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=100)
             old, new = 'a'*40, 'b'*40
             first = activate(old, 'good')
             if first.returncode:
@@ -66,6 +70,7 @@ def rehearsal():
         finally:
             site.shutdown()
             site.server_close()
+            os.chdir(original_dir)
 
 
 if __name__ == '__main__':
