@@ -50,16 +50,16 @@ export async function shortWall(name: string) {
 export type ReferralView = 'people' | 'rewards' | 'prizes';
 export interface ReferralRow {
   id?: number; user_id?: number; username?: string; level?: number; status?: string; event?: string; role?: string;
-  credits?: number; rating?: number; paid_rating?: number; due_at?: number; week?: string; place?: number;
+  credits?: number; rating?: number; paid_rating?: number; due_at?: number; week?: string; title?: string; starts_at?: number; ends_at?: number; item_names?: Record<string, string>; place?: number;
   score?: number; awarded_at?: number; claimed_at?: number; operation_id?: string; items?: Record<string, number>;
 }
 export interface ReferralDashboard {
   items: ReferralRow[]; pages: number; total: number; totals: Record<string, number>; username: string; wall_path: string;
-  enabled: boolean; verified: boolean; can_invite: boolean; has_email: boolean; inviter: string | null;
+  enabled: boolean; verified: boolean; telegram_status: 'confirmed' | 'unverified_history' | 'unlinked'; can_invite: boolean; inviter: string | null;
 }
 export async function dashboard(view: ReferralView, page: number, q: string, level: number): Promise<ReferralDashboard> {
   return (await apiClient.get(url('dashboard'), { params: { view, page, q, level } })).data;
 }
-export async function referralCommand(action: 'handle' | 'preference' | 'email' | 'verify' | 'claim', input: object) {
+export async function referralCommand(action: 'handle' | 'preference' | 'claim', input: object) {
   return (await apiClient.post(url(action), input)).data;
 }

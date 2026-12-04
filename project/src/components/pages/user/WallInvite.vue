@@ -45,7 +45,7 @@ async function share() {
 <template>
   <div class="stack">
     <template v-if="guest && available">
-      <p>После подтверждения почты, вступления в мир и трёх игровых действий новичку полагаются 50 Cr и до 5 рейтинга. Проверка занимает 48 часов.</p>
+      <p>После привязки своего Telegram, вступления в мир и трёх игровых действий новичку полагаются 50 Cr и до 5 рейтинга. Проверка занимает 48 часов.</p>
       <n-button @click="join" :loading="busy">Присоединиться по приглашению {{ login }}</n-button>
     </template>
     <n-button @click="sharing = !sharing" :aria-expanded="sharing">Поделиться стеной</n-button>
