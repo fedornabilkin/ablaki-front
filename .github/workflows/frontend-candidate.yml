@@ -18,10 +18,6 @@ jobs:
       PRODUCTION_API_URL: ${{ vars.VITE_API_URL }}
       VITE_API_URL: ${{ vars[matrix.target == 'test' && 'TEST_VITE_API_URL' || 'VITE_API_URL'] }}
       VITE_WS_URL: ${{ vars[matrix.target == 'test' && 'TEST_VITE_WS_URL' || 'VITE_WS_URL'] }}
-      VITE_WORLD_SOCKET_ORIGIN: ${{ matrix.target == 'test' && vars.TEST_VITE_API_URL || '' }}
-      VITE_CRAFT_MOCK: '0'
-      VITE_STAT_MOCK: '0'
-      VITE_CITY_MOCK: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -32,7 +28,14 @@ jobs:
       - id: package
         run: node deploy/frontend-package.mjs name
       - working-directory: project
-        run: npm ci && npm run test:full && npm run build
+        run: npm ci && env -u VITE_WS_URL npm run test:full
+      - working-directory: project
+        env:
+          VITE_WORLD_SOCKET_ORIGIN: ${{ matrix.target == 'test' && vars.TEST_VITE_API_URL || '' }}
+          VITE_CRAFT_MOCK: '0'
+          VITE_STAT_MOCK: '0'
+          VITE_CITY_MOCK: '0'
+        run: npm run build
       - run: |
           node deploy/frontend-package.mjs pack project/dist release
           node deploy/frontend-package.mjs verify release
