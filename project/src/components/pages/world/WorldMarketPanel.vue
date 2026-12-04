@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldTravelNotice from './WorldTravelNotice.vue';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { NAlert, NButton, NInput, NInputNumber, NSpin } from 'naive-ui';
 import AppPopover from '@/components/AppPopover.vue';
@@ -51,13 +52,14 @@ world-panel.market-panel(aria-label="Городской рынок")
     n-button(size="small" :disabled="waiting" @click="load" aria-label="Обновить рынок")
       template(#icon)
         font-awesome-icon(icon="sync-alt")
-  p(v-if="!isHere") Чтобы купить или продать товар, дойдите до рынка.
+  world-travel-notice(v-if="!isHere && writable" :node-id="nodeId" :session="session" message="Для сделки дойдите до рынка.")
   .market-toolbar
     .market-modes(role="group" aria-label="Направление торговли")
       n-button(:type="direction === 'buy' ? 'primary' : 'default'" :aria-pressed="direction === 'buy'" @click="direction = 'buy'") Купить
       n-button(:type="direction === 'sell' ? 'primary' : 'default'" :aria-pressed="direction === 'sell'" @click="direction = 'sell'") Продать
     n-input.market-search(v-model:value="search" placeholder="Найти ресурс" :input-props="{ 'aria-label': 'Найти ресурс на рынке' }" clearable)
-  n-alert(v-if="error || runner.error.value" type="error") {{ error || runner.error.value }}
+  world-travel-notice(v-if="isHere && runner.error.value && runner.travelNode.value" :node-id="runner.travelNode.value" :session="session")
+  n-alert(v-else-if="error || (runner.error.value && !runner.travelNode.value)" type="error") {{ error || runner.error.value }}
   n-spin(v-if="loading && !state" size="small")
   template(v-if="state")
     .market-caption

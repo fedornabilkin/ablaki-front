@@ -37,7 +37,7 @@ function priceText(amount: string): string {
   return amount.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', ',') + ' Cr';
 }
 
-/** Narrate the visible fact in the historical present. Keep the same reading on replay. */
+/** Narrate the visible fact in the past tense. Keep the same reading on replay. */
 export function narrateActivity(event: Activity): string {
   const place = event.node_name ? `«${event.node_name}»` : '';
   const traveler = event.actor?.name || 'Путник';
@@ -58,32 +58,34 @@ export function narrateActivity(event: Activity): string {
       return `${traveler} ${actions[event.action ?? ''] ?? 'занимается делами'}${place ? ' · ' + place : ''}.`;
     }
     case 'world.supply.gathered':
-      return `${traveler} пополняет дорожные припасы${place ? ' на стоянке ' + place : ''}.${contents ? ' В рюкзаке прибавилось запасов — ' + contents + '.' : ''}`;
+      return `${traveler} пополнил дорожные припасы${place ? ' на стоянке ' + place : ''}.${contents ? ' В рюкзаке прибавилось запасов — ' + contents + '.' : ''}`;
     case 'world.dump.scavenged':
-      return `${traveler} перебирает вещи на общественной свалке.${contents ? ' Среди них есть находка — ' + contents + '.' : ''}`;
+      return `${traveler} перебрал вещи на общественной свалке.${contents ? ' Среди них нашлась добыча — ' + contents + '.' : ''}`;
     case 'world.item.found':
-      return `${traveler} замечает находку${place ? ' у места ' + place : ' в пути'}.${contents ? ' Теперь в рюкзаке — ' + contents + '.' : ''}`;
+      return `${traveler} заметил находку${place ? ' у места ' + place : ' в пути'}.${contents ? ' В рюкзаке нашлось место для добычи — ' + contents + '.' : ''}`;
     case 'world.item.left':
-      return `${traveler} замечает на земле находку${place ? ' у места ' + place : ''}. В рюкзаке тесно${contents ? ', и на земле остаётся добыча — ' + contents : ', и находку приходится оставить'}.`;
+      return `${traveler} заметил на земле находку${place ? ' у места ' + place : ''}. В рюкзаке не хватило места${contents ? ', и на земле осталась добыча — ' + contents : ', и находку пришлось оставить'}.`;
     case 'world.item.lost':
-      return `${traveler} теряет часть поклажи${place ? ' по дороге к месту ' + place : ' в пути'}.${contents ? ' Там, где закончился путь, осталась потеря — ' + contents + '.' : ''}`;
+      return `${traveler} потерял часть поклажи${place ? ' по дороге к месту ' + place : ' в пути'}.${contents ? ' На дороге осталась часть груза — ' + contents + '.' : ''}`;
     case 'world.character.arrived':
     case 'world.character.departed': {
       const camp = /^стоянка(\s.*|$)/iu.exec(event.node_name ?? '');
       if (event.type === 'world.character.departed') {
         const behind = camp ? 'стоянку' + camp[1] : place || 'место привала';
-        return `${traveler} оставляет позади ${behind}.`;
+        return `${traveler} оставил позади ${behind}.`;
       }
-      if (camp) return `На стоянку${camp[1]} приходит ${traveler}.`;
-      if (!place) return `${traveler} добирается до места назначения.`;
-      return alternate ? `${place} встречает путника по имени ${traveler}.` : `${traveler} добирается до цели — ${place}.`;
+      if (camp) return `${traveler} добрался до стоянки${camp[1]}.`;
+      const dwelling = /^жилище(\s+№\s*\d+)?$/iu.exec(event.node_name ?? '');
+      if (dwelling) return `${traveler} добрался до жилища${dwelling[1] ?? ''}.`;
+      if (!place) return `${traveler} добрался до места назначения.`;
+      return alternate ? `Для путника по имени ${traveler} дорога закончилась у цели — ${place}.` : `${traveler} добрался до цели — ${place}.`;
     }
     case 'world.build.hiring':
     case 'world.repair.hiring': {
       const location = place ? ` ${place}` : '';
-      const opening = event.type === 'world.build.hiring' ? `На стройке${location} ждут тех, кто готов взяться за работу.`
-        : `Для ремонта${location} ищут умелые руки.`;
-      const pay = event.labor_budget ? ` На всех отложено ${priceText(event.labor_budget)}. Каждый получит долю за свой труд.` : '';
+      const opening = event.type === 'world.build.hiring' ? `На стройке${location} объявили набор рабочих.`
+        : `Для ремонта${location} позвали мастеров.`;
+      const pay = event.labor_budget ? ` На оплату труда отложили ${priceText(event.labor_budget)}. Долю каждого определял его труд.` : '';
       return opening + pay;
     }
     case 'world.mine.stock-arrived': {
@@ -99,16 +101,16 @@ export function narrateActivity(event: Activity): string {
       return `${venue} накрыли столы${meal ? ' к ' + meal : ''}.${menu}`;
     }
     case 'world.market.opened':
-      return 'В городе открывается рынок. Торговец уже за прилавком и ждёт первых покупателей.';
+      return 'В городе открылся рынок. Торговец занял место за прилавком в ожидании первых покупателей.';
     case 'world.market.restocked':
       return `На городской рынок привезли товар.${contents ? ' На прилавках — ' + contents + '.' : ''}`;
     case 'world.market.bought':
-      return `${traveler} забирает покупку с прилавка.${contents ? ' В свёртке — ' + contents + '.' : ''}`;
+      return `${traveler} забрал покупку с прилавка.${contents ? ' В свёртке — ' + contents + '.' : ''}`;
     case 'world.market.sold':
-      return `${traveler} продаёт товар на рынке.${contents ? ' На прилавке теперь — ' + contents + '.' : ''}`;
+      return `${traveler} продал товар на рынке.${contents ? ' На прилавке теперь — ' + contents + '.' : ''}`;
     case 'world.sale.listed': {
       const resource = event.resource?.name || event.resource?.code;
-      const offer = resource && event.unit_price ? ` Теперь здесь можно купить «${resource}». За штуку просят ${priceText(event.unit_price)}.` : '';
+      const offer = resource && event.unit_price ? ` На прилавок лёг товар — «${resource}». За штуку просили ${priceText(event.unit_price)}.` : '';
       return `На складе${place ? ' ' + place : ''} выставили на продажу новую партию.${offer}`;
     }
     case 'world.source.completed': {
@@ -116,20 +118,20 @@ export function narrateActivity(event: Activity): string {
       const result = contents ? ` На этот раз добыча — ${contents}.` : '';
       if (!who) return `Работа ${site} завершена.${result}`;
       return (alternate
-        ? `${who} заканчивает работу ${site}.`
-        : `Работу ${site} завершает ${who}.`) + result;
+        ? `${who} закончил работу ${site}.`
+        : `Работу ${site} завершил ${who}.`) + result;
     }
     case 'world.mining.completed':
       return (alternate
-        ? `Из шахты${place ? ' ' + place : ''} поступает новая партия сырья.`
-        : `В шахте${place ? ' ' + place : ''} готова очередная партия сырья.`) + (contents ? ` В ней — ${contents}.` : '');
+        ? `Из шахты${place ? ' ' + place : ''} поступила новая партия сырья.`
+        : `В шахте${place ? ' ' + place : ''} подготовили очередную партию сырья.`) + (contents ? ` В ней — ${contents}.` : '');
     case 'world.construction.finished':
-      if (!place) return 'Там, где шла стройка, теперь стоит новая постройка.';
-      return alternate ? `Там, где шла стройка, теперь стоит ${place}.` : `Стройка подошла к концу. Так в мире появляется ${place}.`;
+      if (!place) return 'Рабочие закончили стройку, и на карте появилась новая постройка.';
+      return alternate ? `У стройки больше не слышалось стука молотков. На карте появилась новая постройка — ${place}.` : `Стройка подошла к концу. На карте появилась новая постройка — ${place}.`;
     case 'world.construction.started':
-      return place ? `На карте появляется новая стройплощадка — ${place}.` : 'На карте появляется новая стройплощадка.';
+      return place ? `На карте появилась новая стройплощадка — ${place}.` : 'На карте появилась новая стройплощадка.';
     case 'world.repair.started':
-      return place ? `Пришло время привести в порядок ${place}. Здесь открыт заказ на работы.` : 'Открыт новый заказ на ремонт.';
+      return place ? `Пришло время привести в порядок ${place}. Здесь открыли заказ на работы.` : 'В мире открыли новый заказ на ремонт.';
     case 'world.building.repaired':
       return place ? `Ремонт позади. ${place} снова в порядке.` : 'Ремонт позади. Прочность объекта восстановлена.';
     case 'world.crop.dig':

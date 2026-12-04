@@ -18,7 +18,7 @@ const state = () => ({ nodeId: 12, serverTime: 1000, used: false, current: { cod
 let app: { unmount: () => void } | undefined;
 beforeEach(() => {
   vi.useFakeTimers(); vi.resetAllMocks();
-  mocks.runner = { busy: ref(false), pending: ref(null), error: ref(''), submit: vi.fn(), retry: vi.fn() };
+  mocks.runner = { busy: ref(false), travelNode: ref(null), pending: ref(null), error: ref(''), submit: vi.fn(), retry: vi.fn() };
   mocks.load.mockResolvedValue(state());
 });
 afterEach(() => { app?.unmount(); app = undefined; vi.useRealTimers(); });

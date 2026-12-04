@@ -1,9 +1,12 @@
-import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
+import { isAxiosError } from 'axios';
+import { computed, onScopeDispose, ref, watch, type InjectionKey, type Ref } from 'vue';
 import { loadPresence, parsePresence, visitNode, type CharacterLocation, type Destination } from '@/services/api/worldPresence';
 import { worldError } from '@/services/api/world';
 import { subscribeSocket } from '@/services/worldSocket';
 
-export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { enter?: boolean } = {}) {
+type WorkBlockHandler = (resume: () => Promise<void>) => Promise<boolean>;
+
+export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { enter?: boolean; onWorkBlocked?: WorkBlockHandler } = {}) {
   const enabled = ref(false), groundEnabled = ref(false), counts = ref<Record<number, number>>({}), current = ref<CharacterLocation | null>(null);
   const destination = ref<Destination | null>(null), serverTime = ref<number>(), busy = ref(false);
   const commandError = ref(''), readError = ref('');
@@ -38,7 +41,13 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
       try {
         const moved = await visitNode(id, current.value.revision, false, signal);
         if (token === generation && (!current.value || moved.revision >= current.value.revision)) current.value = moved;
-      } catch (cause) { if (token === generation) commandError.value = worldError(cause); }
+      } catch (cause) {
+        if (token !== generation) return;
+        const blocked = isAxiosError(cause) && cause.response?.data?.code === 'WORK_IN_PROGRESS';
+        const resume = async () => { if (token === generation) await depart(); };
+        const shown = blocked && await options.onWorkBlocked?.(resume);
+        if (!shown && token === generation) commandError.value = worldError(cause);
+      }
       finally {
         if (token === generation) { busy.value = false; await refresh(true); }
       }
@@ -83,3 +92,10 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
   onScopeDispose(() => { generation++; unsubscribe(); controller?.abort(); clearTimeout(timer); clearTimeout(arrival); });
   return { enabled, groundEnabled, counts, current, destination, serverTime, busy, error, go: () => depart() };
 }
+
+export const worldTravelKey: InjectionKey<{
+  node: Ref<number | null>;
+  label: Ref<string>;
+  presence: ReturnType<typeof useWorldPresence>;
+  onWorkBlocked?: WorkBlockHandler;
+}> = Symbol('worldTravel');

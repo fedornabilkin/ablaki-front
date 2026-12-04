@@ -8,7 +8,7 @@ import { parseActivity } from '../src/services/api/worldActivity';
 const calls = vi.hoisted(() => ({ load: vi.fn(), submit: vi.fn() }));
 vi.mock('../src/services/api/worldGround', () => ({ groundState: calls.load }));
 vi.mock('../src/hooks/useSimpleWorldCommand', () => ({ useSimpleWorldCommand: () => ({
-  busy: ref(false), error: ref(''), pending: ref(null), submit: calls.submit,
+  busy: ref(false), travelNode: ref(null), error: ref(''), pending: ref(null), submit: calls.submit,
 }) }));
 vi.mock('naive-ui', () => {
   const block = (tag: string) => ({ setup: (_: unknown, { slots, attrs }: any) => () => h(tag, attrs, slots.default?.()) });
@@ -70,6 +70,6 @@ describe('public ground', () => {
     const event = parseActivity({ id: 'evt', cursor: 9, version: 1, type: 'world.dump.scavenged', server_time: 100,
       node_id: 11, world_id: 1, node_name: 'Общественная свалка', actor: { id: 9, name: 'demix' },
       items: [{ code: 'classic-plank', name: 'Доска', quantity: 2 }] });
-    expect(narrateActivity(event)).toContain('demix перебирает вещи на общественной свалке');
+    expect(narrateActivity(event)).toContain('demix перебрал вещи на общественной свалке');
   });
 });
