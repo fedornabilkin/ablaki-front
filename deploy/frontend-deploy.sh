@@ -174,6 +174,7 @@ publish_release() {
   source_dir="$1"
   rsync \
     --archive \
+    --checksum \
     --delete-after \
     --delay-updates \
     --exclude='.well-known/' \
