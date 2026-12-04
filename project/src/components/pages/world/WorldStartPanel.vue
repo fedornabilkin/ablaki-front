@@ -68,6 +68,9 @@ world-panel.world-start(v-if="error || runner.error.value || runner.pending.valu
         p(v-if="node.type !== 'SETTLEMENT' && !funding.settlements?.length") В этом регионе пока нет городов для заселения.
     template(v-if="node.type === 'SETTLEMENT'")
       router-link(v-if="funding?.available === false && node.parent_id" :to="`/world/nodes/${node.parent_id}`") Выбрать другое поселение →
+      p
+        font-awesome-icon(icon="hammer" aria-hidden="true")
+        |  На первую стоянку автоматически уйдёт один стартовый эликсир.
       n-button.start-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="!writable || !!runner.pending.value" :loading="runner.busy.value" @click="act('start')")
         template(#icon)
           font-awesome-icon(icon="house" aria-hidden="true")
