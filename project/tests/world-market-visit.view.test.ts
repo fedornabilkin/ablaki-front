@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { h, ref } from 'vue';
+import WorldTravel from '../src/components/pages/world/WorldTravel.vue';
+import WorldTravelNotice from '../src/components/pages/world/WorldTravelNotice.vue';
 import WorldMarketPanel from '../src/components/pages/world/WorldMarketPanel.vue';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import { worldMapIcon } from '../src/entities/world/types';
@@ -11,13 +13,18 @@ vi.mock('../src/services/api/worldMarket', async importOriginal => ({
   ...await importOriginal<typeof import('../src/services/api/worldMarket')>(), loadMarket: calls.load,
 }));
 vi.mock('../src/hooks/useSimpleWorldCommand', () => ({ useSimpleWorldCommand: () => ({
-  busy: ref(false), error: ref(''), pending: ref(null), submit: calls.submit,
+  busy: ref(false), travelNode: ref(null), error: ref(''), pending: ref(null), submit: calls.submit,
 }) }));
 vi.mock('naive-ui', async importOriginal => {
   const block = (tag: string) => ({ setup: (_: unknown, { slots, attrs }: any) => () => h(tag, attrs, slots.default?.()) });
-  return { ...await importOriginal<typeof import('naive-ui')>(), NSpin: block('span'), NButton: block('button'), NInputNumber: block('input'), NInput: block('input'),
+  return { ...await importOriginal<typeof import('naive-ui')>(), NAlert: block('aside'), NSpin: block('span'), NButton: block('button'), NInputNumber: block('input'), NInput: block('input'),
     NPopover: { setup: (_: unknown, { slots, attrs }: any) => () => h('aside', [slots.trigger?.(), attrs.show && slots.default?.()]) } };
 });
+vi.mock('../src/hooks/useWorldPresence', () => ({
+  worldTravelKey: Symbol(), useWorldPresence: () => ({ current: ref(null), error: ref('') }),
+}));
+clientView(WorldTravelNotice, 'components/pages/world/WorldTravelNotice.vue');
+clientView(WorldTravel, 'components/pages/world/WorldTravel.vue');
 clientView(WorldMarketPanel, 'components/pages/world/WorldMarketPanel.vue');
 
 describe('city market building', () => {
@@ -49,7 +56,7 @@ describe('city market building', () => {
     expect(worldMapIcon({ type: 'BUILDING' })).toBe('house');
     const fact = { id: 'm', cursor: 9, version: 1, server_time: 100, node_id: 72, world_id: 1,
       node_name: 'Городской рынок', actor: { id: 8, name: 'demix' }, items: [{ code: 'stone', name: 'Камень', quantity: 2 }] };
-    for (const [type, text] of [['opened', 'открывается рынок'], ['restocked', 'два камня'], ['bought', 'demix забирает покупку'], ['sold', 'demix продаёт товар']]) {
+    for (const [type, text] of [['opened', 'открылся рынок'], ['restocked', 'два камня'], ['bought', 'demix забрал покупку'], ['sold', 'demix продал товар']]) {
       expect(narrateActivity(parseActivity({ ...fact, type: 'world.market.' + type }))).toContain(text);
     }
   });

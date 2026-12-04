@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldTravelNotice from './WorldTravelNotice.vue';
 import WorldCredits from './WorldCredits.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldPanel from './WorldPanel.vue';
@@ -148,7 +149,8 @@ world-panel.build-information(inset v-if="resultVisible || !project || project.s
       p Время учитывается, пока эта страница открыта и есть связь с сервером.
       p После обрыва связи учитывается не больше 60 дополнительных секунд.
   n-alert(closable v-if="error" type="error") {{ error }}
-  n-alert(closable v-if="runner.error.value" type="error") {{ runner.error.value }}
+  world-travel-notice(v-if="runner.error.value && runner.travelNode.value" :node-id="runner.travelNode.value" :session="session")
+  n-alert(closable v-else-if="runner.error.value" type="error") {{ runner.error.value }}
   n-button(:theme-overrides="worldActionButtonTheme" v-if="uncertain" :loading="busy" @click="retry") Повторить запрос
   n-spin(v-if="loading && !project" size="small" aria-label="Загрузка строительства")
   template(v-else-if="project && project.status === 'building'")

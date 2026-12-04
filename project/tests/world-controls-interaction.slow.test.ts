@@ -129,7 +129,7 @@ beforeEach(() => {
   mocks.housing.mockResolvedValue({supported: false, active: false, writable: false, place: null, lodging: null, current: null, nightsEnabled: true});
   mocks.budget.mockResolvedValue({ available: '0.0000', reserved: '0.0000' });
   mocks.explorer.mockResolvedValue(null);
-  mocks.runner = markRaw({ busy: ref(false), pending: ref(null), error: ref(''), submit: vi.fn().mockResolvedValue(undefined), submitTransfer: vi.fn().mockResolvedValue(undefined), retry: vi.fn() });
+  mocks.runner = markRaw({ busy: ref(false), travelNode: ref(null), pending: ref(null), error: ref(''), submit: vi.fn().mockResolvedValue(undefined), submitTransfer: vi.fn().mockResolvedValue(undefined), retry: vi.fn() });
   mocks.route = reactive({ path: '/world/workspace/1', params: { id: '1' }, query: {} });
   mocks.push.mockImplementation(async value => { if (typeof value === 'object') mocks.route.query = value.query; });
 });
@@ -149,7 +149,7 @@ it('renders one plain-text row per event with a timestamp and an icon to change 
     const view = mount(WorldActivityPanel, () => ({ nodeId: 4, session: 1, owner: 7 }));
     await flushView();
     const narrative = findView(view.root, n => n.props.class === 'event-story' && viewText(n).includes('demix'))!;
-    expect(viewText(narrative)).toContain('<b>demix</b> заканчивает работу');
+    expect(viewText(narrative)).toContain('<b>demix</b> закончил работу');
     expect(narrative.props.innerHTML).toBeUndefined();
     expect(findView(view.root, n => n.tag === 'ol')!.children.filter(n => n.tag === 'li')).toHaveLength(3);
     expect(findView(view.root, n => n.tag === 'time')!.props.datetime).toBe(new Date(102000).toISOString());
@@ -182,7 +182,7 @@ it('shows live public stories immediately and fades them only after a visible re
       node_id: 4, world_id: 1, node_name: 'Стоянка бота', actor: { id: 2, name: 'demix' }, items: [] }] };
     receive(batch); await flushView();
     const row = findView(view.root, n => n.tag === 'li')!;
-    expect(viewText(row)).toContain('На стоянку бота приходит demix.');
+    expect(viewText(row)).toContain('demix добрался до стоянки бота.');
     const startOfStory = findView(row, n => n.tag === 'time')!;
     expect(observe).toHaveBeenCalledWith(startOfStory);
     await vi.advanceTimersByTimeAsync(2000);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldTravelNotice from './WorldTravelNotice.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldPanel from './WorldPanel.vue';
 import WorldStat from './WorldStat.vue';
@@ -50,7 +51,8 @@ world-panel.kitchen-panel(:aria-label="state?.offer ? 'Меню столовой
     world-help-hint(label="Расписание питания")
       p Завтрак 06:00–10:00 · обед 12:00–16:00 · ужин 18:00–22:00, время Москвы.
       p Один приём пищи в каждом окне на всех кухнях мира. Блюда из рюкзака здесь восстанавливают больше здоровья. Ограничение повторов еды из рюкзака не применяется, пищевое расстройство и ночная болезнь сохраняются до выздоровления.
-  n-alert(closable v-if="error || runner.error.value" type="error") {{ error || runner.error.value }}
+  world-travel-notice(v-if="runner.error.value && runner.travelNode.value" :node-id="runner.travelNode.value" :session="session")
+  n-alert(closable v-else-if="error || runner.error.value" type="error") {{ error || runner.error.value }}
   n-button(v-if="error" :disabled="loading" @click="load") Повторить загрузку кухни
   n-spin(v-if="loading && !state" size="small")
   template(v-if="state")

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldTravelNotice from './WorldTravelNotice.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldPanel from './WorldPanel.vue';
 import WorldDisclosure from './WorldDisclosure.vue';
@@ -126,7 +127,8 @@ world-panel.mining-panel(inset aria-label="Получение ресурсов")
     .mining-quota-loading(v-else role="status")
       n-spin(size="small")
       span Загружаем лимит добычи…
-  n-alert(closable v-if="error || runner.error.value" type="error") {{ error || runner.error.value }}
+  world-travel-notice(v-if="runner.error.value && runner.travelNode.value" :node-id="runner.travelNode.value" :session="session")
+  n-alert(closable v-else-if="error || runner.error.value" type="error") {{ error || runner.error.value }}
   n-button(v-if="error" size="small" :loading="reading" :disabled="reading || runner.busy.value || !!runner.pending.value" @click="load") Обновить состояние
   n-alert(v-if="saved" type="success" closable @close="saved = ''") {{ saved }}
   world-disclosure.mine-employment(v-if="state?.employment?.owner" label="Работа для других игроков" icon="users")

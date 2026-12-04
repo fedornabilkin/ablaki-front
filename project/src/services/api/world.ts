@@ -235,6 +235,13 @@ export async function previewWorldJoin(settlement: number) { return parseWorldQu
 export function isClosedTestError(cause: unknown): boolean {
   return isAxiosError(cause) && cause.response?.data?.code === 'CLOSED_TEST_ACCESS_REQUIRED';
 }
+export function travelRequiredNode(cause: unknown): number | null {
+  if (!isAxiosError(cause)) return null;
+  const data = cause.response?.data;
+  if (data?.code !== 'TRAVEL_REQUIRED' && data?.code !== 'MARKET_VISIT_REQUIRED') return null;
+  const id = data.details?.node_id;
+  return Number.isSafeInteger(id) && id > 0 && id <= 2147483647 ? id : null;
+}
 export function worldError(cause: unknown): string {
   if (isAxiosError(cause)) {
     const data = cause.response?.data;
