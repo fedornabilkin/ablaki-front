@@ -1,3 +1,4 @@
+import { invitePayload, clearInvitation } from './api/referrals';
 import {apiClient as axios} from "@/services/httpClient";
 import config from "../config/config";
 // TODO(stat-mock): убрать импорт и ветку в saveWall после подключения бэка
@@ -31,8 +32,9 @@ export const loginKey = async (key) => {
 
 export const registration = async (username, email, password) => {
     return new Promise((resolve, reject) => {
-        axios.post(`${baseUrl}registration`, { username, email, password }).then(res => {
-            if (!res.data.errors) {
+        axios.post(`${baseUrl}registration`, { username, email, password, ...invitePayload() }).then(res => {
+            if (res.data.result === true) {
+                clearInvitation();
                 resolve(res.data);
             } else {
                 reject(res.data);

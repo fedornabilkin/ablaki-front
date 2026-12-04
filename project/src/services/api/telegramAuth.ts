@@ -1,4 +1,5 @@
 import { apiClient } from '@/services/httpClient';
+import { invitePayload, clearInvitation } from './referrals';
 import config from '@/config/config';
 import { parseTelegramReward, type TelegramReward } from './telegramReward';
 
@@ -31,7 +32,8 @@ export const startTelegram = async (purpose: TelegramPurpose, allowSignup: boole
 export const pollTelegram = async (proof: TelegramProof, signal?: AbortSignal): Promise<TelegramStatus> => (await apiClient.post(url('status'), proof, { signal })).data.request;
 export const cancelTelegram = async (proof: TelegramProof) => apiClient.post(url('cancel'), proof, { timeout: 5000 });
 export const completeTelegram = async (proof: TelegramProof, signal?: AbortSignal) => {
-  const response = await apiClient.post(url('complete'), proof, { signal });
+  const response = await apiClient.post(url('complete'), { ...proof, ...invitePayload() }, { signal });
   if (signal?.aborted) throw new Error('Вход отменён.');
+  if (response.data.token) clearInvitation();
   return response.data;
 };
