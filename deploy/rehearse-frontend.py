@@ -12,11 +12,14 @@ import time
 
 
 class Site(http.server.SimpleHTTPRequestHandler):
+    failed_assets = 0
+
     def log_message(self, *_):
         pass
 
     def do_GET(self):
         if self.path == '/assets/broken.js':
+            Site.failed_assets += 1
             self.send_error(503)
             return
         super().do_GET()
@@ -44,6 +47,9 @@ def rehearsal():
                 (src/'index.html').write_text(f'<script type="module" src="/assets/{asset}.js"></script>')
                 (src/'assets'/f'{asset}.js').write_text(f'console.log("{asset}")')
                 (src/'deploy-version.txt').write_text(sha+'\n')
+                # SHA markers have identical length. Reproduce same-second timestamps too.
+                for file in [src/'index.html', src/'deploy-version.txt']:
+                    os.utime(str(file), (1000000000, 1000000000))
                 incoming = deploy/'incoming'/sha
                 incoming.mkdir(parents=True)
                 archive = incoming/f'{sha}.tar.gz'
@@ -60,7 +66,7 @@ def rehearsal():
                 raise RuntimeError(first.stderr)
             start = time.monotonic()
             failed = activate(new, 'broken', old)
-            if not failed.returncode or 'Rolling back' not in failed.stdout:
+            if not failed.returncode or 'Rolling back' not in failed.stdout or Site.failed_assets != 1:
                 raise RuntimeError('Expected automatic rollback: '+failed.stdout+failed.stderr)
             if (web/'deploy-version.txt').read_text().strip() != old or (deploy/'releases'/'.current').read_text().strip() != old:
                 raise RuntimeError('Active version marker was not restored')
