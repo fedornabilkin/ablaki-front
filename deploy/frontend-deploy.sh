@@ -174,6 +174,7 @@ publish_release() {
   source_dir="$1"
   rsync \
     --archive \
+    --checksum \
     --delete-after \
     --delay-updates \
     --exclude='.well-known/' \
@@ -230,6 +231,16 @@ for _ in $(seq 1 12); do
   sleep 5
 done
 [ "$application_ready" -eq 1 ] || die 'Frontend health check failed'
+
+# The version marker alone can succeed when a proxy still serves old HTML or JS.
+asset=$(grep -oE 'src="/assets/[A-Za-z0-9._/-]+\.js"' "$release/index.html" | sed -n '1{s/^src="//;s/"$//;p;}')
+[[ "$asset" == /assets/* && "$asset" != *..* && -f "$release$asset" ]] || die 'Missing entry script'
+public_url=${healthcheck_url%/}
+public_html=$(curl --fail --silent --show-error --compressed --max-time 8 "$public_url/?deploy=$sha")
+[[ "$public_html" == *"src=\"$asset\""* ]] || die 'Public SPA references a different entry script'
+expected_hash=$(sha256sum < "$release$asset")
+public_hash=$(curl --fail --silent --show-error --compressed --max-time 8 "$public_url$asset" | sha256sum)
+[[ "$public_hash" == "$expected_hash" ]] || die 'Public entry script differs from the release'
 
 temporary_marker="$state_dir/.current-$sha"
 printf '%s\n' "$sha" > "$temporary_marker"

@@ -66,11 +66,14 @@ jobs:
       DEPLOY_TARGET: ${{ needs.configuration.outputs.target }}
       VITE_API_URL: ${{ vars[needs.configuration.outputs.api_variable] }}
       PRODUCTION_API_URL: ${{ vars.VITE_API_URL }}
+      VITE_WS_URL: ${{ vars[needs.configuration.outputs.ws_variable] }}
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
+      required_backend: ${{ steps.source.outputs.required_backend }}
       api_url: ${{ steps.build-config.outputs.api_url }}
       publish: ${{ steps.plan.outputs.publish }}
       base: ${{ steps.plan.outputs.base }}
+      rehearse: ${{ steps.rehearsal.outputs.enabled }}
     defaults:
       run:
         working-directory: project
@@ -83,7 +86,11 @@ jobs:
 
       - name: Record exact source commit
         id: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          api_sha=$(git show -s --format="%(trailers:key=Ablakin-Backend-$DEPLOY_TARGET,valueonly)" HEAD)
+          [[ -z "$api_sha" || "$api_sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "required_backend=$api_sha" >> "$GITHUB_OUTPUT"
 
       - name: Check out deployment automation from workflow revision
         uses: actions/checkout@v7
@@ -108,14 +115,40 @@ jobs:
           FORCE_FULL: ${{ inputs.force_full }}
           GH_TOKEN: ${{ github.token }}
 
+      - name: Find a prepared package for the selected source and environment
+        if: steps.plan.outputs.publish == 'true' && !inputs.force_full
+        id: candidate
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node ../automation/deploy/frontend-package.mjs lookup
+
+      - name: Download the checked candidate
+        if: steps.candidate.outputs.run != ''
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.candidate.outputs.run }}
+          name: ${{ steps.candidate.outputs.name }}
+          path: release
+
       - name: Install dependencies
-        if: steps.plan.outputs.checks == 'true'
+        if: steps.plan.outputs.checks == 'true' && !steps.candidate.outputs.run
         run: npm ci
 
       - name: Check deployment script syntax
         run: |
           bash -n ../automation/deploy/frontend-deploy.sh
           bash -n ../automation/deploy/frontend-stage.sh
+
+      - name: Select rollback rehearsal for changes to activation
+        id: rehearsal
+        env:
+          BASE: ${{ steps.plan.outputs.base }}
+        run: |
+          if [[ -z "$BASE" ]] || ! git diff --quiet "$BASE" HEAD -- ../deploy/frontend-deploy.sh ../deploy/rehearse-frontend.py; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Test deployment targets and URL validation
         run: node --test ../automation/deploy/*.test.mjs
@@ -126,9 +159,10 @@ jobs:
         run: node ../automation/deploy/deployment-target.mjs validate-build
 
       - name: Run mandatory unit tests (full suite before production)
-        if: steps.plan.outputs.checks == 'true'
+        if: steps.plan.outputs.checks == 'true' && !steps.candidate.outputs.run
         shell: bash
         run: |
+          unset VITE_WS_URL
           if [[ "$DEPLOY_TARGET" = test && '${{ steps.plan.outputs.publish }}' = true ]]; then
             npm run test:unit -- tests/auth.test.ts tests/httpClient.test.ts
           else
@@ -136,7 +170,7 @@ jobs:
           fi
 
       - name: Build frontend
-        if: steps.plan.outputs.checks == 'true'
+        if: steps.plan.outputs.checks == 'true' && !steps.candidate.outputs.run
         run: npm run build
         env:
           VITE_CRAFT_MOCK: '0'
@@ -145,12 +179,24 @@ jobs:
           VITE_WS_URL: ${{ vars[needs.configuration.outputs.ws_variable] }}
           VITE_WORLD_SOCKET_ORIGIN: ${{ needs.configuration.outputs.target == 'test' && env.VITE_API_URL || '' }}
 
+      - name: Package locally built frontend
+        if: steps.plan.outputs.publish == 'true' && !steps.candidate.outputs.run
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: node ../automation/deploy/frontend-package.mjs pack dist ../release
+
+      - name: Verify the selected archive
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: node ../automation/deploy/frontend-package.mjs verify ../release
+
       - name: Upload frontend artifact
         if: steps.plan.outputs.publish == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: frontend-${{ needs.configuration.outputs.target }}-${{ steps.source.outputs.sha }}
-          path: project/dist
+          path: release
           if-no-files-found: error
           retention-days: 14
 
@@ -192,23 +238,19 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: frontend-${{ needs.configuration.outputs.target }}-${{ needs.frontend.outputs.source_sha }}
-          path: release/dist
+          path: release
 
       - name: Package frontend release
         shell: bash
         run: |
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           archive="frontend-$SOURCE_SHA.tar.gz"
-          printf '%s\n' "$SOURCE_SHA" > release/dist/deploy-version.txt
-          tar -C release/dist -czf "release/$archive" .
-          (
-            cd release/dist
-            find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "../$archive.files.sha256"
-          )
-          (
-            cd release
-            sha256sum "$archive" > "$archive.sha256"
-          )
+          (cd release && sha256sum -c "$archive.sha256")
+          if [[ "$DEPLOY_TARGET" = test ]]; then
+            mkdir -p release/dist
+            tar -C release/dist -xzf "release/$archive"
+            (cd release/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "../$archive.files.sha256")
+          fi
           cp deploy/frontend-deploy.sh release/
 
       - name: Validate environment isolation and fixed paths
@@ -242,10 +284,20 @@ jobs:
           printf 'Host %s\n  ControlMaster auto\n  ControlPersist 60\n  ControlPath %s/frontend-ssh-%%C\n' "$DEPLOY_HOST" "$RUNNER_TEMP" > "$HOME/.ssh/config"
           chmod 600 "$HOME/.ssh/config"
 
-      - name: Upload and activate frontend
+      - name: Rehearse a failed asset and recovery in temporary directories on the test host
+        if: env.DEPLOY_TARGET == 'test' && needs.frontend.outputs.rehearse == 'true'
+        run: |
+          tar -C deploy -cf - rehearse-frontend.py frontend-deploy.sh |
+            ssh -i "$HOME/.ssh/deploy_key" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" '
+              set -eu
+              tmp=$(mktemp -d)
+              cd "$tmp"
+              trap "rm -f -- rehearse-frontend.py frontend-deploy.sh; rmdir -- \"$tmp\"" EXIT
+              tar -xf -
+              python3 rehearse-frontend.py'
+      - name: Stage frontend files on the server
         shell: bash
         run: |
-          started=$SECONDS
           [[ -z "$RELEASE_BASE" || "$RELEASE_BASE" =~ ^[a-f0-9]{40}$ ]]
           archive="frontend-$SOURCE_SHA.tar.gz"
           remote_dir="$DEPLOY_ROOT/incoming/$SOURCE_SHA"
@@ -260,11 +312,29 @@ jobs:
             cp deploy/frontend-stage.sh release/
             tar -C release -cf - "$archive.files.sha256" frontend-deploy.sh frontend-stage.sh | \
               ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-                "tar -xf - -C '$remote_dir' && bash '$remote_dir/frontend-stage.sh' activate '$DEPLOY_TARGET' '$DEPLOY_ROOT' '$WEB_ROOT' '$SOURCE_SHA' '$HEALTHCHECK_URL'"
+                "tar -xf - -C '$remote_dir'"
           else
             ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$remote_dir'"
             scp "${options[@]}" -P "$DEPLOY_PORT" "release/$archive" "release/$archive.sha256" release/frontend-deploy.sh "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
-            ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "bash '$remote_dir/frontend-deploy.sh' --target '$DEPLOY_TARGET' --deploy-root '$DEPLOY_ROOT' --web-root '$WEB_ROOT' --sha '$SOURCE_SHA' --base '$RELEASE_BASE' --archive '$remote_dir/$archive' --healthcheck-url '$HEALTHCHECK_URL'"
+          fi
+      - name: Confirm the paired API before switching the site
+        if: needs.frontend.outputs.required_backend != ''
+        env:
+          REQUIRED_BACKEND: ${{ needs.frontend.outputs.required_backend }}
+          GH_TOKEN: ${{ github.token }}
+        run: node deploy/wait-for-backend.mjs
+
+      - name: Upload and activate frontend
+        shell: bash
+        run: |
+          started=$SECONDS
+          [[ -z "$RELEASE_BASE" || "$RELEASE_BASE" =~ ^[a-f0-9]{40}$ ]]
+          remote_dir="$DEPLOY_ROOT/incoming/$SOURCE_SHA"
+          options=(-i "$HOME/.ssh/deploy_key" -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          if [[ "$DEPLOY_TARGET" = test ]]; then
+            ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "bash '$remote_dir/frontend-stage.sh' activate '$DEPLOY_TARGET' '$DEPLOY_ROOT' '$WEB_ROOT' '$SOURCE_SHA' '$HEALTHCHECK_URL' '$RELEASE_BASE'"
+          else
+            ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "bash '$remote_dir/frontend-deploy.sh' --target '$DEPLOY_TARGET' --deploy-root '$DEPLOY_ROOT' --web-root '$WEB_ROOT' --sha '$SOURCE_SHA' --base '$RELEASE_BASE' --archive '$remote_dir/frontend-$SOURCE_SHA.tar.gz' --healthcheck-url '$HEALTHCHECK_URL'"
           fi
           printf '### Frontend ready: `%s`\n\nPublished and HTTP checked in %s seconds. Extended tests continue separately.\n' "$SOURCE_SHA" "$((SECONDS-started))" >> "$GITHUB_STEP_SUMMARY"
 
