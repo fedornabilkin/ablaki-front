@@ -46,6 +46,17 @@ export function narrateActivity(event: Activity): string {
   // Event IDs survive pagination, reconnects and changes to the delivery cursor.
   const alternate = Array.from(event.id).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1;
   switch (event.type) {
+    case 'world.character.activity': {
+      const actions: Record<string, string> = {
+        eating: 'ест припасы', buy_meal: 'покупает порцию и обедает', cook: 'готовит еду', buy_supplies: 'покупает продукты',
+        fetch_harvest: 'забирает урожай со склада', make_seeds: 'готовит семена', make_shovel: 'мастерит лопату',
+        water: 'поливает грядку', cancel: 'убирает погибший посев', source: 'приступает к добыче ресурсов',
+        build: 'приступает к строительству', repair: 'приступает к ремонту', tool_repaired: 'чинит инструмент',
+        furnishing: 'чинит спальное место', chest: 'чинит сундук', rest: 'отдыхает после смены',
+        inn_stay: 'устраивается на ночлег', recovered: 'восстанавливает силы после ночлега',
+      };
+      return `${traveler} ${actions[event.action ?? ''] ?? 'занимается делами'}${place ? ' · ' + place : ''}.`;
+    }
     case 'world.supply.gathered':
       return `${traveler} пополняет дорожные припасы${place ? ' на стоянке ' + place : ''}.${contents ? ' В рюкзаке прибавилось запасов — ' + contents + '.' : ''}`;
     case 'world.dump.scavenged':
@@ -122,10 +133,13 @@ export function narrateActivity(event: Activity): string {
     case 'world.building.repaired':
       return place ? `Ремонт позади. ${place} снова в порядке.` : 'Ремонт позади. Прочность объекта восстановлена.';
     case 'world.crop.dig':
+      if (event.actor) return `${traveler} вскапывает грядку${place ? ' ' + place : ''}.`;
       return `Земля на грядке${place ? ' ' + place : ''} вскопана и готова к посеву.`;
     case 'world.crop.sow':
+      if (event.actor) return `${traveler} сеет семена на грядке${place ? ' ' + place : ''}.`;
       return `На грядке${place ? ' ' + place : ''} семена уже в земле. Здесь ждут первых всходов.`;
     case 'world.crop.harvested':
+      if (event.actor) return `${traveler} собирает урожай с грядки${place ? ' ' + place : ''}.`;
       return `С грядки${place ? ' ' + place : ''} собран урожай. До следующего посева земля свободна.`;
     case 'notification.created':
       return 'Пришло личное уведомление.';

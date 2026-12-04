@@ -9,6 +9,7 @@ export interface Activity {
   node_id?: number; world_id?: number; node_name?: string; rank?: number;
   display_mode?: 'ranked' | 'force' | 'local' | 'mute';
   actor?: { id: number; name: string } | null;
+  action?: string;
   items?: { code: string; name: string; quantity: number }[];
   resource?: { code: string; name: string };
   labor_budget?: string;
@@ -35,7 +36,7 @@ export function parseActivity(value: unknown): Activity {
     'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed', 'world.canteen.serving',
     'world.market.opened', 'world.market.restocked', 'world.market.bought', 'world.market.sold',
     'world.dump.scavenged', 'world.item.found', 'world.item.left', 'world.item.lost',
-    'world.character.arrived', 'world.character.departed', 'world.supply.gathered'].includes(base.type)) return base;
+    'world.character.arrived', 'world.character.departed', 'world.character.activity', 'world.supply.gathered'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
   const event: Activity = { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
@@ -46,6 +47,7 @@ export function parseActivity(value: unknown): Activity {
     event.display_mode = r.display_mode;
   }
   if (base.type === 'world.build.hiring' || base.type === 'world.repair.hiring') event.labor_budget = investmentAmount(r.labor_budget);
+  if (base.type === 'world.character.activity') event.action = text(r.action, 32);
   if (base.type === 'world.mine.stock-arrived' || base.type === 'world.sale.listed' || base.type === 'world.canteen.serving') {
     const resource = record(r.resource);
     event.resource = { code: text(resource.code), name: text(resource.name) };

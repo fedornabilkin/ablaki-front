@@ -175,6 +175,12 @@ it('validates activity version, scope fields and actual multi-resource output wi
   expect(() => parseActivityPage({ ...activityPageFixture, items: [{ ...activityFixture, node_id: '2' }] })).toThrow();
 });
 it('tells the same story on replay and keeps personal and collective work distinct', () => {
+  const [work] = parseActivityPage({ ...activityPageFixture, items: [
+    { ...activityFixture, type: 'world.character.activity', action: 'source', actor: { id: 8, name: 'Шахтёр' } },
+  ] }).items;
+  expect(narrateActivity(work)).toBe('Шахтёр приступает к добыче ресурсов · «Шахта».');
+  expect(narrateActivity({ ...work, type: 'world.crop.sow', actor: { id: 8, name: 'Бот' }, node_name: 'Общественная' }))
+    .toBe('Бот сеет семена на грядке «Общественная».');
   const [event] = parseActivityPage(activityPageFixture).items;
   expect(narrateActivity({ ...event, cursor: 9, rank: 3 })).toBe(narrateActivity(event));
   expect(narrateActivity({ ...event, actor: null, items: [] })).toBe('Работа на участке «Шахта» завершена.');
