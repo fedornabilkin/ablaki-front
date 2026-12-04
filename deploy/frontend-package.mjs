@@ -33,9 +33,9 @@ export function verify(config, output) {
   }
 }
 
-async function lookup(config, env) {
+export async function lookup(config, env, fetcher = fetch) {
   const api = async path => {
-    const response = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/${path}`, {
+    const response = await fetcher(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/${path}`, {
       headers: { Authorization: 'Bearer '+env.GH_TOKEN }, signal: AbortSignal.timeout(4000), redirect: 'error',
     });
     if (!response.ok) throw new Error('Candidate lookup unavailable');

@@ -28,7 +28,15 @@ jobs:
       - id: package
         run: node deploy/frontend-package.mjs name
       - working-directory: project
-        run: npm ci && env -u VITE_WS_URL npm run test:full
+        run: npm ci
+      # Both archives are eligible for reuse only after the entire workflow succeeds.
+      - name: Test deployment scripts for this revision
+        if: matrix.target == 'test'
+        run: node --test deploy/*.test.mjs
+      - name: Run application tests once for this commit
+        if: matrix.target == 'test'
+        working-directory: project
+        run: env -u VITE_API_URL -u VITE_WS_URL npm run test:full
       - working-directory: project
         env:
           VITE_WORLD_SOCKET_ORIGIN: ${{ matrix.target == 'test' && vars.TEST_VITE_API_URL || '' }}

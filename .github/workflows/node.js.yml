@@ -68,6 +68,7 @@ jobs:
       PRODUCTION_API_URL: ${{ vars.VITE_API_URL }}
       VITE_WS_URL: ${{ vars[needs.configuration.outputs.ws_variable] }}
     outputs:
+      candidate_run: ${{ steps.candidate.outputs.run }}
       source_sha: ${{ steps.source.outputs.sha }}
       required_backend: ${{ steps.source.outputs.required_backend }}
       api_url: ${{ steps.build-config.outputs.api_url }}
@@ -151,6 +152,7 @@ jobs:
           fi
 
       - name: Test deployment targets and URL validation
+        if: steps.candidate.outputs.run == '' || steps.source.outputs.sha != github.sha
         run: node --test ../automation/deploy/*.test.mjs
 
       - name: Validate API URL
@@ -341,7 +343,7 @@ jobs:
   extended:
     name: Extended frontend checks after test deployment
     needs: [configuration, frontend, deploy]
-    if: needs.configuration.outputs.target == 'test'
+    if: needs.configuration.outputs.target == 'test' && !needs.frontend.outputs.candidate_run
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
