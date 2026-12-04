@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { identity, pack, verify } from './frontend-package.mjs';
 const script = fileURLToPath(new URL('./frontend-deploy.sh', import.meta.url));
 const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
 const unavailable = process.platform === 'win32' && !existsSync(bash);
@@ -161,7 +162,7 @@ test('incremental release verifies all CI file hashes and rejects corrupted stag
   try {
     const deploy = join(fixture, 'deploy'), web = join(fixture, 'web');
     const old = join(deploy, 'releases', previous);
-    const dist = join(fixture, 'release', 'dist');
+    const dist = join(fixture, 'build');
     mkdirSync(join(old, 'assets'), { recursive: true });
     mkdirSync(join(dist, 'assets'), { recursive: true });
     mkdirSync(web);
@@ -177,7 +178,10 @@ test('incremental release verifies all CI file hashes and rejects corrupted stag
     const workflow = readFileSync(new URL('../.github/workflows/node.js.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     const step = workflow.split('      - name: Package frontend release\n')[1].split('\n      - name:')[0];
     const packageCode = step.split('        run: |\n')[1].split('\n').map(line => line.replace(/^          /, '')).join('\n');
-    const packaged = spawnSync(bash, ['-e', '-s'], { cwd: fixture, input: packageCode, encoding: 'utf8', env: { ...process.env, SOURCE_SHA: sha } });
+    const config = identity({ DEPLOY_TARGET: 'test', SOURCE_SHA: sha, VITE_API_URL: 'http://test.invalid/' });
+    pack(config, dist, join(fixture, 'release'));
+    verify(config, join(fixture, 'release'));
+    const packaged = spawnSync(bash, ['-e', '-s'], { cwd: fixture, input: packageCode, encoding: 'utf8', env: { ...process.env, SOURCE_SHA: sha, DEPLOY_TARGET: 'test' } });
     assert.equal(packaged.status, 0, packaged.stderr);
     const stage = join(fixture, 'stage.sh');
     writeFileSync(stage, readFileSync(new URL('./frontend-stage.sh', import.meta.url), 'utf8')

@@ -34,4 +34,4 @@ cmp "$remote_dir/received.files.sha256" "$remote_dir/$archive.files.sha256"
 printf '[frontend-stage] Full CI file manifest verified\n'
 tar -C "$remote_dir/dist" -czf "$remote_dir/$archive" .
 (cd "$remote_dir"; sha256sum "$archive" > "$archive.sha256")
-bash "$remote_dir/frontend-deploy.sh" --target "$target" --deploy-root "$deploy_root" --web-root "$web_root" --sha "$sha" --archive "$remote_dir/$archive" --healthcheck-url "$health" </dev/null
+bash "$remote_dir/frontend-deploy.sh" --target "$target" --deploy-root "$deploy_root" --web-root "$web_root" --sha "$sha" --base "${7:-}" --archive "$remote_dir/$archive" --healthcheck-url "$health" </dev/null
