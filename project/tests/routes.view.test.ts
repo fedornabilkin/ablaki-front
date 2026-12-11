@@ -64,6 +64,15 @@ describe('portal route access', () => {
       expect(match.meta).toMatchObject({ requiresAuth: true, casinoGame: kind });
     }
   });
+  it('opens the topics, personal list and conversation inside the selected square', () => {
+    for (const [suffix, name, auth] of [['', 'square-topics', false], ['/my', 'square-my-topics', true], ['/read/86', 'square-topic', false]] as const) {
+      const match = router.resolve('/world/nodes/28/forum' + suffix);
+      expect(match.name).toBe(name);
+      expect(match.params.id).toBe('28');
+      expect(Boolean(match.meta.requiresAuth)).toBe(auth);
+      expect(router.resolve('/forum' + suffix).meta.legacyForum).toBe(true);
+    }
+  });
   it('does not attach the orlyanka history to saper', () => {
     expect(router.resolve('/games/saper/history').matched[0].redirect).toBeUndefined();
     expect(router.resolve('/games/saper/history').meta.requiresAuth).toBe(true);

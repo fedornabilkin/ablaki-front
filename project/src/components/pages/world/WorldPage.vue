@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue';
 import WorldHero from './WorldHero.vue';
 import WorldObjectNameEditor from './WorldObjectNameEditor.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
@@ -149,6 +150,8 @@ const views = computed<WorldView[]>(() => [
   ...(features.value?.manufacturing ? ['craft' as const] : []),
   ...tabs.value.filter(tab => tab !== 'map'),
 ]);
+const squareForum = computed(() => world.node?.id === nodeId.value && world.node?.details.plot_kind === 'square' && world.node.status === 'active');
+const SquareTopics = defineAsyncComponent(() => import('../forum/Forum.vue'));
 const casinoGames = [
   { id: 'five', label: '5 яблок', icon: 'apple-alt' },
   { id: 'orel', label: 'Орлянка', icon: 'coins' },
@@ -211,6 +214,7 @@ function tabLink(tab: WorldView) {
 }
 const objectActions = computed(() => [
   ...primaryViews.value.map(view => ({ id: view, to: tabLink(view), ...viewDetails[view], active: !game.value && activeView.value === view })),
+  ...(squareForum.value ? [{ id: 'forum', label: 'Разговоры', icon: 'comments', to: `/world/nodes/${nodeId.value}/forum`, active: false }] : []),
   ...(isCasino.value ? casinoGames.map(item => ({ ...item, to: `/world/nodes/${nodeId.value}/casino/${item.id}`, active: game.value === item.id })) : []),
 ]);
 function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(mode)) void router.push(tabLink(mode)); }
@@ -272,6 +276,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     .world-object-tabs
       world-action-bar.world-mode-nav(label="Разделы мира" :items="objectActions")
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
+      square-topics(v-if="squareForum && isHere && mapActive && activeView === 'map'" :square-id="world.node.id")
       section.world-panel.casino-game(v-if="game" :aria-label="casinoGames.find(item => item.id === game)?.label")
         router-view(v-if="atCasino" :key="String(game) + ':' + session")
         world-travel-notice(v-else-if="isCasino" :node-id="world.node.id" :session="session" message="Для игры дойдите до казино.")

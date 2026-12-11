@@ -35,9 +35,14 @@ export const routes: RouteRecordRaw[] = [
   { path: '/statistic', component: () => import('./components/pages/Statistics.vue') },
   { path: '/top', redirect: '/statistic' },
   { path: '/wall/:login', alias: '/u/:login', component: () => import('./components/pages/user/Wall.vue') },
-  { path: '/forum', component: () => import('./components/pages/forum/Forum.vue') },
-  { path: '/forum/my', component: () => import('./components/pages/forum/Forum.vue'), meta: { requiresAuth: true } },
-  { path: '/forum/read/:theme_id', component: () => import('./components/pages/forum/Read.vue') },
+  ...['/forum', '/forum/my', '/forum/read/:theme_id'].map(path => ({
+    path, component: () => import('./components/pages/forum/SquareForum.vue'), meta: { legacyForum: true, requiresAuth: path === '/forum/my' },
+  })),
+  { path: '/world/nodes/:id(\\d+)/forum', component: () => import('./components/pages/forum/SquareForum.vue'), children: [
+    { path: '', name: 'square-topics', component: () => import('./components/pages/forum/Forum.vue'), props: route => ({ squareId: Number(route.params.id) }) },
+    { path: 'my', name: 'square-my-topics', component: () => import('./components/pages/forum/Forum.vue'), props: route => ({ squareId: Number(route.params.id) }), meta: { requiresAuth: true } },
+    { path: 'read/:theme_id(\\d+)', name: 'square-topic', component: () => import('./components/pages/forum/Read.vue'), props: route => ({ squareId: Number(route.params.id) }) },
+  ] },
   { path: '/balance', component: history, meta: { requiresAuth: true } },
   { path: '/rating', component: history, meta: { requiresAuth: true } },
   { path: '/transfer', component: () => import('./components/pages/user/Transfers.vue'), meta: { requiresAuth: true } },

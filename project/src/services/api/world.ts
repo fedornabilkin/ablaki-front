@@ -161,6 +161,12 @@ export async function loadWorldScreen(id: number | null): Promise<WorldScreen> {
   return parseWorldScreen((await readApi(url(path), { params })).data, id);
 }
 export async function loadWorld(params: Record<string, unknown> = {}) { return parseWorldRoot((await readApi(url(''), { params: { ...params, envelope: 1 } })).data); }
+export async function loadCitySquare(id?: number) {
+  const response = await readApi(url('/square'), { params: id === undefined ? {} : { id: integer(id, 1) } });
+  const row = record(response.data), square = integer(row.id, 1);
+  if (id !== undefined && square !== id) invalid();
+  return { id: square, name: text(row.name, 120), cityId: integer(row.city_id, 1), cityName: text(row.city_name, 120) };
+}
 export async function loadCasinoNode(): Promise<number> {
   const response = await readApi(url('/casino'));
   return integer(record(response.data).node_id, 1);

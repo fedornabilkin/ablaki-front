@@ -40,6 +40,7 @@ export const nodeLabels: Record<NodeType, string> = { WORLD: 'Мир', REGION: '
 export const nodeIcons: Record<NodeType, string> = { WORLD: 'globe', REGION: 'map', SETTLEMENT: 'city', BUILDING: 'home', ROOM: 'door-open', PLOT: 'seedling', BED: 'leaf', CHEST: 'box', PLACE: 'cube' };
 
 const mapIcons: Record<NodeType, string> = { WORLD: 'globe', REGION: 'mountain', SETTLEMENT: 'city', BUILDING: 'house', ROOM: 'house', PLOT: 'seedling', BED: 'seedling', CHEST: 'box', PLACE: 'cube' };
-export function worldMapIcon(node: Pick<WorldNode, 'type' | 'extensions'>): string {
+export function worldMapIcon(node: Pick<WorldNode, 'type' | 'extensions'> & Partial<Pick<WorldNode, 'details'>>): string {
+  if (node.type === 'PLOT' && node.details?.plot_kind === 'square') return 'comments';
   return node.type === 'BUILDING' && node.extensions?.includes('market') ? 'store' : mapIcons[node.type];
 }

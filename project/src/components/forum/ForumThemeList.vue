@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { date, field, type RecordData } from '@/services/api/portal';
 import UserAvatar from '@/components/user/UserAvatar.vue';
-defineProps<{ themes: RecordData[] }>();
+withDefaults(defineProps<{ themes: RecordData[]; base?: string }>(), { base: '/forum' });
 function themeUser(theme: RecordData): RecordData | null {
   if (theme.user && typeof theme.user === 'object' && !Array.isArray(theme.user)) return theme.user as RecordData;
   if (typeof theme.first_comment_username === 'string' && theme.first_comment_username) {
@@ -19,7 +19,7 @@ ul.theme-list
     .theme-author(v-if="themeUser(theme)")
       user-avatar(:user="themeUser(theme)")
     .theme-description
-      router-link.record-title(:to="'/forum/read/' + theme.id") {{ field(theme.title) }}
+      router-link.record-title(:to="base + '/read/' + theme.id") {{ field(theme.title) }}
       font-awesome-icon(v-if="theme.is_private" icon="lock" title="Только для участников" aria-label="Только для участников")
       span.theme-closed(v-if="theme.is_closed") Закрыта
       .theme-preview(v-if="theme.last_comment_text") {{ field(theme.last_comment_text) }}

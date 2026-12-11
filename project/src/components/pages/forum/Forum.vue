@@ -16,14 +16,16 @@ import ForumThemeList from '@/components/forum/ForumThemeList.vue';
 import { usePageRequest } from '@/hooks/usePageRequest';
 import { useListQuery } from '@/hooks/useListQuery';
 import { useForumDraft, forumDraftKey } from '@/hooks/useForumDraft';
+const props = defineProps<{ squareId: number }>();
+const base = computed(() => `/world/nodes/${props.squareId}/forum`);
 const route = useRoute();
 const router = useRouter();
 const store = useStore();
 const authenticated = computed(() => store.getters['auth/isAuthenticated']);
-const mine = computed(() => route.path === '/forum/my');
+const mine = computed(() => route.name === 'square-my-topics');
 const { page, search, filters, params, reset } = useListQuery({}, { defaultSort: '-last_comment_created_at' });
 const { data, loading, error, refresh } = usePageRequest(() => list(mine.value ? 'forum-theme/my' : 'forum-theme', page.value, { ...params.value, expand: 'user' }), emptyPage(), [mine, page, params, () => store.state.auth.revision]);
-const links = computed(() => [{ link: '/forum', title: 'Все темы' }, ...(authenticated.value ? [{ link: '/forum/my', title: 'Мои темы' }] : [])]);
+const links = computed(() => [{ link: base.value, title: 'Все темы', icon: 'comments' }, ...(authenticated.value ? [{ link: base.value + '/my', title: 'Мои темы', icon: 'user' }] : [])]);
 const showCreate = ref(false);
 const draftKey = (part: string) => computed(() => forumDraftKey(store.getters['auth/user']?.id, 'new-theme:' + part));
 const titleDraft = useForumDraft(draftKey('title'), 250);
@@ -57,22 +59,22 @@ async function create() {
     privacyDraft.text.value = '';
     const target = createdThemeId.value;
     createdThemeId.value = null;
-    await router.push('/forum/read/' + target);
+    await router.push(base.value + '/read/' + target);
   } catch (cause) { saveError.value = errorText(cause); }
   finally { saving.value = false; }
 }
 </script>
 <template lang="pug">
-page-header(page-title="Форум")
+page-header(page-title="Разговоры на площади")
   .toolbar
     create-button(v-if="authenticated" label="Добавить тему" @click="showCreate = true")
     router-link.nav-item(v-else :to="{ path: '/users/login', query: { redirect: route.fullPath } }") Войти для обсуждения
-    section-nav(label="Разделы форума" :items="links.map(link => ({ to: link.link, label: link.title, icon: link.link === '/forum/my' ? 'user' : 'comments' }))")
+    section-nav(label="Разделы форума" :items="links.map(link => ({ to: link.link, label: link.title, icon: link.icon }))")
 .container.page
   n-card
     list-filters(v-model:search="search" v-model:values="filters" :loading="loading" @reset="reset")
     request-state(:loading="loading" :error="error" :empty="!data.items.length" @retry="refresh")
-      forum-theme-list(:themes="data.items")
+      forum-theme-list(:themes="data.items" :base="base")
     page-pager(v-if="!error" v-model:page="page" :result="data" :disabled="loading")
 app-dialog(icon="comments" v-model:show="showCreate" title="Новая тема" :style="{ width: 'min(35rem, calc(100vw - 2rem))' }" :mask-closable="!saving" :closable="!saving" :close-on-esc="!saving")
   n-form(@submit.prevent="create")

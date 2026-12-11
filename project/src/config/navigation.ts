@@ -1,6 +1,5 @@
 export const navigation = [
   { to: '/world', title: 'Мир', icon: 'mountain', account: true },
-  { to: '/forum', title: 'Форум', icon: 'comments' },
   { to: '/users', title: 'Участники', icon: 'users' },
   { to: '/statistic', title: 'Статистика', icon: 'trophy' },
   { to: '/exchange', title: 'Биржа', icon: 'exchange-alt' },
