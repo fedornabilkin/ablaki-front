@@ -125,6 +125,19 @@ it('saves a category on the settings page and reloads the server state after a r
   } finally { vi.restoreAllMocks(); }
 });
 
+it('links the Telegram icon to the public channel in a separate tab', async () => {
+  const view = mountView(NavBar);
+  app = view.app;
+  await flushView();
+  const channel = findView(view.root, node => node.tag === 'a' && node.props.href === 'https://t.me/ablakin_world');
+  expect(channel?.props).toMatchObject({
+    'aria-label': 'Канал Ablakin в Telegram',
+    target: '_blank',
+    rel: 'noopener noreferrer',
+  });
+  expect(channel?.children[0].props.icon.iconName).toBe('telegram');
+});
+
 it('keeps online and bonus mounted through compact-header scroll changes and opens online without navigation', async () => {
   const view = mountView(NavBar); app = view.app; await flushView();
   const online = () => findView(view.root, node => node.tag === 'button' && node.props.title === 'Пользователи онлайн')!;

@@ -3,6 +3,7 @@ import { computed, ref, watch, onMounted, onScopeDispose } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
 import { NButton } from 'naive-ui';
+import { faTelegram } from '@fortawesome/free-brands-svg-icons';
 import { navigation, activeNavigation } from '@/config/navigation';
 import HeaderAccount from './HeaderAccount.vue';
 import DailyRewards from './DailyRewards.vue';
@@ -64,6 +65,8 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
       router-link.nav-item.nav-logout(v-if="user" to="/users/logout" aria-label="Выйти")
         font-awesome-icon(icon="sign-out-alt" aria-hidden="true")
         span.nav-label Выйти
+    a.nav-item.telegram-channel(href="https://t.me/ablakin_world" target="_blank" rel="noopener noreferrer" title="Канал Ablakin в Telegram" aria-label="Канал Ablakin в Telegram")
+      font-awesome-icon(:icon="faTelegram" aria-hidden="true")
     router-link.menu-profile(v-if="user" to="/users/profile")
       font-awesome-icon(icon="user" aria-hidden="true")
       span {{ user.username }}
@@ -82,6 +85,8 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
 .brand-logo { display: block; width: 2rem; height: 2rem; object-fit: contain; flex-shrink: 0; }
 .compact .brand-logo { width: 2rem; height: 2rem; }
 .desktop-nav { display: flex; gap: .25rem; min-width: 0; margin-right: auto; }
+.telegram-channel { justify-content: center; min-width: 2.75rem; padding: .5rem; font-size: 1.5rem; }
+.telegram-channel svg { color: #2aabee; }
 .nav-label { display: none; }
 .desktop-nav .nav-item { justify-content: center; min-width: 2.75rem; border-radius: 0; border-bottom: .125rem solid transparent; padding-inline: .5rem; white-space: nowrap; font-size: .8125rem; }
 .desktop-nav .nav-item:nth-of-type(n+6), .desktop-nav .nav-logout { display: none; }
