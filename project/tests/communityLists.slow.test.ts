@@ -34,6 +34,10 @@ describe('reusable community lists', () => {
     expect(html).toContain('Комментарии: 0');
     expect(html).toContain('Просмотры: 42');
   });
+  it('keeps conversation links at the square where the topic list was opened', async () => {
+    const html = await render(ForumThemeList, { base: '/world/nodes/28/forum', themes: [{ id: 86, title: 'Встреча' }] });
+    expect(html).toContain('href="/world/nodes/28/forum/read/86"');
+  });
   it('keeps independent list state in pagination hrefs', async () => {
     const html = await render(PagePager, { page: 2, queryPrefix: 'recent', result: { items: [], total: 50, pageSize: 20, currentPage: 2 } }, '/games/orel?page=4&recent_page=2&recent_kon=5');
     expect(html).toContain('href="/games/orel?page=4&amp;recent_kon=5"');

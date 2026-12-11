@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { activeNavigation } from '@/config/navigation';
+import { activeNavigation, navigation } from '@/config/navigation';
 
 describe('main navigation sections', () => {
   it('highlights the section throughout nested pages', () => {
     for (const path of ['/world', '/world/nodes/83', '/world/workspace/83', '/world/storage/137']) expect(activeNavigation(path)).toBe('/world');
     expect(activeNavigation('/world/nodes/83/casino/five/my')).toBe('/world');
     expect(activeNavigation('/games/five')).toBeUndefined();
-    expect(activeNavigation('/forum/read/64')).toBe('/forum');
+    expect(activeNavigation('/world/nodes/83/forum/read/64')).toBe('/world');
+    expect(navigation.some(item => item.to === '/forum')).toBe(false);
   });
   it('prefers referrals to the broader users section and respects path boundaries', () => {
     expect(activeNavigation('/users/referrals')).toBe('/users/referrals');

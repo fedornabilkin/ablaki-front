@@ -14,6 +14,7 @@ import { usePageRequest } from '@/hooks/usePageRequest';
 import { useListQuery } from '@/hooks/useListQuery';
 import { giveCommentCredit } from '@/services/api/community';
 import { useForumDraft, forumDraftKey } from '@/hooks/useForumDraft';
+const props = defineProps<{ squareId: number }>();
 const route = useRoute();
 const router = useRouter();
 const store = useStore();
@@ -54,7 +55,7 @@ async function deleteTheme() {
   deleting.value = true; privacyError.value = '';
   try {
     await mutate('forum-theme/' + encodeURIComponent(id.value), 'delete');
-    await router.push('/forum');
+    await router.push(`/world/nodes/${props.squareId}/forum`);
   } catch (cause) { privacyError.value = errorText(cause); }
   finally { deleting.value = false; }
 }
