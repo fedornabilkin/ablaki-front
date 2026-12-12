@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import AppPopover from '@/components/AppPopover.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { formatCredits } from '@/entities/world/credits';
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
-import { NAlert, NButton, NCard, NForm, NFormItem, NInputNumber, NModal, NPopconfirm } from 'naive-ui';
+import { NAlert, NButton, NCard, NForm, NFormItem, NInputNumber, NModal } from 'naive-ui';
 import PagePager from '@/components/PagePager.vue';
 import RequestState from '@/components/RequestState.vue';
 import GameStakeFilter from './GameStakeFilter.vue';
@@ -146,7 +147,7 @@ game-page-layout(:kind="kind" :version="overviewVersion" :snapshot="snapshot")
             span(v-else) Участник недоступен
             |  · {{ date(game.created_at) }}
         .toolbar
-          n-popconfirm(v-if="mode === 'my'" @positive-click="act(kind + '/' + game.id, 'delete')")
+          app-popover(kind="confirm" v-if="mode === 'my'" @positive-click="act(kind + '/' + game.id, 'delete')")
             template(#trigger)
               n-button(:disabled="busy") Удалить
             | Отменить игру №{{ game.id }}?

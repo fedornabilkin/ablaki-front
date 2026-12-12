@@ -30,6 +30,7 @@ vi.mock('vuex', () => ({ useStore: () => ({ state: { auth: { revision: 1 } }, ge
 vi.mock('naive-ui', async original => {
   const block = (tag: string) => defineComponent({ setup: (_, { slots, attrs }) => () => h(tag, attrs, slots.default?.()) });
   return { ...await original<typeof import('naive-ui')>(), NAlert: block('aside'), NButton: block('button'),
+    NTooltip: defineComponent({ setup: (_, { slots }) => () => slots.trigger?.() }),
     NModal: defineComponent({ props: { show: Boolean }, setup: (p, { slots }) => () => p.show
       ? h('section', { role: 'dialog' }, [slots.header?.(), slots.default?.(), slots.footer?.()]) : null }) };
 });

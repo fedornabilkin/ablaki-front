@@ -21,9 +21,9 @@ export function usePopoverViewport(content: Ref<HTMLElement | null>) {
       }
       const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
       const width = Math.min(viewport?.width ?? innerWidth, document.documentElement.clientWidth);
-      const height = viewport?.height ?? innerHeight;
+      const height = Math.min(viewport?.height ?? innerHeight, document.documentElement.clientHeight);
       popover.style.maxWidth = `min(32rem, ${Math.max(0, width - 32)}px)`;
-      popover.style.maxHeight = `min(36rem, ${Math.max(0, height - 32)}px)`;
+      popover.style.maxHeight = `min(var(--popover-max-height, 36rem), ${Math.max(0, height - 32)}px)`;
       const rect = popover.getBoundingClientRect();
       const [appliedX = 0, appliedY = 0] = (follower ? getComputedStyle(follower).translate : '').split(' ').map(value => parseFloat(value) || 0);
       const originX = rect.left - appliedX, originY = rect.top - appliedY;
@@ -42,6 +42,7 @@ export function usePopoverViewport(content: Ref<HTMLElement | null>) {
     viewport?.addEventListener('resize', schedule);
     viewport?.addEventListener('scroll', schedule);
     popover.addEventListener('transitionend', schedule);
+    fit();
     schedule();
     onCleanup(() => {
       resize.disconnect(); position.disconnect(); cancelAnimationFrame(frame);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { NButton, NPopover, NAlert } from 'naive-ui';
+import { NButton, NAlert } from 'naive-ui';
+import AppPopover from '@/components/AppPopover.vue';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import { faBell, faCheckDouble, faGear, faRotateRight } from '@fortawesome/free-solid-svg-icons';
 import { notificationBadge } from '@/services/api/notificationCenter';
@@ -9,11 +10,11 @@ import NotificationItem from '@/components/user/NotificationItem.vue';
 const inbox = useNotificationInbox();
 const visibleItems = computed(() => inbox.items.filter(item => item.type !== 'absence' || item.read_at === null));
 const panel = ref<HTMLElement | null>(null), button = ref<InstanceType<typeof NButton> | null>(null);
-watch(() => inbox.open, value => { if (value) void nextTick(() => panel.value?.focus()); });
+watch(() => inbox.open, value => { if (value) void nextTick(() => panel.value?.focus({ preventScroll: true })); });
 function close() { inbox.open = false; void nextTick(() => button.value?.$el?.focus()); }
 </script>
 <template lang="pug">
-n-popover(v-if="inbox.owner" v-model:show="inbox.open" trigger="click" placement="bottom-end" :show-arrow="false" :content-style="{ padding: 0 }")
+app-popover(v-if="inbox.owner" v-model:show="inbox.open" trigger="click" placement="bottom-end" width="25rem" :style="{ padding: 0, '--popover-max-height': 'min(70dvh, 40rem)' }")
   template(#trigger)
     n-button.bell-button(ref="button" quaternary circle :aria-label="`Уведомления: ${inbox.count} непрочитанных`" :aria-expanded="inbox.open")
       span.bell-symbol(:class="{ 'has-unread': inbox.count > 0 }" aria-hidden="true")
@@ -40,9 +41,9 @@ n-popover(v-if="inbox.owner" v-model:show="inbox.open" trigger="click" placement
 .bell-symbol { position: relative; display: inline-flex; font-size: 1rem; }
 .bell-symbol.has-unread { font-size: 1.5rem; }
 .notification-badge { position: absolute; top: -.45rem; right: -.65rem; display: grid; place-items: center; min-width: 1.125rem; height: 1.125rem; padding-inline: .18rem; box-sizing: border-box; border-radius: 999px; background: #c62837; color: white; box-shadow: 0 0 0 2px var(--bg-surface); font-size: .6875rem; font-weight: 700; line-height: 1; }
-.notification-panel { box-sizing: border-box; width: min(25rem, calc(100vw - 2rem)); max-height: min(70dvh, 40rem); padding: .5rem .75rem; overflow-y: auto; overscroll-behavior-y: contain; overflow-wrap: anywhere; }
-.notification-heading { display: flex; align-items: center; gap: .25rem; padding-bottom: .35rem; }
-.notification-heading h2 { margin: 0 auto 0 0; font-size: 1rem; }
+.notification-panel { box-sizing: border-box; width: 100%; min-width: 0; padding: .5rem .75rem; overflow-wrap: anywhere; }
+.notification-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding-bottom: .35rem; }
+.notification-heading h2 { min-width: 0; margin: 0 auto 0 0; font-size: 1rem; }
 .settings-link { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; color: inherit; }
 .settings-link:hover, .settings-link:focus-visible { background: var(--primary-soft); }
 .all-link { display: block; padding: .5rem; text-align: center; color: var(--primary); }

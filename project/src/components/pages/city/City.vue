@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import AppPopover from '@/components/AppPopover.vue';
 import { onBeforeUnmount, computed, watch } from 'vue';
 import { useStore } from 'vuex';
-import { NButton, NCard, NAlert, NPopconfirm } from 'naive-ui';
+import { NButton, NCard, NAlert } from 'naive-ui';
 import PageHeader from '@/components/PageHeader.vue';
 import { getEvent } from '@/entities/city/events';
 import { useCityStore } from '@/store/city';
@@ -78,7 +79,7 @@ const effects = computed(() => city.liveEffects.map((effect) => {
       city-grid
 
     .city-footer
-      n-popconfirm(@positive-click="city.reset()")
+      app-popover(kind="confirm" @positive-click="city.reset()")
         template(#trigger)
           n-button(quaternary size="tiny" type="error") Снести город и начать заново
         | Удалить постройки и начать город заново?

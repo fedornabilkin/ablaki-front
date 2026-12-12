@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import AppPopover from '@/components/AppPopover.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { formatCredits } from '@/entities/world/credits';
 import { computed } from 'vue';
-import { NAlert, NButton, NCard, NPopconfirm } from 'naive-ui';
+import { NAlert, NButton, NCard } from 'naive-ui';
 import UserAvatar from '@/components/user/UserAvatar.vue';
 import { formatAccountNumber } from '@/services/api/header';
 import { historyPlayer } from '@/services/api/gameHistory';
@@ -47,7 +48,7 @@ n-card(:title="'Игра №' + game.id")
               | &nbsp;{{ ball }}
         p.muted(v-else-if="game.status === 'free' && role !== 'user'") Недостаточно кредитов для этой ставки.
         p.muted(v-else-if="!ownPendingBall") Ход соперника. Состояние обновляется автоматически.
-        n-popconfirm(v-if="game.status === 'free' && role === 'user'" @positive-click="$emit('cancel')")
+        app-popover(kind="confirm" v-if="game.status === 'free' && role === 'user'" @positive-click="$emit('cancel')")
           template(#trigger)
             n-button(type="error" secondary :disabled="busy || blocked") Отменить игру
           | Отменить игру и вернуть #[world-credits(:value="game.kon")] ?
