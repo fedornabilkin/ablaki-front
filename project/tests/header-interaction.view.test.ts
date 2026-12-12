@@ -125,13 +125,13 @@ it('saves a category on the settings page and reloads the server state after a r
   } finally { vi.restoreAllMocks(); }
 });
 
-it('links the Telegram icon to the public channel in a separate tab', async () => {
+it('opens the website-specific Telegram invite in a separate tab', async () => {
   const view = mountView(NavBar);
   app = view.app;
   await flushView();
-  const channel = findView(view.root, node => node.tag === 'a' && node.props.href === 'https://t.me/ablakin_world');
+  const channel = findView(view.root, node => node.tag === 'a' && node.props['aria-label'] === 'Канал Ablakin в Telegram');
   expect(channel?.props).toMatchObject({
-    'aria-label': 'Канал Ablakin в Telegram',
+    href: 'https://t.me/+L6PZEybLah8xYWQy',
     target: '_blank',
     rel: 'noopener noreferrer',
   });
