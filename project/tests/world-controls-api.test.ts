@@ -5,6 +5,7 @@ import { isClosedTestError, parseWorldNode } from '../src/services/api/world';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../src/services/httpClient';
 import { loadStorageContents } from '../src/services/api/worldStorage';
+import { loadPresenceUsers } from '../src/services/api/worldPresence';
 import { parseWorkspace } from '../src/services/api/worldWorkspace';
 import { parseMining } from '../src/services/api/worldMining';
 import { build, gatherState, startOverview, templates } from '../src/services/api/simpleWorld';
@@ -285,6 +286,22 @@ function page(number: number, revision = 3) {
     slots: [], container: null, location: null, writable: true, server_time: 1, _meta: { totalCount: 2, perPage: 1, currentPage: number, pageCount: 2 } };
 }
 afterEach(() => vi.restoreAllMocks());
+
+it('requests the selected object’s user page and accepts only public user fields', async () => {
+  const data = { node_id: 7, items: [{ id: 2, username: 'Demix', ignored: 'unused' }],
+    _meta: { totalCount: 21, perPage: 20, currentPage: 2, pageCount: 2 } };
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data });
+  expect(await loadPresenceUsers(7, 2, 'dem')).toEqual({
+    items: [{ id: 2, username: 'Demix' }], total: 21, pageSize: 20, currentPage: 2, pageCount: 2,
+  });
+  expect(get).toHaveBeenCalledWith(expect.stringContaining('/world/nodes/7/presence'),
+    expect.objectContaining({ params: { view: 'users', page: 2, q: 'dem', envelope: 1 } }));
+  for (const change of [{ node_id: 8 }, { items: [{ id: 2, username: '' }] }, { items: [...data.items, ...data.items] },
+    { _meta: { ...data._meta, pageCount: 1 } }, { items: [{ node_id: 7, count: 1 }] }]) {
+    get.mockResolvedValueOnce({ data: { ...data, ...change } });
+    await expect(loadPresenceUsers(7, 2, 'dem')).rejects.toThrow();
+  }
+});
 it('loads economy, progression and active work from one validated character response', async () => {
   const data = {contract_version: 1, economy: {enabled: true, server_time: 100, feedback_path: '/forum', health: {hp: 100, max_hp: 100, revision: 0, foods: []}, goals: [], quotas: []},
     character: {progression: {craft: [{name: 'Дерево', level: 2, xp: 150}], professions: []}, construction: {active: null}}};
