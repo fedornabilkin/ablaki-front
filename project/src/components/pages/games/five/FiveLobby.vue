@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import AppPopover from '@/components/AppPopover.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { formatCredits } from '@/entities/world/credits';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
-import { NAlert, NButton, NCard, NInputNumber, NModal, NPopconfirm } from 'naive-ui';
+import { NAlert, NButton, NCard, NInputNumber, NModal } from 'naive-ui';
 import PagePager from '@/components/PagePager.vue';
 import RequestState from '@/components/RequestState.vue';
 import GameStakeFilter from '../GameStakeFilter.vue';
@@ -101,7 +102,7 @@ game-page-layout(kind="five" :version="overviewVersion" :snapshot="snapshot")
           span #[world-credits(:value="game.kon")]
           span {{ game.status === 'free' ? 'Ждём соперника' : 'Идёт игра' }}
           n-button(type="primary" secondary :disabled="play.busy.value" @click="play.open(fiveGame(game))") {{ mine ? 'Открыть' : 'Участвовать' }}
-          n-popconfirm(v-if="mine && game.status === 'free' && Number(game.user_id) === userId" @positive-click="remove(game.id)")
+          app-popover(kind="confirm" v-if="mine && game.status === 'free' && Number(game.user_id) === userId" @positive-click="remove(game.id)")
             template(#trigger)
               n-button(:disabled="deleting || play.busy.value") Удалить
             | Удалить игру №{{ game.id }} и вернуть ставку?

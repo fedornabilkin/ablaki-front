@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppPopover from '@/components/AppPopover.vue';
 import WorldTravelNotice from './WorldTravelNotice.vue';
 import WorldCredits from './WorldCredits.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
@@ -8,7 +9,7 @@ import { worldActionButtonTheme, worldDangerButtonTheme, worldNeutralButtonTheme
 import WorldHelpHint from './WorldHelpHint.vue';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { NAlert, NButton, NProgress, NSpin, NTooltip } from 'naive-ui';
+import { NAlert, NButton, NProgress, NSpin } from 'naive-ui';
 import BuildSettingsModal from './modals/BuildSettingsModal.vue';
 import WorldBuildResults from './WorldBuildResults.vue';
 import { projectedBuildSeconds } from '@/entities/world/buildProgress';
@@ -169,7 +170,7 @@ world-panel.build-information(inset v-if="resultVisible || !project || project.s
         template(#icon)
           font-awesome-icon(icon="pause")
         | Остановить
-      n-tooltip(v-if="owner === project.owner_user_id")
+      app-popover(kind="tooltip" v-if="owner === project.owner_user_id")
         template(#trigger)
           n-button(:theme-overrides="worldNeutralButtonTheme" aria-label="Название и бюджет" :disabled="busy || uncertain" @click="settingsOpen = true")
             template(#icon)

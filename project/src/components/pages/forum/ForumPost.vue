@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import AppPopover from '@/components/AppPopover.vue';
 import { computed, ref, onMounted, onScopeDispose } from 'vue';
 import { useStore } from 'vuex';
-import { NAlert, NButton, NTooltip } from 'naive-ui';
+import { NAlert, NButton } from 'naive-ui';
 import UserAvatar from '@/components/user/UserAvatar.vue';
 import BbCode from '@/components/BBCode.vue';
 import MessageComposer from '@/components/MessageComposer.vue';
@@ -55,7 +56,7 @@ async function save() {
     gift-users(:comment-id="item.id" :count="Number(item.gift_count) || 0")
     .gift-tags(v-if="canGive")
       n-button(v-for="amount in [1, 2, 3]" :key="amount" size="tiny" round secondary :disabled="giving" :aria-label="'Передать автору ' + amount + ' кредиты со своего счёта'" @click="emit('give', amount)") +{{ amount }}
-      n-tooltip
+      app-popover(kind="tooltip")
         template(#trigger)
           n-button(text aria-label="О передаче кредитов" title="Выбранная сумма кредиты спишется с вашего счёта и поступит автору. Передать можно один раз.") ⓘ
         | Выбранная сумма кредиты спишется с вашего счёта и поступит автору. Передать можно один раз.

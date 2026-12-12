@@ -2,7 +2,7 @@
   .user-bar-right
     router-link(to='/balance/pay')
       n-button(text)
-        n-tooltip(trigger="manual" :show='balanceTooltipAnimation' placement='bottom')
+        app-popover(kind="tooltip" trigger="manual" :show='balanceTooltipAnimation' placement='bottom')
           template(#trigger)
             div
               span Кг
@@ -16,7 +16,7 @@
         font-awesome-icon.text-warning.jello-horizontal(icon='fa fa-coins')
     router-link(to='/exchange')
       n-button(text)
-        n-tooltip(trigger="manual" :show='creditsTooltipAnimation' placement='bottom')
+        app-popover(kind="tooltip" trigger="manual" :show='creditsTooltipAnimation' placement='bottom')
           template(#trigger)
             div
               font-awesome-icon(icon="coins" aria-hidden="true")
@@ -35,15 +35,16 @@
 </template>
 
 <script>
+import AppPopover from '@/components/AppPopover.vue';
 import { computed, ref } from '@vue/reactivity';
 import { useStore } from 'vuex';
 import { watch } from '@vue/runtime-core';
 import { ratingApi } from '@/services/api/rating';
-import { NButton, NTooltip, NDivider, useNotification } from 'naive-ui';
+import { NButton, NDivider, useNotification } from 'naive-ui';
 import {bonusApi} from "@/services/api/bonus.js";
 
 export default {
-    components: { NButton, NTooltip, NDivider },
+    components: { NButton, AppPopover, NDivider },
     setup() {
         const store = useStore();
         const notification = useNotification();

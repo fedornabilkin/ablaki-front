@@ -4,7 +4,7 @@ import SectionNav from '@/components/SectionNav.vue';
 import { computed, ref, onScopeDispose } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
-import { NAlert, NButton, NPopconfirm } from 'naive-ui';
+import { NAlert, NButton } from 'naive-ui';
 import CreateButton from '@/components/CreateButton.vue';
 import { mutate, errorText } from '@/services/api/portal';
 import type { HistoryGameKind } from '@/services/api/gameHistory';
@@ -52,7 +52,7 @@ async function removeAll() {
           font-awesome-icon(icon="fa fa-plus")
         span Создать
     section-nav(label="Разделы игры" :items="tabs")
-    n-popconfirm(:positive-button-props="{ disabled: busy || removing }" @positive-click="removeAll")
+    app-popover(kind="confirm" :positive-button-props="{ disabled: busy || removing }" @positive-click="removeAll")
       template(#trigger)
         n-button.game-delete(type="error" secondary :disabled="busy || removing" :loading="removing" aria-label="Удалить все свои не начатые игры" title="Удалить все свои не начатые игры")
           template(#icon)

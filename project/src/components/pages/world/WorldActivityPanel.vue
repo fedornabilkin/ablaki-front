@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppTextHint from '@/components/AppTextHint.vue';
 import { computed, onMounted, onBeforeUnmount, ref, watchPostEffect, type ObjectDirective } from 'vue';
 import { NButton, NAlert, NSpin } from 'naive-ui';
 import { useWorldActivity } from '@/hooks/useWorldActivity';
@@ -90,9 +91,9 @@ section.world-activity(:aria-label="title")
   p(v-else-if="!items.length && !error") Здесь пока нет событий.
   ol(ref="list" :class="{ scrollable: publicFeed }" :style="{ maxHeight: listHeight }" :tabindex="listHeight ? 0 : undefined")
     li(v-for="item in items" :key="item.id" :class="{ 'is-new': freshIds.has(item.id) }")
-      time.event-time(v-new-entry="freshIds.has(item.id) && item.id" tabindex="0" :datetime="new Date(item.server_time * 1000).toISOString()" :aria-label="date(item.server_time)")
-        font-awesome-icon(icon="clock" aria-hidden="true")
-        span.date-tip(aria-hidden="true") {{ date(item.server_time) }}
+      app-text-hint(:label="date(item.server_time)" v-slot="{ events }")
+        time.event-time(v-new-entry="freshIds.has(item.id) && item.id" tabindex="0" :datetime="new Date(item.server_time * 1000).toISOString()" :aria-label="date(item.server_time)" v-on="events")
+          font-awesome-icon(icon="clock" aria-hidden="true")
       span.event-story {{ narrateActivity(item) }}
   n-button(v-if="next" :loading="loading" @click="more") Показать ещё
 </template>
@@ -103,14 +104,11 @@ header, ol > li { display: flex; gap: .65rem; }
 header { align-items: center; justify-content: space-between; }
 h2 { margin: 0; font-size: 1.2rem; }
 ol.scrollable { overflow-y: auto; scrollbar-gutter: stable; }
-.scrollable > li:first-child .date-tip { top: 100%; bottom: auto; }
 ol { list-style: none; padding: 0; margin: .75rem 0; }
 ol > li { align-items: baseline; padding: .5rem .4rem; border-inline-start: 3px solid transparent; border-bottom: 1px solid var(--border); transition: background-color .7s ease-out, border-inline-start-color .7s ease-out; }
 ol > li.is-new { background-color: var(--primary-soft); border-inline-start-color: var(--primary); }
 .event-story { min-width: 0; white-space: normal; overflow-wrap: anywhere; font: 1.05rem/1.55 Georgia, serif; }
-.event-time { position: relative; flex: none; color: var(--text-muted); cursor: help; font-size: .8rem; }
-.date-tip { display: none; position: absolute; z-index: 1; bottom: 100%; left: 0; white-space: nowrap; background: var(--bg-surface); color: var(--text); padding: .25rem .5rem; border: 1px solid var(--border); border-radius: .35rem; }
-.event-time:hover .date-tip, .event-time:focus .date-tip { display: block; }
+.event-time { flex: none; color: var(--text-muted); cursor: help; font-size: .8rem; }
 @media (prefers-reduced-motion: reduce) { ol > li { transition: none; } }
 p { margin: .25rem 0; }
 </style>

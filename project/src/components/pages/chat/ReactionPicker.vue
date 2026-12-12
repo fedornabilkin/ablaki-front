@@ -47,6 +47,7 @@ const onPick = (emoji) => {
 
 .reaction-picker {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.2rem;
 }
 

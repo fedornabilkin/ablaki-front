@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import AppPopover from '@/components/AppPopover.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { formatCredits } from '@/entities/world/credits';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
-import { NAlert, NButton, NCard, NPopconfirm, NTag } from 'naive-ui';
+import { NAlert, NButton, NCard, NTag } from 'naive-ui';
 import ListFilters from '@/components/ListFilters.vue';
 import PagePager from '@/components/PagePager.vue';
 import RequestState from '@/components/RequestState.vue';
@@ -97,12 +98,12 @@ async function act(order: ExchangeOrder) {
             small.muted {{ date(mode === 'history' ? order.updated_at : order.created_at) }}
           .order-action(v-if="mode !== 'history'")
             small.muted(v-if="order.type === 'unknown'") Тип старой заявки не определён. Сделка недоступна; обратитесь к администратору.
-            n-popconfirm(v-else-if="mode === 'my'" :disabled="busy !== null || !canCancel(order)" @positive-click="act(order)")
+            app-popover(kind="confirm" v-else-if="mode === 'my'" :disabled="busy !== null || !canCancel(order)" @positive-click="act(order)")
               template(#trigger)
                 n-button(:loading="busy === order.id" :disabled="busy !== null || !canCancel(order)") Отменить
               | Отменить заявку №{{ order.id }} и вернуть {{ order.type === 'buy' ? formatCredits(order.credit) + ' кредиты' : order.amount + ' Кг' }}?
             template(v-else)
-              n-popconfirm(:disabled="busy !== null || !canProceed(order)" @positive-click="act(order)")
+              app-popover(kind="confirm" :disabled="busy !== null || !canProceed(order)" @positive-click="act(order)")
                 template(#trigger)
                   n-button(type="primary" :loading="busy === order.id" :disabled="busy !== null || !canProceed(order)") {{ order.type === 'buy' ? 'Купить' : 'Продать' }}
                 | {{ order.type === 'buy' ? 'Списать ' + order.amount + ' Кг и получить ' + formatCredits(order.credit) + ' кредиты?' : 'Списать ' + formatCredits(order.credit) + ' кредиты и получить ' + order.amount + ' Кг?' }}

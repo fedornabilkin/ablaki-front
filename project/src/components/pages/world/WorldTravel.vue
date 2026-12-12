@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppTextHint from '@/components/AppTextHint.vue';
 import { computed } from 'vue';
 import { NButton } from 'naive-ui';
 import { useServerClock } from '@/hooks/useServerClock';
@@ -32,32 +33,40 @@ function duration(seconds: number) {
 </script>
 <template lang="pug">
 section.world-travel(aria-label="Перемещение персонажа")
-  span.metric(v-if="!notice && position" tabindex="0" data-tip="Координаты персонажа")
-    font-awesome-icon(icon="crosshairs" aria-label="Координаты персонажа" role="img")
-    | {{ metres.format(position.x) }}, {{ metres.format(position.y) }} м
-  span.metric(v-if="!notice && position" tabindex="0" data-tip="Скорость движения")
-    font-awesome-icon(icon="shoe-prints" aria-label="Скорость движения" role="img")
-    | {{ metres.format(current.speed_m_s ?? destination.speed_m_s) }} м/с
+  app-text-hint(v-if="!notice && position" label="Координаты персонажа" v-slot="{ events }")
+    span.metric(tabindex="0" v-on="events")
+      font-awesome-icon(icon="crosshairs" aria-label="Координаты персонажа" role="img")
+      | {{ metres.format(position.x) }}, {{ metres.format(position.y) }} м
+  app-text-hint(v-if="!notice && position" label="Скорость движения" v-slot="{ events }")
+    span.metric(tabindex="0" v-on="events")
+      font-awesome-icon(icon="shoe-prints" aria-label="Скорость движения" role="img")
+      | {{ metres.format(current.speed_m_s ?? destination.speed_m_s) }} м/с
   template(v-if="journey && !notice")
-    router-link.metric(v-if="targetName" :to="'/world/nodes/' + journey.target_node_id" data-tip="Пункт назначения")
-      font-awesome-icon(icon="flag" aria-label="Пункт назначения" role="img")
-      | {{ targetName }}
-    span.metric(tabindex="0" data-tip="До прибытия")
-      font-awesome-icon(icon="clock" aria-label="До прибытия" role="img")
-      | {{ duration(Math.max(0, journey.arrives_at - now)) }}
-  span.metric(v-else-if="!notice && current.node_id === destination.node_id" tabindex="0" data-tip="Местонахождение персонажа")
-    font-awesome-icon(icon="map" aria-label="Местонахождение персонажа" role="img")
-    | {{ destinationLabel }}
-  router-link.metric(v-else-if="!notice && current.node_id && current.node_name" :to="'/world/nodes/' + current.node_id" data-tip="Местонахождение персонажа")
-    font-awesome-icon(icon="map" aria-label="Местонахождение персонажа" role="img")
-    | {{ current.node_name }}
+    app-text-hint(v-if="targetName" label="Пункт назначения" v-slot="{ events }")
+      router-link.metric(:to="'/world/nodes/' + journey.target_node_id" v-on="events")
+        font-awesome-icon(icon="flag" aria-label="Пункт назначения" role="img")
+        | {{ targetName }}
+    app-text-hint(label="До прибытия" v-slot="{ events }")
+      span.metric(tabindex="0" v-on="events")
+        font-awesome-icon(icon="clock" aria-label="До прибытия" role="img")
+        | {{ duration(Math.max(0, journey.arrives_at - now)) }}
+  app-text-hint(v-else-if="!notice && current.node_id === destination.node_id" label="Местонахождение персонажа" v-slot="{ events }")
+    span.metric(tabindex="0" v-on="events")
+      font-awesome-icon(icon="map" aria-label="Местонахождение персонажа" role="img")
+      | {{ destinationLabel }}
+  app-text-hint(v-else-if="!notice && current.node_id && current.node_name" label="Местонахождение персонажа" v-slot="{ events }")
+    router-link.metric(:to="'/world/nodes/' + current.node_id" v-on="events")
+      font-awesome-icon(icon="map" aria-label="Местонахождение персонажа" role="img")
+      | {{ current.node_name }}
   template(v-if="current.node_id !== destination.node_id && (notice || !arrivingHere)")
-    span.metric(tabindex="0" :data-tip="'Расстояние до «' + destinationLabel + '»'")
-      font-awesome-icon(icon="compass" :aria-label="'Расстояние до «' + destinationLabel + '»'" role="img")
-      | {{ lengthLabel(distance) }}
-    span.metric(tabindex="0" :data-tip="'Время пути до «' + destinationLabel + '»'")
-      font-awesome-icon(icon="clock" aria-label="Время пути" role="img")
-      | {{ duration(arrivingHere && journey ? Math.max(0, journey.arrives_at - now) : estimate) }}
+    app-text-hint(:label="'Расстояние до «' + destinationLabel + '»'" v-slot="{ events }")
+      span.metric(tabindex="0" v-on="events")
+        font-awesome-icon(icon="compass" :aria-label="'Расстояние до «' + destinationLabel + '»'" role="img")
+        | {{ lengthLabel(distance) }}
+    app-text-hint(:label="'Время пути до «' + destinationLabel + '»'" v-slot="{ events }")
+      span.metric(tabindex="0" v-on="events")
+        font-awesome-icon(icon="clock" aria-label="Время пути" role="img")
+        | {{ duration(arrivingHere && journey ? Math.max(0, journey.arrives_at - now) : estimate) }}
     n-button(v-if="!arrivingHere" size="small" :circle="!notice" :loading="busy" :disabled="busy" :title="journey ? 'Изменить маршрут' : 'Идти сюда'" :aria-label="journey ? 'Изменить маршрут' : 'Идти к объекту «' + destinationLabel + '»'" @click="$emit('go')")
       template(#icon)
         font-awesome-icon(icon="person-walking" aria-hidden="true")
@@ -74,7 +83,6 @@ section.world-travel(aria-label="Перемещение персонажа")
 .world-travel { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; font-variant-numeric: tabular-nums; }
 .pack-hint { display: flex; align-items: baseline; gap: .45rem; flex-basis: 100%; }
 .world-travel p { margin: 0; }
-.metric { position: relative; display: inline-flex; align-items: center; gap: .35rem; }
-.metric svg { color: var(--text-muted); }
-.metric:hover::after, .metric:focus-visible::after { content: attr(data-tip); position: absolute; z-index: 3; left: 0; bottom: calc(100% + .25rem); width: max-content; max-width: min(13rem, 55vw); padding: .25rem .5rem; border: 1px solid var(--border); border-radius: .35rem; background: var(--bg-surface); color: var(--text); font-size: .8rem; }
+.metric { min-width: 0; max-width: 100%; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: .35rem; }
+.metric svg { flex: none; color: var(--text-muted); }
 </style>

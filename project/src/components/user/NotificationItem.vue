@@ -38,6 +38,7 @@ article.notification-item
 .notification-item { display: grid; grid-template-columns: minmax(0, 1fr) 1.75rem; gap: .375rem; padding: .375rem .5rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .title-line { display: flex; align-items: baseline; gap: .375rem; }
 .unread-dot { flex: 0 0 .45rem; height: .45rem; align-self: flex-start; margin-top: .35rem; border-radius: 50%; background: var(--primary); }
+.notification-copy, .notification-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .notification-title { font-size: .875rem; font-weight: 600; line-height: 1.3; }
 a.notification-title { color: var(--primary); }
 .notification-copy p { margin: .125rem 0 0; font-size: .8125rem; line-height: 1.35; }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppTextHint from '@/components/AppTextHint.vue';
 import WorldHelpHint from './WorldHelpHint.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import { computed, onScopeDispose, ref, watch } from 'vue';
@@ -62,10 +63,10 @@ onScopeDispose(() => { disposed = true; generation++; });
         p(v-if="state?.gather_items?.some(item => item.name.trim() === 'Морковь')") Каждый день — ещё одна морковь. Из неё можно изготовить две семечки без станка и снова посадить грядку.
     n-progress(v-if="!state?.gather_minimum" type="line" :percentage="progress" :show-indicator="false")
     ul.gather-items(:aria-label="receipt ? 'Полученные ресурсы' : 'Ресурсы для сбора'")
-      li(v-for="item in shownItems" :key="item.name" tabindex="0" :aria-label="item.name + ' ×' + item.quantity")
-        font-awesome-icon(:icon="item.icon || 'cube'" aria-hidden="true")
-        strong ×{{ item.quantity }}
-        span.resource-name(aria-hidden="true") {{ item.name }}
+      app-text-hint(v-for="item in shownItems" :key="item.name" :label="item.name" v-slot="{ events }")
+        li(v-on="events" tabindex="0" :aria-label="item.name + ' ×' + item.quantity")
+          font-awesome-icon(:icon="item.icon || 'cube'" aria-hidden="true")
+          strong ×{{ item.quantity }}
     n-alert(v-if="runner.error.value || error || state?.gather_reason" type="warning" role="alert") {{ runner.error.value || error || state?.gather_reason }}
     n-button(:theme-overrides="worldActionButtonTheme" type="primary" :title="claimLabel" :aria-label="claimLabel" :loading="runner.busy.value" :disabled="!writable || runner.busy.value || (!runner.pending.value && (!state?.gather_available || state?.gather_can_claim === false))" @click="gather")
       template(#icon)
@@ -75,9 +76,7 @@ onScopeDispose(() => { disposed = true; generation++; });
 .gather-receipt { margin-bottom: 1rem; }
 .gather-summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .gather-items { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: .4rem; }
-.gather-items li { position: relative; display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .55rem; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 1rem; cursor: help; }
-.resource-name { display: none; position: absolute; z-index: 1; bottom: calc(100% + .2rem); left: 0; width: max-content; max-width: 12rem; padding: .2rem .5rem; background: var(--bg-surface); border: 1px solid var(--border); border-radius: .35rem; }
-.gather-items li:hover .resource-name, .gather-items li:focus .resource-name { display: block; }
+.gather-items li { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .55rem; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 1rem; cursor: help; }
 .world-hero-gather { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .4rem; min-width: 0; }
 .gather-feedback { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; color: var(--text-primary); }
 </style>
