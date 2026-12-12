@@ -4,7 +4,7 @@ import { isAxiosError } from 'axios';
 import { isWorldCommandPath, parseRevisions, sendWorldCommand, worldError } from '@/services/api/world';
 import type { WorldCommandResult, WorldQuote } from '@/entities/world/types';
 import { investmentAmount } from '@/entities/world/credits';
-import { childPolicyInput, financePolicyInput } from '@/services/api/worldEconomy';
+import { childPolicyInput, collectionLevel, financePolicyInput } from '@/services/api/worldEconomy';
 import { orderDeliveryInput, orderPublicationInput } from '@/services/api/worldOrders';
 import { premisesPublicationInput } from '@/services/api/worldPremises';
 import { shelterInput, type ShelterAction } from '@/services/api/worldShelter';
@@ -39,6 +39,9 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
         if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (/^\/nodes\/[1-9]\d*\/budget-grant$/.test(value.path)) {
         if (!Number.isSafeInteger(body.destination_node_id) || body.destination_node_id < 1 || body.destination_node_id > 2147483647 || investmentAmount(body.amount) !== body.amount || typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 255) return;
+      } else if (/^\/nodes\/[1-9]\d*\/budget-collect$/.test(value.path)) {
+        collectionLevel(body.level);
+        if (Object.keys(body).some(key => !['level', 'request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (/^\/nodes\/[1-9]\d*\/pay$/.test(value.path)) {
         if (!Number.isSafeInteger(body.obligation_id) || body.obligation_id < 1 || body.obligation_id > 2147483647) return;
       } else if (/^\/nodes\/[1-9]\d*\/finance-policy$/.test(value.path)) {

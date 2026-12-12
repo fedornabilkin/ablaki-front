@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSimpleWorldCommand } from '../src/hooks/useSimpleWorldCommand';
 import { useWorldCommand } from '../src/hooks/useWorldCommand';
 import { isWorldCommandPath } from '../src/services/api/world';
+import { loadNodeEconomy, previewBudgetCollection } from '../src/services/api/worldEconomy';
 import { parseEconomyStorage } from '../src/services/api/worldEconomyStorage';
 const calls = vi.hoisted(() => ({ simple: vi.fn(), quoted: vi.fn() }));
+const transport = vi.hoisted(() => ({ readApi: vi.fn(), apiClient: { post: vi.fn() } }));
+vi.mock('../src/services/httpClient', () => transport);
 vi.mock('../src/services/api/simpleWorld', () => ({ command: calls.simple }));
 vi.mock('../src/services/api/world', async original => ({ ...await original<typeof import('../src/services/api/world')>(), sendWorldCommand: calls.quoted }));
 const scopes: ReturnType<typeof effectScope>[] = [];
@@ -69,6 +72,43 @@ describe('new economy command recovery', () => {
     expect(restored.pending.value?.path).toBe(destination === undefined ? '/nodes/5/invest' : '/nodes/5/budget-grant');
     expect(restored.pending.value?.body).toEqual({ ...payload, request_key: expect.any(String) });
     calls.quoted.mockImplementationOnce((_path, body) => Promise.resolve({ request_key: body.request_key, changed_node_ids: [5] }));
+    await restored.retry();
+    expect(calls.quoted.mock.calls[1]).toEqual(calls.quoted.mock.calls[0]);
+    expect(restored.pending.value).toBeNull();
+  });
+  it('reads exact child totals only for an owner and rejects inconsistent amounts', async () => {
+    const balances = { available: '0.0000', budget: '0.0000', reserved: '0.0000', treasury: '0.0000' };
+    const children = { budget: '10.1001', available: '9.0001', levels: [1, 2] };
+    const data = {
+      node_id: 5, currency: 'Cr', can_view_finances: true, balances, unified_budget: true, child_balances: children,
+      can_invest: true, can_grant: false, wallet_ready: true, collect_available: false, can_pay: false,
+      treasury_catching_up: false, collection_rule: null, entries: { items: [], _meta: { totalCount: 0, pageCount: 0, perPage: 50, currentPage: 1 } },
+    };
+    transport.readApi.mockResolvedValueOnce({ data });
+    expect((await loadNodeEconomy(5, 1, true)).children).toEqual(children);
+    transport.readApi.mockResolvedValueOnce({ data: { ...data, can_view_finances: false, balances: null } });
+    expect((await loadNodeEconomy(5, 1, true)).children).toBeNull();
+    transport.readApi.mockResolvedValueOnce({ data: { ...data, child_balances: { ...children, available: '11.0000' } } });
+    await expect(loadNodeEconomy(5, 1, true)).rejects.toThrow();
+  });
+  it('checks the selected level and parent before asking the player to confirm', async () => {
+    const terms = { node_id: 5, level: 2, count: 1, currency: 'Cr', amount: '0.0001' };
+    const data = { quote_id: 'a'.repeat(32), expected_revisions: { 'node:5': 2 }, terms, expires_at: 300, server_time: 1 };
+    transport.apiClient.post.mockResolvedValue({ data });
+    expect((await previewBudgetCollection(5, 2)).amount).toBe('0.0001');
+    expect(transport.apiClient.post).toHaveBeenCalledWith(expect.stringMatching(/nodes\/5\/budget-collect-preview$/), { level: 2 });
+    await expect(previewBudgetCollection(5, 'all')).rejects.toThrow();
+    await expect(previewBudgetCollection(6, 2)).rejects.toThrow();
+  });
+  it.each([2, 'all'])('reuses the exact child budget collection for level %s after a network error', async level => {
+    const path = '/nodes/5/budget-collect';
+    const quote = { quote_id: 'a'.repeat(32), expected_revisions: { 'node:5': 2 }, terms: {}, expires_at: 1000, server_time: 1 };
+    calls.quoted.mockRejectedValueOnce(new Error('offline'));
+    const first = scope(() => useWorldCommand(ref(1), ref(11), vi.fn()));
+    await first.submit(path, { level }, quote);
+    const restored = scope(() => useWorldCommand(ref(1), ref(11), vi.fn()));
+    expect(restored.pending.value?.body.level).toBe(level);
+    calls.quoted.mockImplementationOnce((_path, body) => Promise.resolve({ request_key: body.request_key, changed_node_ids: [5, 7] }));
     await restored.retry();
     expect(calls.quoted.mock.calls[1]).toEqual(calls.quoted.mock.calls[0]);
     expect(restored.pending.value).toBeNull();
