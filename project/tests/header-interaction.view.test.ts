@@ -67,6 +67,7 @@ it('marks one notification from its card and the rest from the bell header', asy
   const center = useNotificationInbox();
   try {
     const view = mountView(NotificationBell); app = view.app;
+    expect(findView(view.root, n => n.props['onUpdate:show'])?.props.class).toContain('app-popover');
     Object.assign(findView(view.root, n => n.tag === 'section')!, { focus() {} });
     findView(view.root, n => !!n.props['onUpdate:show'])!.props['onUpdate:show'](true);
     await flushView();

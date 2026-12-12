@@ -1,9 +1,10 @@
 <script>
+    import AppPopover from '@/components/AppPopover.vue';
     import { computed, ref } from "@vue/reactivity";
-    import { NButtonGroup, NButton, NTooltip } from "naive-ui";
+    import { NButtonGroup, NButton } from "naive-ui";
 
     export default {
-        components: { NButtonGroup, NButton, NTooltip },
+        components: { NButtonGroup, NButton, AppPopover },
         props: {
             konCount: {
                 type: Array,
@@ -38,7 +39,7 @@
 <template>
     <div v-if="isKonfilterVisible" class="kon-filter">
         <n-button-group class="kon-list">
-            <n-tooltip
+            <app-popover kind="tooltip"
                 v-for="{ kon, count } in props.konCount"
                 :key="kon"
                 trigger="hover"
@@ -51,7 +52,7 @@
                     >{{ kon }}</n-button>
                 </template>
                 <span>{{ count }} шт.</span>
-            </n-tooltip>
+            </app-popover>
         </n-button-group>
     </div>
 </template>

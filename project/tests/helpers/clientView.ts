@@ -11,6 +11,7 @@ import ChoiceButtons from '../../src/components/ChoiceButtons.vue';
 import ItemCellContent from '../../src/components/ItemCellContent.vue';
 import SectionNav from '../../src/components/SectionNav.vue';
 import AppPopover from '../../src/components/AppPopover.vue';
+import AppTextHint from '../../src/components/AppTextHint.vue';
 import AppFacts from '../../src/components/AppFacts.vue';
 import AppDialog from '../../src/components/AppDialog.vue';
 
@@ -41,6 +42,7 @@ clientView(ChoiceButtons, 'components/ChoiceButtons.vue');
 clientView(ItemCellContent, 'components/ItemCellContent.vue');
 clientView(SectionNav, 'components/SectionNav.vue');
 clientView(AppPopover, 'components/AppPopover.vue');
+clientView(AppTextHint, 'components/AppTextHint.vue');
 clientView(AppFacts, 'components/AppFacts.vue');
 clientView(AppDialog, 'components/AppDialog.vue');
 clientView(WorldSectionHeading, 'components/pages/world/WorldSectionHeading.vue');

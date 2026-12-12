@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import AppPopover from '@/components/AppPopover.vue';
 import { formatCredits } from '@/entities/world/credits';
 import { computed, nextTick, ref, watch, onScopeDispose } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
-import { NAlert, NCard, NForm, NButton, NPopconfirm, NSkeleton, NSwitch } from 'naive-ui';
+import { NAlert, NCard, NForm, NButton, NSkeleton, NSwitch } from 'naive-ui';
 import PageHeader from '@/components/PageHeader.vue';
 import RequestState from '@/components/RequestState.vue';
 import PagePager from '@/components/PagePager.vue';
@@ -136,7 +137,7 @@ page-header.forum-header(:page-title="theme.data.value ? field(theme.data.value.
       n-switch(:value="theme.data.value?.is_closed === true" :disabled="privacyBusy" :loading="privacyBusy" aria-label="Закрыть тему для ответов" @update:value="setClosed")
       span Тема закрыта
     small(v-else-if="theme.data.value?.is_closed") Тема закрыта
-    n-popconfirm(v-if="theme.data.value?.can_delete === true" @positive-click="deleteTheme")
+    app-popover(kind="confirm" v-if="theme.data.value?.can_delete === true" @positive-click="deleteTheme")
       template(#trigger)
         n-button(type="error" secondary :loading="deleting") Удалить тему
       | Удалить тему и все сообщения? История переданных кредитов сохранится.

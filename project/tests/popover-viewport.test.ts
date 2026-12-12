@@ -8,7 +8,7 @@ describe('popover viewport', () => {
   it('keeps a wide edge-anchored popover visible after scrolling, resizing and opening the keyboard', async () => {
     const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetLeft: 0, offsetTop: 0 });
     const browser = Object.assign(new EventTarget(), { visualViewport: viewport });
-    const documentElement = { clientWidth: 375 };
+    const documentElement = { clientWidth: 375, clientHeight: 844 };
     const frames = new Map<number, FrameRequestCallback>();
     let sequence = 0;
     const flush = () => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } };
@@ -51,6 +51,10 @@ describe('popover viewport', () => {
     anchor = { x: 290, y: -100 }; browser.dispatchEvent(new Event('scroll')); flush(); expectInside();
     viewport.width = documentElement.clientWidth = 320; browser.dispatchEvent(new Event('resize')); flush(); expectInside();
     viewport.height = 300; viewport.offsetTop = 120; viewport.dispatchEvent(new Event('resize')); flush(); expectInside();
+    viewport.width = 224; viewport.offsetLeft = 64; viewport.dispatchEvent(new Event('scroll')); flush(); expectInside();
+    // At rest the layout viewport can be smaller than the reported visual viewport.
+    documentElement.clientHeight = 208; viewport.offsetTop = 0; browser.dispatchEvent(new Event('resize')); flush();
+    expect(popover.getBoundingClientRect().bottom).toBeLessThanOrEqual(192);
     disconnect.mockClear(); scope.stop(); expect(disconnect).toHaveBeenCalledTimes(2);
     expect(anchorClasses.size).toBe(0); expect(followerStyle.translate).toBe('');
     browser.dispatchEvent(new Event('scroll')); expect(frames.size).toBe(0);

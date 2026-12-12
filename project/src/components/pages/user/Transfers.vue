@@ -4,7 +4,7 @@ import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { formatCredits } from '@/entities/world/credits';
 import { ref, computed } from 'vue';
 import { useStore } from 'vuex';
-import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NPopconfirm } from 'naive-ui';
+import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NInputNumber } from 'naive-ui';
 import PageHeader from '@/components/PageHeader.vue';
 import PagePager from '@/components/PagePager.vue';
 import RequestState from '@/components/RequestState.vue';
@@ -83,7 +83,7 @@ page-header(page-title="Переводы кредитов")
             | +{{ value }}
         p Будет создано: {{ creatable }} · Всего: #[world-credits(:value="creatable * (amount || 0)")]
         p.muted(v-if="creatable < (count || 0)") Количество уменьшено до доступного баланса.
-        n-popconfirm(@positive-click="act('transfer', 'post', { amount, count })" :positive-button-props="{ disabled: busy || !canCreate }")
+        app-popover(kind="confirm" @positive-click="act('transfer', 'post', { amount, count })" :positive-button-props="{ disabled: busy || !canCreate }")
           template(#trigger)
             action-button(icon="paper-plane" :label="creatable > 1 ? 'Создать переводы' : 'Создать перевод'" type="primary" :loading="busy" :disabled="!canCreate")
           | Создать до {{ count }} переводов по #[world-credits(:value="amount")] ? Если баланс изменится, сервер создаст доступное количество.
@@ -99,7 +99,7 @@ page-header(page-title="Переводы кредитов")
           n-input-number(:min="1" :max="2147483647" :step="1" :input-props="{ id: 'transfer-id' , type: 'number', inputmode: 'numeric', min: 1, max: 2147483647, step: 1}" v-model:value="receiveId" :precision="0" :disabled="busy" placeholder="Номер")
         n-form-item(label="Хэш получения" :label-props="{ for: 'transfer-code' }")
           n-input(:input-props="{ id: 'transfer-code', autocomplete: 'off', spellcheck: false }" v-model:value="receiveCode" :maxlength="60" :disabled="busy" placeholder="Хэш от отправителя")
-        n-popconfirm(@positive-click="act('transfer/' + receiveId, 'put', { password: receiveCode.trim() })" :positive-button-props="{ disabled: busy }")
+        app-popover(kind="confirm" @positive-click="act('transfer/' + receiveId, 'put', { password: receiveCode.trim() })" :positive-button-props="{ disabled: busy }")
           template(#trigger)
             action-button(icon="arrow-down" label="Получить" :disabled="!receiveId || !receiveCode.trim() || busy")
           | Получить перевод №{{ receiveId }}?
@@ -122,7 +122,7 @@ page-header(page-title="Переводы кредитов")
           p(v-if="mode === 'active' && Number(entry.user_id) === userId && Number(entry.user_buyer) === 0 && typeof entry.password === 'string' && entry.password.trim()")
             span.muted Хэш получения:
             code.transfer-code {{ entry.password.trim() }}
-        n-popconfirm(v-if="mode === 'active'" @positive-click="act('transfer/' + entry.id, 'delete')")
+        app-popover(kind="confirm" v-if="mode === 'active'" @positive-click="act('transfer/' + entry.id, 'delete')")
           template(#trigger)
             action-button(icon="times" label="Отменить" :disabled="busy")
           | Отменить перевод №{{ entry.id }} и вернуть кредиты?
