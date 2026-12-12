@@ -1,7 +1,8 @@
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
-import { creditAmount, investmentAmount } from '@/entities/world/credits';
+import { creditAmount, creditUnits, investmentAmount } from '@/entities/world/credits';
+import { totalAmount } from './worldFinanceReport';
 const invalid = (): never => { throw new Error('invalid-economy-response'); };
 const text = (value: unknown, max = 255) => typeof value === 'string' && value.length <= max ? value : invalid();
 const boolean = (value: unknown) => typeof value === 'boolean' ? value : invalid();
@@ -19,6 +20,29 @@ function collectionRule(value: unknown) {
   return rule;
 }
 export interface GrantTarget { id: number; name: string; parent_id: number | null }
+export interface ChildBalances { budget: string; available: string; levels: number[] }
+export type CollectionLevel = number | 'all';
+
+function childBalances(value: unknown): ChildBalances {
+  const row = record(value);
+  const budget = totalAmount(row.budget), available = totalAmount(row.available);
+  if (creditUnits(available) > creditUnits(budget) || !Array.isArray(row.levels) || !row.levels.length || row.levels.length > 32) return invalid();
+  const levels = row.levels.map((depth, index) => integer(depth, index + 1, index + 1));
+  return { budget, available, levels };
+}
+
+export function collectionLevel(value: unknown): CollectionLevel {
+  return value === 'all' ? value : integer(value, 1, 32);
+}
+
+export async function previewBudgetCollection(node: number, level: CollectionLevel) {
+  const input = { level: collectionLevel(level) };
+  const quote = parseWorldQuote((await apiClient.post(url(node, 'budget-collect-preview'), input)).data);
+  const terms = quote.terms;
+  if (terms.node_id !== node || terms.level !== level || terms.currency !== 'Cr' || terms.amount === '0.0000') invalid();
+  return { quote, input, amount: creditAmount(terms.amount), count: integer(terms.count, 1) };
+}
+
 export async function loadNodeEconomy(node: number, page: number, includeTargets = false) {
   const r = record((await readApi(url(node, 'economy'), { params: includeTargets ? { page, include: 'grant_targets' } : { page } })).data), entries = record(r.entries), meta = record(entries._meta);
   if (r.currency !== 'Cr' || !Array.isArray(entries.items) || entries.items.length > 50) invalid();
@@ -36,7 +60,8 @@ export async function loadNodeEconomy(node: number, page: number, includeTargets
     const t = record(raw);
     return { id: id(t.id), name: text(t.name), parent_id: t.parent_id === null ? null : id(t.parent_id) };
   });
-  return { targets, unified: r.unified_budget === true, childPolicy, treasury_enabled: r.treasury_enabled === undefined ? true : boolean(r.treasury_enabled), node_id: node, balances: b ? { budget: creditAmount(b.budget), reserved: creditAmount(b.reserved), available: creditAmount(b.available), treasury: creditAmount(b.treasury) } : null,
+  const children = owner && r.child_balances != null ? childBalances(r.child_balances) : null;
+  return { targets, children, unified: r.unified_budget === true, childPolicy, treasury_enabled: r.treasury_enabled === undefined ? true : boolean(r.treasury_enabled), node_id: node, balances: b ? { budget: creditAmount(b.budget), reserved: creditAmount(b.reserved), available: creditAmount(b.available), treasury: creditAmount(b.treasury) } : null,
     can_invest: boolean(r.can_invest), can_grant: boolean(r.can_grant), wallet_ready: boolean(r.wallet_ready), can_collect: collect, can_pay: pay, catching_up: catchingUp, rule, entries: { items, total, pageSize, currentPage } };
 }
 export async function loadObligations(node: number, page: number) {
