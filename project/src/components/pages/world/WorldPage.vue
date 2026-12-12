@@ -54,8 +54,7 @@ const presenceNode = computed(() => {
   return place.status === 'active' ? place.id : null;
 });
 const presence = useWorldPresence(presenceNode, session, { onWorkBlocked: blockedDeparture });
-const userListNode = shallowRef<{ id: number; label: string } | null>(null);
-watch([nodeId, session], () => { userListNode.value = null; }, { flush: 'sync' });
+const userListOpen = ref(false);
 const mapSelection = ref<{ x: number; y: number }[]>([]);
 const purchasedRoom = ref<number | null>(null);
 const activeWork = ref<Build | null>(null), workError = ref('');
@@ -138,7 +137,7 @@ watch([nodeId, session], () => {
   if (homeRedirect !== null && nodeId.value === homeRedirect && world.node?.id === homeRedirect) { homeRedirect = null; return; }
   void load();
 }, { immediate: true });
-watch([nodeId, session], () => { purchasedRoom.value = null; mapSelection.value = []; }, { flush: 'sync' });
+watch([nodeId, session], () => { purchasedRoom.value = null; mapSelection.value = []; userListOpen.value = false; }, { flush: 'sync' });
 onScopeDispose(() => world.cancel());
 function changed(ids: number[]) { world.invalidate(ids, true); void load(true); void refreshActiveWork(); void auth.dispatch('auth/fetchData'); }
 
@@ -261,7 +260,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? `/world/nodes/${world.node.parent_id}` : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
       template(#title-action)
         world-object-name-editor(v-if="world.node.owned_by_me && world.capabilities?.world_write" :key="owner + '.' + session + '.' + world.node.id" :node="world.node" :owner="owner" :session="session" @refresh="load(true)" @saved="changed([world.node.id, ...(world.node.parent_id ? [world.node.parent_id] : [])])")
-      world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="isHere" @click="userListNode = world.node")
+      world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="isHere" @click="userListOpen = true")
       span.world-node-reference(:aria-label="`${nodeKind} №${world.node.id}`")
         span.world-node-kind {{ nodeKind }} ·
         | №{{ world.node.id }}
@@ -271,7 +270,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
       template(#actions)
         world-page-actions(:node="world.node" @snapshot="progressSnapshot = $event")
         world-node-extensions(slot="header" v-bind="extensionProps" @changed="changed([world.node.id])")
-    world-presence-users(v-if="userListNode" :key="userListNode.id" :node-id="userListNode.id" :label="userListNode.label" @close="userListNode = null")
+    world-presence-users(v-if="userListOpen" :key="world.node.id" :node-id="world.node.id" :label="world.node.label" @close="userListOpen = false")
     p(v-if="world.node.details.inn_capacity") {{ world.node.details.inn_capacity }} мест · {{ Number(world.node.details.inn_price_cr) }} Cr за ночь. Если своей кровати нет, ночью место оплачивается при прибытии.
     world-travel(v-if="presence.destination.value && presence.current.value" :current="presence.current.value" :destination="presence.destination.value" :destination-label="travelLabel" :server-time="presence.serverTime.value" :busy="presence.busy.value" :error="presence.error.value" @go="presence.go")
     p(v-else-if="presence.error.value" role="alert") {{ presence.error.value }}
@@ -294,7 +293,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
             world-help-hint(label="Параметры объекта" symbol="i")
               app-facts(:items="facts")
         .world-children
-          world-map(:mode="mapMode" :can-build="views.includes('build')" :can-place="views.includes('items')" :presence="presence.counts.value" :location-id="presence.current.value?.node_id" :active="mapActive" :working-node-id="activeWork?.node_id" v-model:selection="mapSelection" :node="world.node" :map="world.map" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command" @changed="changed" @change-mode="changeMode" @show-users="userListNode = $event")
+          world-map(:mode="mapMode" :can-build="views.includes('build')" :can-place="views.includes('items')" :presence="presence.counts.value" :location-id="presence.current.value?.node_id" :active="mapActive" :working-node-id="activeWork?.node_id" v-model:selection="mapSelection" :node="world.node" :map="world.map" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command" @changed="changed" @change-mode="changeMode")
             template(#information)
               world-build-panel(v-if="(world.node.status === 'constructing' || world.node.details.repair_active || world.node.details.last_build_id) && world.capabilities?.world_write" :active="mapActive" :node-id="world.node.id" :revision="world.dataRevision" :session="session" :owner="owner" @changed="changed([world.node.id])")
               world-repair-panel(v-if="!mapSelection.length" :node="world.node" :owner="owner" :session="session" :writable="Boolean(world.capabilities?.world_write)" @changed="changed([world.node.id])")
