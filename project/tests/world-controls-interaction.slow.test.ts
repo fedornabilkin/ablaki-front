@@ -823,22 +823,21 @@ describe('map controls', () => {
     button.props.onClick();
     expect(show).toHaveBeenCalledOnce();
   });
-  it('opens the live map counter for the requested child without selecting or entering it', async () => {
+  it('shows the live count inside a map object without a separate dialog control', async () => {
     const child = { ...node, id: 2, label: 'Лес', presence_count: 7 };
-    const show = vi.fn(), select = vi.fn();
+    const presence = reactive<Record<number, number>>({});
     const view = mount(WorldMap, () => ({ node, map: { node_id: 1, items: [child], cells: [], can_expand: false },
-      presence: { 2: 3 }, writable: false, command: mocks.runner, onShowUsers: show, 'onUpdate:selection': select }));
+      presence, writable: false, command: mocks.runner }));
     await flushView();
-    const counter = findView(view.root, n => n.tag === 'g' && n.props['aria-haspopup'] === 'dialog')!;
-    expect(counter.props['aria-label']).toContain('Лес');
-    expect(viewText(counter)).toContain('3');
-    const stopPropagation = vi.fn();
-    counter.props.onPointerdown({ stopPropagation });
-    counter.props.onClick({ stopPropagation });
-    expect(stopPropagation).toHaveBeenCalledTimes(2);
-    expect(show).toHaveBeenCalledWith(child);
-    expect(select).not.toHaveBeenCalled();
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(findView(view.root, n => n.tag === 'g' && n.props['aria-haspopup'] === 'dialog')).toBeUndefined();
+    const tile = findView(view.root, n => n.tag === 'g' && n.props.role === 'button' && n.props['aria-label']?.includes('Лес'))!;
+    const counter = findView(tile, n => n.tag === 'g' && n.props['aria-label']?.includes('Персонажей'))!;
+    expect(counter.props.onClick).toBeUndefined();
+    expect(counter.props.tabindex).toBeUndefined();
+    expect(viewText(counter).trim()).toBe('7');
+    presence[child.id] = 0;
+    await flushView();
+    expect(viewText(counter).trim()).toBe('0');
   });
   it('distinguishes locked beds from available beds and shows how to open them', async () => {
     const open = { ...node, id: 2, type: 'BED', label: 'Грядка 1', details: { unlocked: 1 } };
