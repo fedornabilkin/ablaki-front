@@ -17,6 +17,7 @@ import { worldError } from '@/services/api/world';
 import { loadNodeEconomy } from '@/services/api/worldEconomy';
 import WorldTreasuryPanel from './WorldTreasuryPanel.vue';
 import WorldBudgetGrant from './WorldBudgetGrant.vue';
+import WorldBudgetCollection from './WorldBudgetCollection.vue';
 import WorldTreasuryReceipts from './WorldTreasuryReceipts.vue';
 import WorldFinanceReport from './WorldFinanceReport.vue';
 import WorldHelpHint from './WorldHelpHint.vue';
@@ -79,6 +80,7 @@ section.world-economy(aria-label="Финансы объекта")
             world-credits(:value="state.balances.available" exact)
           world-stat(v-if="Number(state.balances.reserved) > 0" label="Занято под обязательства" icon="lock")
             world-credits(:value="state.balances.reserved")
+          world-budget-collection(v-if="state.children" :key="nodeId" :node-id="nodeId" :balances="state.children" :writable="state.wallet_ready && state.can_invest" :command="command" @collected="receipt = { amount: $event }")
         template(v-else)
           world-section-heading(title="Средства объекта" icon="coins" level="h3")
             world-help-hint(label="Бюджет, резерв и казна")
@@ -102,7 +104,7 @@ section.world-economy(aria-label="Финансы объекта")
         world-transfer-form(v-if="state.can_invest" :key="formKey" label="Пополнить из личного кошелька" icon="plus" :disabled="busy || !!pending" @transfer="invest")
         p.finance-receipt(v-if="receipt" role="status")
           span {{ receipt.recipient ? 'Переведено · ' + receipt.recipient : 'Зачислено' }} ·
-          world-credits(:value="receipt.amount")
+          world-credits(:value="receipt.amount" exact)
         small(v-if="state.unified && state.rule?.parent_node_id" :title="state.rule.source === 'world' ? 'Ставка мира' : 'Ставка родителя'") {{ state.rule.parentName }} · {{ (state.rule.rate_bps ?? 0) / 100 }}%
       world-panel.finance-operations(v-if="operations.length")
         world-action-bar(label="Финансовые операции" :items="operations" @select="operation = $event")
