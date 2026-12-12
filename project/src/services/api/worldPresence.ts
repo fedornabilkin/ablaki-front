@@ -32,6 +32,22 @@ function location(value: unknown): CharacterLocation {
 export async function loadPresence(node: number, signal?: AbortSignal) {
   return parsePresence((await readApi(url(node), { signal })).data);
 }
+export async function loadPresenceUsers(node: number, page: number, q: string) {
+  const params = { view: 'users', envelope: 1, page: integer(page, 1, 1000000), q };
+  const data = record((await readApi(url(node), { params })).data);
+  const meta = record(data._meta);
+  const total = integer(meta.totalCount), pageSize = integer(meta.perPage, 20, 20);
+  const pageCount = integer(meta.pageCount), currentPage = integer(meta.currentPage, 1, Math.max(1, pageCount));
+  if (data.node_id !== node || !Array.isArray(data.items) || data.items.length > Math.min(total, pageSize)
+    || pageCount !== Math.ceil(total / pageSize)) throw new Error('invalid-presence-users');
+  const items = data.items.map(value => {
+    const user = record(value);
+    if (typeof user.username !== 'string' || !user.username.trim() || user.username.length > 255) throw new Error('invalid-presence-user');
+    return { id: integer(user.id, 1), username: user.username };
+  });
+  if (new Set(items.map(user => user.id)).size !== items.length) throw new Error('invalid-presence-users');
+  return { items, total, pageSize, pageCount, currentPage };
+}
 export function parsePresence(data: unknown) {
   const row = record(data);
   if (typeof row.enabled !== 'boolean' || !Array.isArray(row.items)) throw new Error('invalid-presence-response');

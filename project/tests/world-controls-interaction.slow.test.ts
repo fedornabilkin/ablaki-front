@@ -8,6 +8,7 @@ import postcss from 'postcss';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import WorldHarvestPanel from '../src/components/pages/world/WorldHarvestPanel.vue';
 import WorldMap from '../src/components/pages/world/WorldMap.vue';
+import WorldPresenceBadge from '../src/components/pages/world/WorldPresenceBadge.vue';
 import WorldHelpHint from '../src/components/pages/world/WorldHelpHint.vue';
 import WorldPaymentSources from '../src/components/pages/world/WorldPaymentSources.vue';
 import WorldObjectPreview from '../src/components/pages/world/WorldObjectPreview.vue';
@@ -92,6 +93,7 @@ clientView(WorldPlacedItemPanel, 'components/pages/world/WorldPlacedItemPanel.vu
 clientView(WorldStoragePanel, 'components/pages/world/WorldStoragePanel.vue');
 clientView(WorldHarvestPanel, 'components/pages/world/WorldHarvestPanel.vue');
 clientView(WorldMap, 'components/pages/world/WorldMap.vue');
+clientView(WorldPresenceBadge, 'components/pages/world/WorldPresenceBadge.vue');
 clientView(WorldWorkspace, 'components/pages/world/WorldWorkspace.vue');
 clientView(WorldGardenPanel, 'components/pages/world/WorldGardenPanel.vue');
 clientView(WorldHelpHint, 'components/pages/world/WorldHelpHint.vue');
@@ -812,6 +814,31 @@ describe('map controls', () => {
     old.resolve({ id: 5, enrolled: false, level: 1, xp: 0, next: null }); await flushView();
     expect(mocks.explorer).toHaveBeenCalledTimes(2);
     expect(findView(view.root, n => n.tag === 'button' && viewText(n).includes('Открыть профессию'))).toBeUndefined();
+  });
+  it('makes even an empty object counter a button for opening the list', () => {
+    const show = vi.fn();
+    const view = mount(WorldPresenceBadge, () => ({ count: 0, onClick: show }));
+    const button = findView(view.root, n => n.tag === 'button' && n.props['aria-haspopup'] === 'dialog')!;
+    expect(viewText(button)).toContain('0');
+    button.props.onClick();
+    expect(show).toHaveBeenCalledOnce();
+  });
+  it('opens the live map counter for the requested child without selecting or entering it', async () => {
+    const child = { ...node, id: 2, label: 'Лес', presence_count: 7 };
+    const show = vi.fn(), select = vi.fn();
+    const view = mount(WorldMap, () => ({ node, map: { node_id: 1, items: [child], cells: [], can_expand: false },
+      presence: { 2: 3 }, writable: false, command: mocks.runner, onShowUsers: show, 'onUpdate:selection': select }));
+    await flushView();
+    const counter = findView(view.root, n => n.tag === 'g' && n.props['aria-haspopup'] === 'dialog')!;
+    expect(counter.props['aria-label']).toContain('Лес');
+    expect(viewText(counter)).toContain('3');
+    const stopPropagation = vi.fn();
+    counter.props.onPointerdown({ stopPropagation });
+    counter.props.onClick({ stopPropagation });
+    expect(stopPropagation).toHaveBeenCalledTimes(2);
+    expect(show).toHaveBeenCalledWith(child);
+    expect(select).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
   });
   it('distinguishes locked beds from available beds and shows how to open them', async () => {
     const open = { ...node, id: 2, type: 'BED', label: 'Грядка 1', details: { unlocked: 1 } };

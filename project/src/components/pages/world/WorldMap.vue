@@ -30,7 +30,7 @@ import { useStore } from 'vuex';
 import { useRouter } from 'vue-router';
 
 const props = withDefaults(defineProps<{ node: WorldNode; map: WorldMapData | null; writable: boolean; command: WorldCommandRunner; selection?: MapPoint[]; session?: number; workingNodeId?: number | null; active?: boolean; presence?: Record<number, number>; locationId?: number | null; mode?: 'map' | 'build' | 'items'; canBuild?: boolean; canPlace?: boolean }>(), { active: true, mode: 'map' });
-const emit = defineEmits<{ 'update:selection': [MapPoint[]]; changed: [ids: number[]]; 'change-mode': [mode: 'map' | 'build' | 'items'] }>();
+const emit = defineEmits<{ 'update:selection': [MapPoint[]]; changed: [ids: number[]]; 'change-mode': [mode: 'map' | 'build' | 'items']; 'show-users': [node: WorldNode] }>();
 const auth = useStore(), owner = computed(() => Number(auth.getters['auth/user']?.id ?? 0));
 const router = useRouter();
 const { available: availableBudget } = useWorldBudget(computed(() => props.node.owned_by_me && props.node.has_finances !== false ? props.node.id : null), computed(() => props.session ?? 0), computed(() => props.node.revision));
@@ -65,6 +65,10 @@ let suppressClick = false;
 const bounds = computed(() => props.map?.bounds ?? props.node.map ?? { x: -2, y: -2, width: 5, height: 5 });
 const width = computed(() => bounds.value.width * size), height = computed(() => bounds.value.height * size);
 const nodes = computed(() => (props.map?.items ?? []).filter(node => node.status !== 'archived'));
+const counters = computed(() => nodes.value.flatMap(child => {
+  const count = props.presence?.[child.id] ?? child.presence_count;
+  return count === undefined ? [] : [{ child, count }];
+}));
 const selectedNode = computed(() => selected.value.length === 1 ? nodes.value.find(n => occupiesCell(n, selected.value[0])) : undefined);
 const constructionNodes = computed(() => nodes.value.filter(n => (n.status === 'constructing' || n.details.last_build_id) && (n.id === props.workingNodeId || n.id === selectedNode.value?.id)));
 const known = computed(() => new Map((props.map?.cells ?? []).map(c => [key(c), c.state])));
@@ -320,11 +324,13 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
           text(v-else-if="myCampsite(child)" :x="size / 2" y="69" text-anchor="middle" class="map-home-label") Ваша стоянка
           text(v-else-if="statuses[child.status]" :x="size / 2" y="69" text-anchor="middle" class="map-cell-status") {{ statuses[child.status] }}
           text(x="7" y="82" class="map-coordinate") {{ child.coordinates.x }}, {{ child.coordinates.y }}
-          g(v-if="(presence?.[child.id] ?? child.presence_count) !== undefined" :aria-label="`Персонажей в объекте и его ветке: ${presence?.[child.id] ?? child.presence_count}`")
-            font-awesome-icon(icon="users" x="56" y="72" width="12" height="12" aria-hidden="true")
-            text(x="70" y="82" class="map-coordinate") {{ presence?.[child.id] ?? child.presence_count }}
           circle(v-if="locationId === undefined ? child.is_here : locationId === child.id" cx="12" cy="13" r="5" class="map-location" aria-label="Вы здесь")
           title {{ child.label }} · {{ child.coordinates.x }}, {{ child.coordinates.y }}
+        g.map-presence(v-for="{ child, count } in counters" :key="'users-' + child.id" :transform="`translate(${position(child.coordinates).x},${position(child.coordinates).y})`" role="button" tabindex="0" aria-haspopup="dialog" :aria-label="`${child.label}. Персонажей в объекте и его ветке: ${count}. Показать список пользователей`" @pointerdown.stop @click.stop="emit('show-users', child)" @dblclick.stop @keydown.enter.prevent.stop="emit('show-users', child)" @keydown.space.prevent.stop="emit('show-users', child)")
+          title Показать список пользователей · {{ child.label }}
+          rect(x="42" y="54" width="45" height="34" rx="5")
+          font-awesome-icon(icon="users" x="45" y="70" width="14" height="14" aria-hidden="true")
+          text(x="61" y="81" font-size="11") {{ count }}
         rect(v-if="marquee" v-bind="marquee" class="map-marquee")
     world-action-bar.world-map-shortcuts(:items="shortcuts" label="Действия с картой" @select="shortcut")
   .world-map-side
@@ -419,6 +425,10 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .world-object-tile.active, .world-object-tile:focus-visible { outline: 2px solid var(--primary); background: var(--primary-soft); }
 .map-location { fill: var(--primary); stroke: var(--bg-base); stroke-width: 2; }
 .map-object { color: var(--text); cursor: pointer; }
+.map-presence { color: var(--primary); cursor: pointer; }
+.map-presence rect { fill: transparent; }
+.map-presence text { fill: currentColor; }
+.map-presence:hover rect, .map-presence:focus-visible rect { fill: var(--primary-soft); stroke: currentColor; }
 .map-closed { fill: var(--bg-base); }
 .map-grid { fill: none; stroke: var(--border); stroke-width: 1; }
 .map-fog-stripe { stroke: var(--text-muted); stroke-opacity: .06; stroke-width: 3; }
