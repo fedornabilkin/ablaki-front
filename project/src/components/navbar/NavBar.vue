@@ -65,7 +65,7 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
       router-link.nav-item.nav-logout(v-if="user" to="/users/logout" aria-label="Выйти")
         font-awesome-icon(icon="sign-out-alt" aria-hidden="true")
         span.nav-label Выйти
-    a.nav-item.telegram-channel(href="https://t.me/ablakin_world" target="_blank" rel="noopener noreferrer" title="Канал Ablakin в Telegram" aria-label="Канал Ablakin в Telegram")
+    a.nav-item.telegram-channel(href="https://t.me/+L6PZEybLah8xYWQy" target="_blank" rel="noopener noreferrer" title="Канал Ablakin в Telegram" aria-label="Канал Ablakin в Telegram")
       font-awesome-icon(:icon="faTelegram" aria-hidden="true")
     router-link.menu-profile(v-if="user" to="/users/profile")
       font-awesome-icon(icon="user" aria-hidden="true")
