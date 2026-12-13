@@ -86,6 +86,14 @@ describe('new economy command recovery', () => {
     };
     transport.readApi.mockResolvedValueOnce({ data });
     expect((await loadNodeEconomy(5, 1, true)).children).toEqual(children);
+    const leaf = { id: 8, name: 'Шахта', budget: '0.0001', available: '0.0000', children: [] };
+    const tree = { id: 5, name: 'Город', ...balances, children: [
+      { id: 7, name: 'Стоянка', budget: '2.0000', available: '1.0000', children: [leaf] },
+    ] };
+    transport.readApi.mockResolvedValueOnce({ data: { ...data, budget_tree: tree } });
+    expect((await loadNodeEconomy(5, 1, true)).children).toMatchObject({ budget: '2.0001', available: '1.0000', levels: [1, 2] });
+    transport.readApi.mockResolvedValueOnce({ data: { ...data, budget_tree: { ...tree, children: [...tree.children, leaf] } } });
+    await expect(loadNodeEconomy(5, 1, true)).rejects.toThrow();
     transport.readApi.mockResolvedValueOnce({ data: { ...data, can_view_finances: false, balances: null } });
     expect((await loadNodeEconomy(5, 1, true)).children).toBeNull();
     transport.readApi.mockResolvedValueOnce({ data: { ...data, child_balances: { ...children, available: '11.0000' } } });
@@ -100,7 +108,7 @@ describe('new economy command recovery', () => {
     await expect(previewBudgetCollection(5, 'all')).rejects.toThrow();
     await expect(previewBudgetCollection(6, 2)).rejects.toThrow();
   });
-  it.each([2, 'all'])('reuses the exact child budget collection for level %s after a network error', async level => {
+  it.each([2, 'first_two', 'all'])('reuses the exact child budget collection for level %s after a network error', async level => {
     const path = '/nodes/5/budget-collect';
     const quote = { quote_id: 'a'.repeat(32), expected_revisions: { 'node:5': 2 }, terms: {}, expires_at: 1000, server_time: 1 };
     calls.quoted.mockRejectedValueOnce(new Error('offline'));

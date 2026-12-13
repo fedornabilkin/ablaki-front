@@ -4,7 +4,7 @@ import { investmentAmount } from '@/entities/world/credits';
 
 const props = defineProps<{ label: string; icon: string; disabled: boolean }>();
 const emit = defineEmits<{ transfer: [value: { amount: string; purpose: string }] }>();
-const amount = ref(''), purpose = ref('');
+const amount = ref(''), purpose = ref('На развитие');
 const credits = computed(() => {
   if (!/^[1-9]\d{0,14}$/.test(amount.value)) return '';
   try { return investmentAmount(amount.value); } catch { return ''; }

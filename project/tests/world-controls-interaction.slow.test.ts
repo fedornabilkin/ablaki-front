@@ -35,6 +35,7 @@ import WorldTransferForm from '../src/components/pages/world/WorldTransferForm.v
 import WorldEconomyPanel from '../src/components/pages/world/WorldEconomyPanel.vue';
 import WorldHeroFinances from '../src/components/pages/world/WorldHeroFinances.vue';
 import WorldBudgetGrant from '../src/components/pages/world/WorldBudgetGrant.vue';
+import { budgetBranch } from '../src/entities/world/budgetTree';
 import WorldBudgetCollection from '../src/components/pages/world/WorldBudgetCollection.vue';
 import BuildSettingsModal from '../src/components/pages/world/modals/BuildSettingsModal.vue';
 import WorldChecklist from '../src/components/pages/world/WorldChecklist.vue';
@@ -1480,13 +1481,16 @@ describe('settlement reserve follow-up controls', () => {
     expect(link.props.to).toEqual({ path: '/world/nodes/4', query: { region: 'north' }, hash: '#finance' });
     expect(viewText(link)).toContain('0'); expect(viewText(link)).not.toContain('Бюджет');
   });
-  it('tops up next to the available balance in one submission', async () => {
+  it('tops up from the right panel with an editable default purpose', async () => {
     mocks.nodeEconomy.mockResolvedValue({ unified: true, balances: { available: '2.0000', reserved: '0.0000' }, can_invest: true, can_grant: false, wallet_ready: true });
     mocks.runner.submitTransfer.mockResolvedValue({ changed_node_ids: [4] });
     const view = mount(WorldEconomyPanel, () => ({ nodeId: 4, session: 1, revision: 1, command: mocks.runner }));
     await flushView();
     const summary = findView(view.root, n => String(n.props.class).includes('finance-summary'))!;
-    const form = findView(summary, n => n.tag === 'form')!;
+    expect(findView(summary, n => n.tag === 'form')).toBeUndefined();
+    const operations = findView(view.root, n => String(n.props.class).includes('finance-operations'))!;
+    const form = findView(operations, n => n.tag === 'form')!;
+    expect(findView(form, n => n.props.placeholder === 'Комментарий')!.props.value).toBe('На развитие');
     findView(form, n => n.props.type === 'number')!.props.onInput({ target: { value: '12' } });
     findView(form, n => n.props.placeholder === 'Комментарий')!.props.onInput({ target: { value: 'Семена' } });
     await flushView(); form.props.onSubmit({ preventDefault() {} }); await flushView();
@@ -1499,44 +1503,76 @@ describe('settlement reserve follow-up controls', () => {
     const balances = { available: '0.0000', reserved: '0.0000' };
     mocks.nodeEconomy.mockResolvedValue({ unified: true, balances, children, can_invest: true, wallet_ready: true });
     const quote = { quote_id: 'a'.repeat(32) };
-    previewCollection.mockImplementation(async (_node, level) => ({ quote, input: { level }, amount: level === 2 ? '1.0001' : '6.1234', count: 2 }));
+    previewCollection.mockImplementation(async (_node, level) => ({ quote, input: { level }, amount: level === 1 ? '1.0001' : '6.1234', count: 2 }));
     mocks.runner.submit.mockResolvedValue({ amount: '6.1234', changed_node_ids: [4, 5, 6] });
     const session = ref(1);
     const view = mount(WorldEconomyPanel, () => ({ nodeId: 4, session: session.value, revision: 1, command: mocks.runner }));
     await flushView();
     const button = (label: string) => findView(view.root, n => n.tag === 'button' && viewText(n).trim() === label);
-    const select = findView(view.root, n => n.props['aria-label'] === 'Уровень сбора')!;
+    expect(findView(view.root, n => n.props['aria-label'] === 'Уровень сбора')).toBeUndefined();
     expect(viewText(view.root)).toContain('7.1234');
     expect(viewText(view.root)).toContain('6.1234');
-    expect(select.props.options.map((option: { value: unknown }) => option.value)).toEqual([1, 2, 'all']);
-    select.props['onUpdate:value'](2); await flushView();
-    await button('Собрать')!.props.onClick(); await flushView();
-    expect(previewCollection).toHaveBeenCalledWith(4, 2);
+    await button('1 уровень')!.props.onClick(); await flushView();
+    expect(previewCollection).toHaveBeenCalledWith(4, 1);
     expect(viewText(view.root)).toContain('1.0001');
     expect(mocks.runner.submit).not.toHaveBeenCalled();
-    select.props['onUpdate:value']('all'); await flushView();
+    const next = button('2 уровня')!.props.onClick();
+    expect(previewCollection).toHaveBeenCalledWith(4, 'first_two');
+    await next; await flushView();
+    expect(viewText(view.root)).not.toContain('1.0001');
+    button('Отмена')!.props.onClick(); await flushView();
     expect(button('Подтвердить сбор')).toBeUndefined();
-    await button('Собрать')!.props.onClick(); await flushView();
+    await button('Все')!.props.onClick(); await flushView();
     await button('Подтвердить сбор')!.props.onClick(); await flushView();
     expect(mocks.runner.submit).toHaveBeenCalledWith('/nodes/4/budget-collect', { level: 'all' }, quote);
     expect(viewText(view.root)).toContain('Зачислено');
     mocks.nodeEconomy.mockResolvedValue({ unified: true, balances: null, wallet_ready: true });
     session.value++; await flushView();
-    expect(button('Собрать')).toBeUndefined();
+    expect(button('Все')).toBeUndefined();
     expect(viewText(view.root)).not.toContain('7.1234');
+  });
+  it('keeps the hierarchy visible with an empty parent and disables collection only where nothing is free', async () => {
+    const raw = { id: 4, name: 'Стоянка', budget: '0.0000', available: '0.0000', children: [
+      { id: 5, name: 'Дом', budget: '3.0000', available: '0.0000', children: [
+        { id: 6, name: 'Огород', budget: '1.0001', available: '1.0001', children: [] },
+      ] },
+    ] };
+    const branch = budgetBranch(raw, 4, raw);
+    mocks.nodeEconomy.mockResolvedValue({ unified: true, balances: { ...raw, reserved: '0.0000' }, branch, children: branch.children,
+      targets: [], can_invest: true, can_grant: false, wallet_ready: true });
+    const view = mount(WorldEconomyPanel, () => ({ nodeId: 4, session: 1, revision: 1, command: mocks.runner }));
+    await flushView();
+    const left = findView(view.root, n => String(n.props.class).includes('finance-summary'))!;
+    const right = findView(view.root, n => String(n.props.class).includes('finance-operations'))!;
+    const button = (label: string) => findView(left, n => n.tag === 'button' && viewText(n).trim() === label)!;
+    expect(button('1 уровень').props.disabled).toBe(true);
+    expect(button('2 уровня').props.disabled).toBe(false);
+    expect(viewText(left)).toContain('4.0001');
+    expect(viewText(right)).toContain('4.0001');
+    expect(viewText(right)).toContain('Дом');
+    expect(findView(right, n => n.props.title === 'Выбрать: Дом')).toBeUndefined();
   });
   it('selects a nested recipient and sends only the selected object with whole credits', async () => {
     const targets = [{ id: 2, parent_id: null, name: 'Стоянка' }, { id: 3, parent_id: 2, name: 'Огород' }];
+    const raw = { id: 1, name: 'Город', budget: '20.0000', available: '20.0000', children: [
+      { ...targets[0], budget: '1.0000', available: '1.0000', children: [
+        { ...targets[1], budget: '2.0001', available: '0.0000', children: [] },
+      ] },
+    ] };
+    const branch = budgetBranch(raw, 1, raw);
     const paid = vi.fn();
     mocks.runner.submitTransfer.mockResolvedValue({ changed_node_ids: [1, 3] });
-    const view = mount(WorldBudgetGrant, () => ({ nodeId: 1, targets, session: 1, command: mocks.runner, onPaid: paid }));
+    const view = mount(WorldBudgetGrant, () => ({ nodeId: 1, targets, branch, session: 1, command: mocks.runner, onPaid: paid }));
     await flushView();
     const button = (label: string) => findView(view.root, n => n.tag === 'button' && n.props['aria-label'] === label);
     expect(viewText(view.root)).not.toContain('Огород');
+    expect(viewText(view.root)).toContain('3.0001');
     button('Раскрыть: Стоянка')!.props.onClick(); await flushView();
+    expect(viewText(view.root)).toContain('2.0001');
     findView(view.root, n => n.tag === 'button' && viewText(n) === 'Огород')!.props.onClick(); await flushView();
     const amount = findView(view.root, n => n.tag === 'input' && n.props.type === 'number')!;
     const comment = findView(view.root, n => n.tag === 'input' && n.props.placeholder === 'Комментарий')!;
+    expect(comment.props.value).toBe('На развитие');
     const submit = () => findView(view.root, n => n.tag === 'form')!.props.onSubmit({ preventDefault() {} });
     comment.props.onInput({ target: { value: 'На стройку' } });
     amount.props.onInput({ target: { value: '1.5' } }); await flushView(); submit();
