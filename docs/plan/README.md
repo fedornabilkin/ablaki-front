@@ -21,4 +21,8 @@
 
 ## Связанные планы backend
 
+[Единые представления и деревья в API мира](https://github.com/fedornabilkin/ablaki/blob/7e8205e06cc2f8d2c27f402175034f3185eeb187/docs/plan/2026-12-13-world-api-responses.md) · [Реестр ручек и адаптеров](https://github.com/fedornabilkin/ablaki/blob/7e8205e06cc2f8d2c27f402175034f3185eeb187/docs/reports/2026-12-13-world-api-audit.md)
+
+Задачи API ведём в общем плане. На этапе B сверяем общие поля моделей в разных ответах. Перед серверной переработкой в отдельной ветке по C1 и C2 готовим фикстуры старого и нового форматов, адаптеры и проверку восстановления незавершённых команд. Клиент должен работать с прежним сервером при отключённой новой версии.
+
 [Приёмка MVP](https://github.com/fedornabilkin/ablaki/blob/master/docs/plan/2026-10-15-world-closed-test-acceptance.md) · [Живые события](https://github.com/fedornabilkin/ablaki/blob/master/docs/plan/2026-11-19-player-realtime.md) · [Самостоятельная жизнь мира](https://github.com/fedornabilkin/ablaki/blob/master/docs/plan/2026-11-19-autonomous-world.md) · [Время выкладки](https://github.com/fedornabilkin/ablaki/blob/master/docs/plan/2026-10-19-test-deployment-optimization.md)
