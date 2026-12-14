@@ -2,6 +2,7 @@ import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
 import { creditAmount, creditUnits, investmentAmount } from '@/entities/world/credits';
+import { budgetBranch, type ChildBalances, type GrantTarget } from '@/entities/world/budgetTree';
 import { totalAmount } from './worldFinanceReport';
 const invalid = (): never => { throw new Error('invalid-economy-response'); };
 const text = (value: unknown, max = 255) => typeof value === 'string' && value.length <= max ? value : invalid();
@@ -19,9 +20,8 @@ function collectionRule(value: unknown) {
   if (rule.status === 'published' && (rule.rate_bps === null || (!source && (rule.due_seconds === null || !rule.loss)))) invalid();
   return rule;
 }
-export interface GrantTarget { id: number; name: string; parent_id: number | null }
-export interface ChildBalances { budget: string; available: string; levels: number[] }
-export type CollectionLevel = number | 'all';
+export type { ChildBalances, GrantTarget } from '@/entities/world/budgetTree';
+export type CollectionLevel = number | 'first_two' | 'all';
 
 function childBalances(value: unknown): ChildBalances {
   const row = record(value);
@@ -32,7 +32,7 @@ function childBalances(value: unknown): ChildBalances {
 }
 
 export function collectionLevel(value: unknown): CollectionLevel {
-  return value === 'all' ? value : integer(value, 1, 32);
+  return value === 'all' || value === 'first_two' ? value : integer(value, 1, 32);
 }
 
 export async function previewBudgetCollection(node: number, level: CollectionLevel) {
@@ -54,15 +54,18 @@ export async function loadNodeEconomy(node: number, page: number, includeTargets
   if (integer(meta.pageCount) !== Math.ceil(total / pageSize) || new Set(items.map(i => i.id)).size !== items.length || id(r.node_id) !== node) invalid();
   const child = r.child_policy == null ? null : record(r.child_policy);
   const childPolicy = child ? { rate: integer(child.rate_bps, 0, 10000), configured: boolean(child.configured_here), world: boolean(child.world) } : null;
-  const rawTargets = r.grant_targets ?? [];
+  const canGrant = owner && boolean(r.can_grant);
+  const rawTargets = canGrant ? r.grant_targets ?? [] : [];
   if (!Array.isArray(rawTargets)) return invalid();
   const targets: GrantTarget[] = rawTargets.map((raw: unknown) => {
     const t = record(raw);
     return { id: id(t.id), name: text(t.name), parent_id: t.parent_id === null ? null : id(t.parent_id) };
   });
-  const children = owner && r.child_balances != null ? childBalances(r.child_balances) : null;
-  return { targets, children, unified: r.unified_budget === true, childPolicy, treasury_enabled: r.treasury_enabled === undefined ? true : boolean(r.treasury_enabled), node_id: node, balances: b ? { budget: creditAmount(b.budget), reserved: creditAmount(b.reserved), available: creditAmount(b.available), treasury: creditAmount(b.treasury) } : null,
-    can_invest: boolean(r.can_invest), can_grant: boolean(r.can_grant), wallet_ready: boolean(r.wallet_ready), can_collect: collect, can_pay: pay, catching_up: catchingUp, rule, entries: { items, total, pageSize, currentPage } };
+  const balances = b ? { budget: creditAmount(b.budget), reserved: creditAmount(b.reserved), available: creditAmount(b.available), treasury: creditAmount(b.treasury) } : null;
+  const branch = owner && balances && r.budget_tree != null ? budgetBranch(r.budget_tree, node, balances) : null;
+  const children = branch ? branch.children : owner && r.child_balances != null ? childBalances(r.child_balances) : null;
+  return { targets, branch, children, unified: r.unified_budget === true, childPolicy, treasury_enabled: r.treasury_enabled === undefined ? true : boolean(r.treasury_enabled), node_id: node, balances,
+    can_invest: boolean(r.can_invest), can_grant: canGrant, wallet_ready: boolean(r.wallet_ready), can_collect: collect, can_pay: pay, catching_up: catchingUp, rule, entries: { items, total, pageSize, currentPage } };
 }
 export async function loadObligations(node: number, page: number) {
   const r = record((await readApi(url(node, 'obligations'), { params: { page } })).data), meta = record(r._meta);

@@ -8,7 +8,7 @@ import WorldActionBar, { type WorldAction } from './WorldActionBar.vue';
 import WorldDisclosure from './WorldDisclosure.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
-import { worldActionButtonTheme, worldNeutralButtonTheme } from '@/entities/world/theme';
+import { worldNeutralButtonTheme } from '@/entities/world/theme';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { NAlert, NButton, NSpin } from 'naive-ui';
@@ -31,7 +31,7 @@ const reportOpen = ref(route.hash === '#finance-report');
 const operation = ref(operationForHash());
 const operations = computed<WorldAction[]>(() => [
   ...(state.value?.unified ? [] : [{ id: 'treasury', label: 'Доходы и выплаты', icon: 'coins', hint: 'Сбор доходов и оплата обязательств объекта.' }]),
-  ...(state.value?.can_grant ? [{ id: 'grant', label: 'Передать', icon: 'exchange-alt', hint: 'Передача бюджета дочернему объекту.' }] : []),
+  ...(state.value?.branch?.children || state.value?.can_grant ? [{ id: 'grant', label: 'Передать', icon: 'exchange-alt', hint: 'Передача бюджета дочернему объекту.' }] : []),
   ...(state.value?.balances && (state.value.unified ? state.value.childPolicy : props.canConfigure) ? [{ id: 'policy', label: 'Правила', icon: 'cog', hint: 'Ставка для дочерних объектов.' }] : []),
 ].map(item => ({ ...item, iconOnly: true, active: item.id === operation.value })));
 watch(operations, items => { if (state.value && !items.some(item => item.id === operation.value)) operation.value = items[0]?.id ?? ''; });
@@ -76,10 +76,14 @@ section.world-economy(aria-label="Финансы объекта")
     .world-finance-grid(v-if="state.balances")
       world-panel.finance-summary
         template(v-if="state.unified")
+          world-section-heading(title="Доступно в бюджете" icon="coins" level="h3")
           .finance-available(title="Доступно в бюджете" aria-label="Доступно в бюджете")
             world-credits(:value="state.balances.available" exact)
           world-stat(v-if="Number(state.balances.reserved) > 0" label="Занято под обязательства" icon="lock")
-            world-credits(:value="state.balances.reserved")
+            world-credits(:value="state.balances.reserved" exact)
+          .finance-total(v-if="state.branch?.children")
+            span Баланс всей ветви
+            world-credits(:value="state.branch.totals.get(nodeId)" exact)
           world-budget-collection(v-if="state.children" :key="nodeId" :node-id="nodeId" :balances="state.children" :writable="state.wallet_ready && state.can_invest" :command="command" @collected="receipt = { amount: $event }")
         template(v-else)
           world-section-heading(title="Средства объекта" icon="coins" level="h3")
@@ -101,15 +105,18 @@ section.world-economy(aria-label="Финансы объекта")
           n-alert(closable v-if="state.catching_up" type="info") Расчёт потерь за прошедшее время ещё не завершён. Обновите данные немного позже, чтобы собрать казну.
           world-disclosure(v-if="state.treasury_enabled || state.balances.treasury !== '0.0000'" :open="route.hash === '#treasury-receipts'" label="Поступления в казну" icon="scroll")
             world-treasury-receipts(:node-id="nodeId" :session="session")
-        world-transfer-form(v-if="state.can_invest" :key="formKey" label="Пополнить из личного кошелька" icon="plus" :disabled="busy || !!pending" @transfer="invest")
         p.finance-receipt(v-if="receipt" role="status")
           span {{ receipt.recipient ? 'Переведено · ' + receipt.recipient : 'Зачислено' }} ·
           world-credits(:value="receipt.amount" exact)
         small(v-if="state.unified && state.rule?.parent_node_id" :title="state.rule.source === 'world' ? 'Ставка мира' : 'Ставка родителя'") {{ state.rule.parentName }} · {{ (state.rule.rate_bps ?? 0) / 100 }}%
-      world-panel.finance-operations(v-if="operations.length")
-        world-action-bar(label="Финансовые операции" :items="operations" @select="operation = $event")
+      world-panel.finance-operations(v-if="operations.length || state.can_invest")
+        template(v-if="state.can_invest")
+          world-section-heading(:title="state.branch ? 'Пополнить «' + state.branch.root.name + '»' : 'Пополнить этот объект'" icon="plus" level="h3")
+          small Из личного кошелька
+          world-transfer-form(:key="formKey" label="Пополнить из личного кошелька" icon="plus" :disabled="busy || !!pending" @transfer="invest")
+        world-action-bar(v-if="operations.length > 1" label="Финансовые операции" :items="operations" @select="operation = $event")
         world-treasury-panel(v-if="!state.unified" v-show="operation === 'treasury'" :treasury-enabled="state.treasury_enabled" :node-id="nodeId" :session="session" :can-collect="state.can_collect" :can-pay="state.can_pay" :command="command")
-        world-budget-grant(v-if="state.can_grant" v-show="operation === 'grant'" :node-id="nodeId" :targets="state.targets" :session="session" :command="command" @paid="receipt = $event")
+        world-budget-grant(v-if="state.branch?.children || state.can_grant" :branch="state.branch" v-show="operation === 'grant'" :node-id="nodeId" :targets="state.targets" :session="session" :command="command" @paid="receipt = $event")
         world-child-policy(v-if="state.unified && state.childPolicy" v-show="operation === 'policy'" :node-id="nodeId" :settings="state.childPolicy" :writable="state.wallet_ready && state.can_invest" :command="command" @changed="load(true)")
         .finance-policy(v-if="!state.unified && canConfigure" v-show="operation === 'policy'")
           slot
@@ -126,7 +133,8 @@ section.world-economy(aria-label="Финансы объекта")
 .finance-balances { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
 .finance-summary { display: grid; gap: .55rem; }
 .finance-available { font-size: 1.5rem; font-weight: 650; }
-.finance-summary small, .finance-receipt { color: var(--text-muted); }
+.finance-total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; font-size: .875rem; font-weight: 600; }
+.finance-summary small, .finance-operations small, .finance-receipt { color: var(--text-muted); }
 .finance-receipt { margin: 0; font-size: .85rem; }
 .finance-operations > :deep(section), .finance-policy > :deep(section) { min-width: 0; }
 @media(max-width: 47.99rem) { .finance-summary, .finance-operations { border-inline: 0; border-radius: 0; } }

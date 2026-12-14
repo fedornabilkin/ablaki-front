@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { NAlert, NButton, NSelect } from 'naive-ui';
+import { NAlert, NButton } from 'naive-ui';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import { worldError } from '@/services/api/world';
 import { previewBudgetCollection, type ChildBalances, type CollectionLevel } from '@/services/api/worldEconomy';
@@ -9,34 +9,34 @@ import WorldCredits from './WorldCredits.vue';
 const props = defineProps<{ nodeId: number; balances: ChildBalances; writable: boolean; command: WorldCommandRunner }>();
 const emit = defineEmits<{ collected: [amount: string] }>();
 const { busy, pending } = props.command;
-const level = ref<CollectionLevel>(1);
 const options = computed(() => [
-  ...props.balances.levels.map(value => ({ value, label: `Уровень ${value}` })),
-  { value: 'all', label: 'Все уровни' },
-]);
+  { value: 'all', label: 'Все', amount: props.balances.available },
+  { value: 1, label: '1 уровень', amount: props.balances.first },
+  { value: 'first_two', label: '2 уровня', amount: props.balances.firstTwo },
+] as const);
+const selected = ref<CollectionLevel | null>(null);
 const loading = ref(false), error = ref('');
 const disabled = computed(() => !props.writable || busy.value || !!pending.value || props.balances.available === '0.0000');
 const preview = shallowRef<Awaited<ReturnType<typeof previewBudgetCollection>> | null>(null);
 let generation = 0;
 function reset() {
   generation++;
+  selected.value = null;
   loading.value = false;
   preview.value = null;
   error.value = '';
 }
-watch([level, () => props.balances, () => props.writable], () => {
-  reset();
-  if (level.value !== 'all' && !props.balances.levels.includes(level.value)) level.value = 1;
-}, { flush: 'sync' });
+watch([() => props.nodeId, () => props.balances, () => props.writable], reset, { flush: 'sync' });
 onScopeDispose(reset);
 
-async function calculate() {
+async function calculate(level: CollectionLevel) {
   if (disabled.value || loading.value) return;
   reset();
+  selected.value = level;
   const current = generation;
   loading.value = true;
   try {
-    const result = await previewBudgetCollection(props.nodeId, level.value);
+    const result = await previewBudgetCollection(props.nodeId, level);
     if (current === generation) preview.value = result;
   } catch (cause) {
     if (current === generation) error.value = worldError(cause);
@@ -61,9 +61,10 @@ section.child-balances(aria-label="Балансы дочерних объект�
   .balance-row(v-if="balances.available !== balances.budget")
     span Доступно для сбора
     world-credits(:value="balances.available" exact)
-  .collection-controls
-    n-select(v-model:value="level" size="small" :options="options" aria-label="Уровень сбора" :disabled="disabled")
-    n-button(v-if="!preview" size="small" :loading="loading" :disabled="disabled" @click="calculate") Собрать
+  strong Собрать
+  .collection-controls(role="group" aria-label="Собрать средства с дочерних объектов")
+    n-button(v-for="option in options" :key="option.value" size="small" :type="selected === option.value ? 'primary' : 'default'" :loading="loading && selected === option.value" :disabled="disabled || loading || option.amount === '0.0000'" @click="calculate(option.value)") {{ option.label }}
+  small «2 уровня» включает дочерние объекты и их детей.
   n-alert(v-if="error" type="error") {{ error }}
   template(v-if="preview")
     p В бюджет этого объекта поступит #[world-credits(:value="preview.amount" exact)]. Объектов для сбора — {{ preview.count }}.
@@ -76,6 +77,7 @@ section.child-balances(aria-label="Балансы дочерних объект�
 .balance-row, .collection-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
 .balance-row { justify-content: space-between; }
 .balance-row > span:first-child { color: var(--text-muted); }
-.collection-controls .n-select { flex: 1 1 8rem; }
+.collection-controls .n-button { flex: 1 0 auto; }
+.child-balances small { color: var(--text-muted); }
 .child-balances p { margin: 0; }
 </style>
