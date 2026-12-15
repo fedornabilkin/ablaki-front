@@ -1,6 +1,7 @@
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { record } from './world';
+import { parseMining } from './worldMining';
 
 export interface SimpleNode { id: number; parent_id: number | null; name: string; hierarchy_level: number; node_type: string; building_kind: string | null; owner_user_id: number | null; status: string; revision: number }
 export interface BuildResult { finished_at: number; participants: { user_id: number; name: string; owner: boolean; seconds: number; paid_cr: string }[]; labor_budget_cr: string; paid_cr: string; released_cr: string; object_price_cr: string; spent_cr: string; material_refund_percent: number }
@@ -82,7 +83,11 @@ export async function templates(parent: number, fullCatalog = false) {
   throw new Error('invalid-world-response');
 }
 export async function command(path: string, body: Record<string, unknown>, key: string) {
-  return record((await apiClient.post(url(path), body, { headers: { 'Idempotency-Key': key } })).data);
+  const result = record((await apiClient.post(url(path), body, { headers: { 'Idempotency-Key': key } })).data);
+  // Validate before the queue releases the key. Keep the original receipt for callers.
+  const pulse = /^objects\/([1-9]\d*)\/mining\/heartbeat$/.exec(path);
+  if (pulse) parseMining(result, Number(pulse[1]));
+  return result;
 }
 export async function startState() {
   return (await startOverview()).node;
