@@ -4,10 +4,11 @@ import { clientView, findView, flushView, mountView, viewText } from './helpers/
 import WorldMvpProgress from '../src/components/pages/world/WorldMvpProgress.vue';
 import WorldDevelopmentRoute from '../src/components/pages/world/WorldDevelopmentRoute.vue';
 import WorldStorageExpansion from '../src/components/pages/world/WorldStorageExpansion.vue';
+import WorldWarehousePanel from '../src/components/pages/world/WorldWarehousePanel.vue';
 import WorldPaymentSources from '../src/components/pages/world/WorldPaymentSources.vue';
 import WorldHelpHint from '../src/components/pages/world/WorldHelpHint.vue';
 
-const mocks = vi.hoisted(() => ({ mvp: vi.fn(), storage: vi.fn(), storagePreview: vi.fn(), runner: null as any }));
+const mocks = vi.hoisted(() => ({ mvp: vi.fn(), storage: vi.fn(), storagePreview: vi.fn(), warehouse: vi.fn(), expand: vi.fn(), runner: null as any }));
 vi.mock('naive-ui', () => {
   const block = (tag: string) => ({ setup: (_: unknown, { slots, attrs }: any) => () => h(tag, attrs, slots.default?.()) });
   const modal = { props: { show: Boolean }, setup: (props: any, { slots }: any) => () => props.show ? h('section', { role: 'dialog' }, slots.default?.()) : null };
@@ -17,12 +18,15 @@ vi.mock('naive-ui', () => {
 vi.mock('../src/hooks/useSimpleWorldCommand', () => ({ useSimpleWorldCommand: () => mocks.runner }));
 vi.mock('../src/services/api/worldMvp', () => ({ loadMvp: mocks.mvp, milestoneLabels: {} }));
 vi.mock('../src/services/api/worldEconomyStorage', () => ({ loadEconomyStorage: mocks.storage, previewEconomyStorage: mocks.storagePreview }));
+vi.mock('../src/services/api/worldWarehouse', () => ({ loadWarehouse: mocks.warehouse, previewWarehouseExpansion: mocks.expand }));
+vi.mock('../src/services/api/simpleWorld', () => ({ budget: async () => ({ available: '10.0000' }) }));
 vi.mock('../src/services/api/world', () => ({ isClosedTestError: () => false, worldError: () => 'Ошибка запроса' }));
 clientView(WorldMvpProgress, 'components/pages/world/WorldMvpProgress.vue');
 clientView(WorldDevelopmentRoute, 'components/pages/world/WorldDevelopmentRoute.vue');
 clientView(WorldPaymentSources, 'components/pages/world/WorldPaymentSources.vue');
 clientView(WorldHelpHint, 'components/pages/world/WorldHelpHint.vue');
 clientView(WorldStorageExpansion, 'components/pages/world/WorldStorageExpansion.vue');
+clientView(WorldWarehousePanel, 'components/pages/world/WorldWarehousePanel.vue');
 let app: { unmount: () => void } | undefined;
 beforeEach(() => {
   vi.resetAllMocks();
@@ -112,6 +116,39 @@ describe('economy panel load recovery', () => {
     findView(view.root, n => n.tag === 'button' && viewText(n).includes('Оплатить расширение'))!.props.onClick(); await flushView();
     expect(mocks.runner.submit).toHaveBeenCalledWith('/economy/storage/5/expand', {code: 'backpack-10'}, quote);
     expect(viewText(view.root)).toContain('Добавлено постоянных мест: 10.');
+  });
+  it('discards a late warehouse quote when another session has no access to the building', async () => {
+    const props = reactive({ nodeId: 7, session: 1 });
+    mocks.warehouse.mockResolvedValueOnce({ node_id: 7, finance_node_id: 3, storage_id: 12, used: 2, capacity: 5, limit: 50, next_price: '1.0000', writable: true })
+      .mockRejectedValueOnce(new Error('forbidden'));
+    let finish!: (quote: unknown) => void;
+    mocks.expand.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const view = mountView(WorldWarehousePanel, () => ({ ...props, command: mocks.runner }));
+    app = view.app;
+    await flushView();
+    findView(view.root, n => n.tag === 'button' && viewText(n).includes('Открыть ячейку'))!.props.onClick();
+    props.session++;
+    await flushView();
+    finish({ terms: { price: '1.0000' } });
+    await flushView();
+    expect(viewText(view.root)).toContain('Ошибка запроса');
+    expect(viewText(view.root)).not.toContain('Занято');
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
+  it('prevents payment when the displayed expansion and the latest quote disagree', async () => {
+    const option = { code: 'small', slots: 5, after: 25, price: '10.0000' };
+    mocks.storage.mockResolvedValue({ id: 5, capacity: 20, writable: true, options: [option] });
+    const view = mountView(WorldStorageExpansion, () => ({ storage: 5, session: 1, revision: 1, writable: true, command: mocks.runner }));
+    app = view.app;
+    await flushView();
+    for (const change of [{ price_cr: '10.0001' }, { capacity_after: 26 }]) {
+      mocks.storagePreview.mockResolvedValueOnce({ terms: { slots: 5, price_cr: '10.0000', capacity_after: 25, ...change } });
+      findView(view.root, n => n.tag === 'button' && viewText(n).includes('+5 мест'))!.props.onClick();
+      await flushView();
+      expect(viewText(view.root)).not.toContain('Оплатить расширение');
+      expect(viewText(view.root)).toContain('Повторить загрузку');
+    }
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
   });
   it('shows a failed storage request, then offers expansion only after retry succeeds', async () => {
     mocks.storage.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ id: 5, capacity: 20, writable: true, options: [{ code: 'small', slots: 5, after: 25, price: '10.0000' }] });

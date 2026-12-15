@@ -1,12 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { loadStorageContents, loadStorageList, loadPlacementOptions, loadRecovery } from '../src/services/api/worldStorage';
-import { loadEconomyStorage } from '../src/services/api/worldEconomyStorage';
+import { loadEconomyStorage, previewEconomyStorage } from '../src/services/api/worldEconomyStorage';
 import { loadWorkspace } from '../src/services/api/worldWorkspace';
+import { loadWarehouse, previewWarehouseExpansion } from '../src/services/api/worldWarehouse';
 
 const transport = vi.hoisted(() => ({ readApi: vi.fn(), apiClient: { post: vi.fn() } }));
 vi.mock('../src/services/httpClient', () => transport);
 beforeEach(() => vi.resetAllMocks());
 const respond = (data: unknown) => transport.readApi.mockResolvedValueOnce({ data });
+const quote = (terms: object) => ({ data: { quote_id: 'a'.repeat(32), expires_at: 300, server_time: 1, expected_revisions: {}, terms } });
 const backpack = { id: 2, kind: 'backpack', name: 'Рюкзак', capacity: 20, node_id: null, container_inventory_id: null, revision: 1 };
 const chest = { ...backpack, id: 5, name: 'Сундук', kind: 'chest', container_inventory_id: 31 };
 const page = (index: number) => ({
@@ -54,6 +56,47 @@ it('binds paid expansion options to the requested storage', async () => {
   expect((await loadEconomyStorage(2)).options[0]).toMatchObject({ price: '0.0001', after: 21 });
   respond(data);
   await expect(loadEconomyStorage(3)).rejects.toThrow();
+  const terms = { ...data.options[0], capacity_before: 20, storage_id: 2 };
+  transport.apiClient.post.mockResolvedValue(quote(terms));
+  expect((await previewEconomyStorage(2, 'backpack-1')).terms).toEqual(terms);
+  await expect(previewEconomyStorage(5, 'backpack-1')).rejects.toThrow();
+  await expect(previewEconomyStorage(2, 'backpack-2')).rejects.toThrow();
+});
+
+it('rejects repeated or circular inner storage links across pages', async () => {
+  for (const inner of [5, 6]) {
+    const a = page(1), b = page(2);
+    respond({ ...a, items: [{ ...a.items[0], inner_storage_id: 6 }] });
+    respond({ ...b, items: [{ ...b.items[0], inner_storage_id: inner }] });
+    await expect(loadStorageContents(5)).rejects.toThrow('storage-changed');
+  }
+});
+
+const warehouse = { node_id: 22, storage_id: 1, finance_node_id: 8, used: 0, capacity: 20, limit: 200, next_price: '5.0000', writable: true };
+it('reads an empty warehouse, an older response without a storage ID and the final slot', async () => {
+  respond(warehouse);
+  expect(await loadWarehouse(22)).toEqual(warehouse);
+  expect(transport.readApi).toHaveBeenCalledWith(expect.stringContaining('nodes/22/warehouse'));
+  respond({ ...warehouse, storage_id: undefined, capacity: 200, used: 200, next_price: null });
+  expect(await loadWarehouse(22)).toMatchObject({ finance_node_id: 8, next_price: null });
+  respond(warehouse);
+  await expect(loadWarehouse(8)).rejects.toThrow();
+  const denied = { response: { status: 403 } };
+  transport.readApi.mockRejectedValueOnce(denied);
+  await expect(loadWarehouse(22)).rejects.toBe(denied);
+  expect(transport.apiClient.post).not.toHaveBeenCalled();
+});
+
+it('only accepts the quoted warehouse, payer, new capacity and exact price', async () => {
+  const terms = { node_id: 22, storage_id: 1, finance_node_id: 8, capacity_after: 21, price: '5.0000' };
+  const input = { top_up: true };
+  transport.apiClient.post.mockResolvedValueOnce(quote(terms));
+  expect((await previewWarehouseExpansion(warehouse, input))?.terms).toEqual(terms);
+  expect(transport.apiClient.post).toHaveBeenCalledWith(expect.stringContaining('nodes/22/warehouse-expand-preview'), input);
+  for (const change of [{ storage_id: 2 }, { node_id: 8 }, { finance_node_id: 22 }, { capacity_after: 22 }, { price: '5.0001' }]) {
+    transport.apiClient.post.mockResolvedValueOnce(quote({ ...terms, ...change }));
+    expect(await previewWarehouseExpansion(warehouse, input)).toBeNull();
+  }
 });
 
 it('preserves placement filters, hides unavailable actions and accepts an empty recovery page', async () => {

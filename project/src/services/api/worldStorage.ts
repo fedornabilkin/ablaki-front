@@ -18,6 +18,19 @@ export function parseStorageHeader(value: unknown): StorageHeader {
   const r = record(value); if (!kinds.includes(r.kind as StorageHeader['kind'])) invalid();
   return { id: id(r.id), kind: r.kind as StorageHeader['kind'], name: text(r.name, 120), node_id: nullable(r.node_id), container_inventory_id: nullable(r.container_inventory_id), capacity: integer(r.capacity, 0, 10000), revision: id(r.revision) };
 }
+/** A container inventory row identifies exactly one chest, independent of list order. */
+export function checkedStorageHeaders<T extends StorageHeader>(headers: T[]): T[] {
+  const ids = new Set<number>(), containers = new Set<number>();
+  for (const header of headers) {
+    if (ids.has(header.id)) invalid();
+    ids.add(header.id);
+    if (header.container_inventory_id !== null) {
+      if (containers.has(header.container_inventory_id)) invalid();
+      containers.add(header.container_inventory_id);
+    }
+  }
+  return headers;
+}
 export function parseStorageView(value: unknown): StorageView {
   const r = record(value), meta = record(r._meta);
   const items = list(r.items, value => {
@@ -36,8 +49,21 @@ export function parseStorageView(value: unknown): StorageView {
   return { storage: parseStorageHeader(r.storage), items, slots, container, location, total, pageSize, currentPage, pageCount, server_time: integer(r.server_time), writable: r.writable as boolean };
 }
 const url = (path: string) => config.makeApiUrl(`v1/world/${path}`);
-export async function loadStorageList(node: number | null) { const r = record((await readApi(url('storages'), { params: node === null ? {} : { node_id: id(node) } })).data); return list(r.items, parseStorageHeader, 200); }
-export async function loadStorage(storage: number, page = 1) { return parseStorageView((await readApi(url(`storage/${id(storage)}`), { params: { page } })).data); }
+export async function loadStorageList(node: number | null) {
+  const r = record((await readApi(url('storages'), { params: node === null ? {} : { node_id: id(node) } })).data);
+  return checkedStorageHeaders(list(r.items, parseStorageHeader, 200));
+}
+export async function loadStorage(storage: number, page = 1) {
+  const view = parseStorageView((await readApi(url(`storage/${id(storage)}`), { params: { page } })).data);
+  if (view.storage.id !== storage || view.currentPage !== page) throw new Error('storage-changed');
+  return view;
+}
+function sameGrid(first: StorageView, part: StorageView) {
+  const a = first.storage, b = part.storage;
+  return a.revision === b.revision && a.capacity === b.capacity && a.kind === b.kind && a.node_id === b.node_id
+    && a.container_inventory_id === b.container_inventory_id && first.location?.node_id === part.location?.node_id
+    && first.total === part.total && first.pageSize === part.pageSize && first.writable === part.writable;
+}
 /** A cell grid must not present items on another API page as empty destinations. */
 export async function loadStorageContents(storage: number): Promise<StorageView> {
   const first = await loadStorage(storage);
@@ -45,8 +71,14 @@ export async function loadStorageContents(storage: number): Promise<StorageView>
   const items = [...first.items];
   for (let page = 2; page <= first.pageCount; page += 5) {
     const pages = await Promise.all(Array.from({ length: Math.min(5, first.pageCount - page + 1) }, (_, i) => loadStorage(storage, page + i)));
-    if (pages.some(part => part.storage.revision !== first.storage.revision || part.total !== first.total)) throw new Error('storage-changed');
+    if (pages.some(part => !sameGrid(first, part))) throw new Error('storage-changed');
     items.push(...pages.flatMap(part => part.items));
+  }
+  const inner = new Set<number>([storage]);
+  for (const item of items) {
+    if (item.inner_storage_id === null) continue;
+    if (inner.has(item.inner_storage_id)) throw new Error('storage-changed');
+    inner.add(item.inner_storage_id);
   }
   if (items.length !== first.total || new Set(items.map(item => item.position)).size !== items.length || new Set(items.map(item => item.id)).size !== items.length) throw new Error('storage-changed');
   return { ...first, items };
