@@ -95,10 +95,18 @@ export async function previewCollection(node: number) {
 }
 export async function previewBudgetGrant(node: number, destination: number, amount: string, purpose: string) {
   const input = { destination_node_id: id(destination), amount: investmentAmount(amount), purpose: purpose.trim() };
-  if (!input.purpose || input.purpose.length > 255) invalid();
+  if (node === destination || !input.purpose || input.purpose.length > 255) invalid();
   const quote = parseWorldQuote((await apiClient.post(url(node, 'budget-grant-preview'), input)).data), terms = quote.terms;
-  if (id(terms.source_node_id) !== node || id(terms.destination_node_id) !== destination || terms.amount !== input.amount || terms.purpose !== input.purpose) invalid();
-  return { quote, input, sourceAvailableAfter: creditAmount(terms.source_available_after), destinationBudgetAfter: creditAmount(terms.destination_after) };
+  if (terms.source_node_id !== node || terms.destination_node_id !== destination || terms.amount !== input.amount
+    || terms.purpose !== input.purpose || terms.currency !== 'Cr' || quote.expires_at <= quote.server_time) invalid();
+  const source = integer(terms.source_budget_id, 1), target = integer(terms.destination_budget_id, 1);
+  const revisions = quote.expected_revisions;
+  if (source === target || !revisions[`node:${node}`] || !revisions[`node:${destination}`]
+    || !revisions[`account:${source}`] || !revisions[`account:${target}`]) invalid();
+  const sourceAvailableAfter = creditAmount(terms.source_available_after), destinationBudgetAfter = creditAmount(terms.destination_after);
+  if (creditUnits(sourceAvailableAfter) > creditUnits(creditAmount(terms.source_after))
+    || creditUnits(destinationBudgetAfter) < creditUnits(input.amount)) invalid();
+  return { quote, input, sourceAvailableAfter, destinationBudgetAfter };
 }
 export async function previewPayment(node: number, obligation: number) {
   const input = { obligation_id: id(obligation) };

@@ -130,7 +130,7 @@ section.world-economy(aria-label="Финансы объекта")
           world-transfer-form(:key="formKey" label="Пополнить из личного кошелька" icon="plus" :disabled="busy || !!pending" @transfer="invest")
         world-action-bar(v-if="operations.length > 1" label="Финансовые операции" :items="operations" @select="operation = $event")
         world-treasury-panel(v-if="!state.unified" v-show="operation === 'treasury'" :treasury-enabled="state.treasury_enabled" :node-id="nodeId" :session="session" :can-collect="state.can_collect" :can-pay="state.can_pay" :command="command")
-        world-budget-grant(v-if="state.branch?.children || state.can_grant" :branch="state.branch" v-show="operation === 'grant'" :node-id="nodeId" :targets="state.targets" :session="session" :command="command" @paid="receipt = $event")
+        world-budget-grant(v-if="state.branch?.children || state.can_grant" :branch="state.branch" v-show="operation === 'grant'" :node-id="nodeId" :targets="state.targets" :session="session" :command="command" @refresh="load(true)" @paid="receipt = $event")
         world-child-policy(v-if="state.unified && state.childPolicy" v-show="operation === 'policy'" :node-id="nodeId" :settings="state.childPolicy" :writable="state.wallet_ready && state.can_invest" :command="command" @changed="load(true)")
         .finance-policy(v-if="!state.unified && canConfigure" v-show="operation === 'policy'")
           slot

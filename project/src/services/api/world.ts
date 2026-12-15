@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
-import { creditAmount } from '@/entities/world/credits';
+import { creditAmount, creditUnits, investmentAmount } from '@/entities/world/credits';
 import type { WorldCapabilities, WorldScreen, WorldTreeNode } from '@/entities/world/types';
 import { nodeTypes, type NodeType, type WorldNode, type WorldPage, type WorldMapData, type WorldRoot, type WorldNavigation, type WorldQuote, type WorldCommandResult, type WorldOnboarding } from '@/entities/world/types';
 
@@ -228,9 +228,23 @@ export async function loadWorldStatistics(id: number): Promise<{ type: NodeType;
 }
 export type ManagementAction = 'move' | 'archive';
 export async function previewWorldManagement(id: number, action: ManagementAction, payload: Record<string, unknown>) { return parseWorldQuote((await apiClient.post(url(`/nodes/${integer(id, 1)}/${action}-preview`), payload)).data); }
+function budgetGrantReceipt(data: unknown, source: number, body: Record<string, unknown>) {
+  const result = parseWorldCommandResult(data), row = record(data);
+  const target = integer(body.destination_node_id, 1, 2147483647);
+  const changed = result.changed_node_ids;
+  // Additional changes may follow the two transfer endpoints when starter funding settles.
+  if (source === target || changed[0] !== source || changed[1] !== target || new Set(changed).size !== changed.length
+    || result.amount !== investmentAmount(body.amount)) return invalid();
+  const destination = creditAmount(row.destination_budget_after);
+  if (creditUnits(destination) < creditUnits(result.amount)) return invalid();
+  return { ...result, grant_id: integer(row.grant_id, 1), transfer_id: integer(row.transfer_id, 1),
+    source_available_after: creditAmount(row.source_available_after), destination_budget_after: destination };
+}
 export async function sendWorldCommand(path: string, body: Record<string, unknown>) {
   if (!isWorldCommandPath(path)) invalid();
-  return parseWorldCommandResult((await apiClient.post(url(path), body)).data);
+  const { data } = await apiClient.post(url(path), body);
+  const grant = /^\/nodes\/([1-9]\d*)\/budget-grant$/.exec(path);
+  return grant ? budgetGrantReceipt(data, Number(grant[1]), body) : parseWorldCommandResult(data);
 }
 export const isWorldCommandPath = (path: string): boolean => /^\/economy\/storage\/[1-9]\d*\/expand$/.test(path) || /^\/professions\/[1-9]\d*\/(enroll|level-up)$/.test(path) || /^\/beds\/[1-9]\d*\/(dig|sow|water|harvest|cancel)$/.test(path) || path === '/onboarding/join' || path === '/workspace/craft' || path === '/storage/recover' || path === '/storage/transfer' || path === '/storage/chest-repair' || /^\/nodes\/[1-9]\d*\/(move|archive|invest|budget-grant|budget-collect|supplies-starter|supplies-gather|collect|pay|finance-policy|order-publish|order-deliver|order-cancel|premises-publish|premises-buy|premises-withdraw|shelter-claim|shelter-deploy|shelter-fold|shelter-lodge|shelter-leave|shelter-repair|harvest-price|harvest-buy|harvest-withdraw|garden-publish|garden-withdraw|garden-buy|garden-expand|map-explore|map-buy|warehouse-expand|equipment-expand|housing-lodge|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|repair-contract|demolish)$/.test(path);
 export async function loadWorldOnboarding(): Promise<WorldOnboarding> {
