@@ -15,6 +15,17 @@ export function parseEconomyStorage(value: unknown) {
   }) };
 }
 const url = (id: number, suffix = '') => config.makeApiUrl(`v1/world/economy/storage/${integer(id, 1)}${suffix}`);
-export async function loadEconomyStorage(id: number) { return parseEconomyStorage((await readApi(url(id))).data); }
-export async function previewEconomyStorage(id: number, code: string) { return parseWorldQuote((await apiClient.post(url(id, '/expand-preview'), { code })).data); }
+export async function loadEconomyStorage(id: number) {
+  const state = parseEconomyStorage((await readApi(url(id))).data);
+  if (state.id !== id) throw new Error('invalid-world-response');
+  return state;
+}
+export async function previewEconomyStorage(id: number, code: string) {
+  const quote = parseWorldQuote((await apiClient.post(url(id, '/expand-preview'), { code })).data);
+  const terms = quote.terms;
+  if (terms.storage_id !== id || terms.code !== code
+    || integer(terms.capacity_before, 1) + integer(terms.slots, 1, 100) !== terms.capacity_after) throw new Error('invalid-world-response');
+  creditAmount(terms.price_cr);
+  return quote;
+}
 export type EconomyStorageState = ReturnType<typeof parseEconomyStorage>;

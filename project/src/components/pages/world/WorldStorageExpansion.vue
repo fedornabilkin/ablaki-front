@@ -26,9 +26,18 @@ async function load() {
   finally { if (current === generation) loadingState.value = false; }
 }
 async function choose(code: string) {
-  if (blocked.value) return;
-  const current = generation; loading.value = true; error.value = ''; receipt.value = ''; quote.value = null;
-  try { const result = await previewEconomyStorage(props.storage, code); if (current === generation && (!backpack.value || pack.value?.code === code)) { selected.value = code; quote.value = result; } }
+  const option = state.value?.options.find(entry => entry.code === code);
+  if (blocked.value || !option) return;
+  const current = generation; loading.value = true; error.value = ''; receipt.value = ''; selected.value = null; quote.value = null;
+  try {
+    const result = await previewEconomyStorage(props.storage, code);
+    if (current !== generation || (backpack.value && pack.value?.code !== code)) return;
+    if (result.terms.capacity_after !== option.after || result.terms.slots !== option.slots || result.terms.price_cr !== option.price) {
+      error.value = 'Условия расширения изменились. Обновите список перед оплатой.';
+      return;
+    }
+    selected.value = code; quote.value = result;
+  }
   catch (cause) { if (current === generation) error.value = worldError(cause); }
   finally { if (current === generation) loading.value = false; }
 }
