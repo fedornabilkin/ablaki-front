@@ -42,9 +42,23 @@ async function load(preserve = false) {
   const current = ++generation;
   if (!preserve) state.value = null;
   loading.value = !state.value; error.value = '';
-  try { const result = await loadNodeEconomy(props.nodeId, 1, true); if (generation === current) state.value = result; }
-  catch (cause) { if (current === generation) error.value = worldError(cause); }
-  finally { if (current === generation) loading.value = false; }
+  try {
+    const result = await loadNodeEconomy(props.nodeId, 1, true);
+    if (generation !== current) return;
+    state.value = result;
+  } catch (cause) {
+    if (generation !== current) return;
+    state.value = null;
+    error.value = worldError(cause);
+  } finally {
+    if (current === generation) {
+      loading.value = false;
+      if (!state.value?.balances) {
+        reportOpen.value = false;
+        receipt.value = null;
+      }
+    }
+  }
 }
 watch([() => props.nodeId, () => props.session], () => {
   receipt.value = null; formKey.value++; reportOpen.value = route.hash === '#finance-report'; operation.value = operationForHash(); void load();
@@ -122,7 +136,7 @@ section.world-economy(aria-label="Финансы объекта")
           slot
     template(v-else)
       p Детали счёта доступны владельцу объекта.
-  app-dialog(icon="scroll" v-model:show="reportOpen" title="Операции объекта" :style="{width: 'min(60rem, 94vw)'}")
+  app-dialog(v-if="state?.balances" icon="scroll" v-model:show="reportOpen" title="Операции объекта" :style="{width: 'min(60rem, 94vw)'}")
     world-finance-report(v-if="reportOpen" :node-id="nodeId" :session="session")
 </template>
 <style scoped>
