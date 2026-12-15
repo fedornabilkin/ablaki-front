@@ -40,6 +40,12 @@ export async function previewBudgetCollection(node: number, level: CollectionLev
   const quote = parseWorldQuote((await apiClient.post(url(node, 'budget-collect-preview'), input)).data);
   const terms = quote.terms;
   if (terms.node_id !== node || terms.level !== level || terms.currency !== 'Cr' || terms.amount === '0.0000') invalid();
+  if (quote.expires_at <= quote.server_time || !quote.expected_revisions[`node:${node}`]) invalid();
+  // Legacy quotes only carried the parent revision. A detailed quote must identify the same destination account.
+  if (terms.destination_id !== undefined || terms.plan_hash !== undefined) {
+    if (!quote.expected_revisions[`account:${integer(terms.destination_id, 1)}`]
+      || typeof terms.plan_hash !== 'string' || !/^[a-f0-9]{64}$/.test(terms.plan_hash)) invalid();
+  }
   return { quote, input, amount: creditAmount(terms.amount), count: integer(terms.count, 1) };
 }
 
