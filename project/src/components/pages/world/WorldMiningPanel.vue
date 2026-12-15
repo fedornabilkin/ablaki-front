@@ -83,9 +83,26 @@ async function act(action: 'start' | 'heartbeat' | 'stop', retry = false) {
   readRevision++; reading.value = false; nextHeartbeatAt = performance.now() + 10000;
   checking.value = action === 'heartbeat' && !retry;
   const current = generation; error.value = '';
+  const replayingPulse = retry && runner.pending.value?.path.endsWith('/heartbeat');
   const result = retry ? await runner.retry() : await runner.submit(`objects/${props.nodeId}/mining/${action}`, action === 'start' && selected.value ? { action_code: selected.value.code, ...(selectedDestination.value === 'mini_storage' ? { output_destination: 'mini_storage' } : {}) } : {});
-  if (result && !disposed && current === generation) { try { const next = parseMining(result); const delivered = next.produced_quantity !== state.value?.produced_quantity; state.value = next; synchronizingWork.value = next.working; if (action === 'start') nextHeartbeatAt = 0; if (delivered) changed(); } catch (cause) { synchronizingWork.value = false; error.value = worldError(cause); } }
-  else if (!disposed && current === generation) synchronizingWork.value = false;
+  if (result && !disposed && current === generation) {
+    const produced = state.value?.produced_quantity;
+    if (replayingPulse) {
+      // The worker may have finished the batch since this receipt was saved.
+      synchronizingWork.value = false;
+      await load();
+    } else {
+      try {
+        state.value = parseMining(result, props.nodeId);
+        synchronizingWork.value = state.value.working;
+        if (action === 'start') nextHeartbeatAt = 0;
+      } catch (cause) {
+        synchronizingWork.value = false;
+        error.value = worldError(cause);
+      }
+    }
+    if (!disposed && current === generation && state.value?.produced_quantity !== produced) changed();
+  } else if (!disposed && current === generation) synchronizingWork.value = false;
   if (current === generation) checking.value = false;
 }
 async function saveEmployment(retry = false) {

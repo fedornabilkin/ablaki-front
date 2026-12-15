@@ -10,8 +10,16 @@ export interface MiningState { node_id: number; ready: boolean; working: boolean
   output_storages?: { id: number; name: string; kind: 'backpack' | 'stockpile'; capacity: number }[];
   output_destination?: 'backpack' | 'mini_storage' | null;
   actions?: SourceAction[]; worked_seconds?: number; action_code?: string | null; output_storage_id?: number | null; blocked_message?: string | null; quota?: { maximum: number; remaining: number; restores_at: number } }
-export function parseMining(value: unknown): MiningState {
+export function parseMining(value: unknown, expectedNode?: number): MiningState {
   const row = record(value);
+  if (expectedNode !== undefined && row.node_id !== expectedNode) throw new Error('invalid-world-response');
+  if (row.operation_id !== undefined && (typeof row.operation_id !== 'string' || !/^[a-f0-9]{32}$/.test(row.operation_id))) {
+    throw new Error('invalid-world-response');
+  }
+  if (row.changed_node_ids !== undefined && (!Array.isArray(row.changed_node_ids)
+    || !row.changed_node_ids.every(id => Number.isSafeInteger(id) && id > 0))) {
+    throw new Error('invalid-world-response');
+  }
   const integer = (key: string) => { const value = row[key]; if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('invalid-world-response'); return value; };
   if (typeof row.ready !== 'boolean' || typeof row.working !== 'boolean') throw new Error('invalid-world-response');
   const uint = (value: unknown): number => { if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('invalid-world-response'); return value; };
@@ -65,4 +73,4 @@ export function parseMining(value: unknown): MiningState {
     ...(row.output_destination === undefined ? {} : { output_destination: row.output_destination as MiningState['output_destination'] }),
     ...(quota ? { quota: { maximum: uint(quota.maximum), remaining: uint(quota.remaining), restores_at: uint(quota.restores_at) } } : {}) };
 }
-export async function loadMining(id: number) { return parseMining((await readApi(config.makeApiUrl(`v1/world/objects/${id}/mining`))).data); }
+export async function loadMining(id: number) { return parseMining((await readApi(config.makeApiUrl(`v1/world/objects/${id}/mining`))).data, id); }

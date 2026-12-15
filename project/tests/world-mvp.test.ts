@@ -111,6 +111,13 @@ describe('closed-test server contracts', () => {
   const mining = () => ({ node_id: 1, ready: true, working: false, workers: 0, produced_quantity: 2, pending_quantity: 1, seconds_per_unit: 120, server_time: 100,
     worked_seconds: 120, action_code: 'gather-log', blocked_message: 'Освободите место', quota: { maximum: 20, remaining: 18, restores_at: 86400 },
     actions: [{ code: 'gather-log', work_seconds: 120, cooldown_seconds: 0, output: [{ code: 'classic-log', name: 'Бревно', quantity: 1 }], tools: ['classic-hammer'], daily_limit: null }] });
+  it('checks the requested mine and receipt metadata while allowing older receipts without changed nodes', () => {
+    const saved = { ...mining(), operation_id: 'a'.repeat(32) };
+    expect(parseMining(saved, 1)).toEqual(parseMining(mining()));
+    expect(() => parseMining(saved, 2)).toThrow();
+    expect(() => parseMining({ ...saved, operation_id: '' }, 1)).toThrow();
+    expect(() => parseMining({ ...saved, changed_node_ids: [1, '2'] }, 1)).toThrow();
+  });
   it('preserves a blocked completed source batch and remains compatible with legacy mining', () => {
     expect(parseMining(mining())).toMatchObject({ pending_quantity: 1, worked_seconds: 120, blocked_message: 'Освободите место', actions: [{ output: [{ quantity: 1 }] }] });
     const { actions, worked_seconds, action_code, blocked_message, quota, ...legacy } = mining();
