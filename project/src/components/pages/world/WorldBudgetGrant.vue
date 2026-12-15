@@ -8,7 +8,7 @@ import WorldSectionHeading from './WorldSectionHeading.vue';
 
 const props = defineProps<{ nodeId: number; session: number; targets: GrantTarget[]; branch?: BudgetBranch | null; command: WorldCommandRunner }>();
 const selected = ref<number | null>(null), expanded = ref(new Set<number>());
-const emit = defineEmits<{ paid: [receipt: { amount: string; recipient: string }] }>();
+const emit = defineEmits<{ paid: [receipt: { amount: string; recipient: string }]; refresh: [] }>();
 const formKey = ref(0);
 const { busy, pending } = props.command;
 const eligible = computed(() => new Map(props.targets.map(target => [target.id, target])));
@@ -25,14 +25,16 @@ const recipient = computed(() => {
 });
 watch([() => props.nodeId, () => props.session], () => { selected.value = null; expanded.value = new Set(); formKey.value++; }, { flush: 'sync' });
 watch(recipient, value => { if (!value) selected.value = null; }, { flush: 'sync' });
+watch(selected, () => { formKey.value++; }, { flush: 'sync' });
 function toggle(id: number) { if (expanded.value.has(id)) expanded.value.delete(id); else expanded.value.add(id); }
 async function transfer(value: { amount: string; purpose: string }) {
   const to = recipient.value, source = props.nodeId, session = props.session;
   if (!to || busy.value || pending.value) return;
   const result = await props.command.submitTransfer(source, { ...value, destination_node_id: to.id });
-  if (result && source === props.nodeId && session === props.session) {
-    emit('paid', { amount: value.amount, recipient: to.name }); formKey.value++;
-  }
+  if (source !== props.nodeId || session !== props.session || pending.value) return;
+  if (!result) { emit('refresh'); return; }
+  emit('paid', { amount: result.amount ?? value.amount, recipient: to.name });
+  if (selected.value === to.id) formKey.value++;
 }
 </script>
 <template lang="pug">
