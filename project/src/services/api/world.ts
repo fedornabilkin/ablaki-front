@@ -230,7 +230,17 @@ export type ManagementAction = 'move' | 'archive';
 export async function previewWorldManagement(id: number, action: ManagementAction, payload: Record<string, unknown>) { return parseWorldQuote((await apiClient.post(url(`/nodes/${integer(id, 1)}/${action}-preview`), payload)).data); }
 export async function sendWorldCommand(path: string, body: Record<string, unknown>) {
   if (!isWorldCommandPath(path)) invalid();
-  return parseWorldCommandResult((await apiClient.post(url(path), body)).data);
+  const { data } = await apiClient.post(url(path), body);
+  const result = parseWorldCommandResult(data);
+  const collection = /^\/nodes\/([1-9]\d*)\/budget-collect$/.exec(path);
+  if (collection) {
+    const changed = result.changed_node_ids;
+    // The parent and all sources come first. Starter funding may have changed additional nodes.
+    if (!result.amount || result.amount === '0.0000' || changed[0] !== Number(collection[1])
+      || new Set(changed).size !== changed.length) invalid();
+    result.count = integer(record(data).count, 1, changed.length - 1);
+  }
+  return result;
 }
 export const isWorldCommandPath = (path: string): boolean => /^\/economy\/storage\/[1-9]\d*\/expand$/.test(path) || /^\/professions\/[1-9]\d*\/(enroll|level-up)$/.test(path) || /^\/beds\/[1-9]\d*\/(dig|sow|water|harvest|cancel)$/.test(path) || path === '/onboarding/join' || path === '/workspace/craft' || path === '/storage/recover' || path === '/storage/transfer' || path === '/storage/chest-repair' || /^\/nodes\/[1-9]\d*\/(move|archive|invest|budget-grant|budget-collect|supplies-starter|supplies-gather|collect|pay|finance-policy|order-publish|order-deliver|order-cancel|premises-publish|premises-buy|premises-withdraw|shelter-claim|shelter-deploy|shelter-fold|shelter-lodge|shelter-leave|shelter-repair|harvest-price|harvest-buy|harvest-withdraw|garden-publish|garden-withdraw|garden-buy|garden-expand|map-explore|map-buy|warehouse-expand|equipment-expand|housing-lodge|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|repair-contract|demolish)$/.test(path);
 export async function loadWorldOnboarding(): Promise<WorldOnboarding> {
