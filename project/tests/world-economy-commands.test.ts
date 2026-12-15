@@ -128,6 +128,43 @@ describe('new economy command recovery', () => {
     expect(calls.quoted.mock.calls[1]).toEqual(calls.quoted.mock.calls[0]);
     expect(restored.pending.value).toBeNull();
   });
+  it('refuses a stale or unrelated collection quote before confirmation', async () => {
+    const data = { quote_id: 'a'.repeat(32), expected_revisions: { 'node:5': 2, 'account:8': 4 }, expires_at: 300, server_time: 1,
+      terms: { node_id: 5, level: 'all', amount: '8.0001', count: 4, currency: 'Cr', destination_id: 8, plan_hash: 'b'.repeat(64) } };
+    for (const change of [{ server_time: 300 }, { expected_revisions: { 'node:4': 2, 'account:8': 4 } },
+      { terms: { ...data.terms, destination_id: 9 } }, { terms: { ...data.terms, plan_hash: 'bad' } }]) {
+      transport.apiClient.post.mockResolvedValueOnce({ data: { ...data, ...change } });
+      await expect(previewBudgetCollection(5, 'all')).rejects.toThrow();
+    }
+    transport.apiClient.post.mockResolvedValueOnce({ data });
+    expect(await previewBudgetCollection(5, 'all')).toMatchObject({ amount: '8.0001', count: 4, input: { level: 'all' } });
+  });
+  it('keeps an uncertain collection pending and accepts a matching replay without recalculation', async () => {
+    const { sendWorldCommand } = await vi.importActual<typeof import('../src/services/api/world')>('../src/services/api/world');
+    const completed = vi.fn(), path = '/nodes/5/budget-collect';
+    const quote = { quote_id: 'a'.repeat(32), expected_revisions: { 'node:5': 2 }, terms: {}, expires_at: 1000, server_time: 1 };
+    const receipt = { operation_id: 'c'.repeat(32), contract_version: 1, server_time: 2, amount: '8.0001', currency: 'Cr',
+      count: 2, changed_node_ids: [5, 6, 9] };
+    const run = scope(() => useWorldCommand(ref(1), ref(11), completed));
+    const respond = (change: object) => {
+      calls.quoted.mockImplementationOnce(sendWorldCommand);
+      transport.apiClient.post.mockImplementationOnce((_url, body) => Promise.resolve({ data: { ...receipt, request_key: body.request_key, ...change } }));
+    };
+    respond({ changed_node_ids: [7, 6, 9] });
+    await run.submit(path, { level: 'first_two' }, quote);
+    const first = transport.apiClient.post.mock.calls[0];
+    for (const change of [{ changed_node_ids: [5, 6, 6] }, { count: 3 }, { amount: '0.0000' }]) {
+      expect(run.pending.value).not.toBeNull();
+      respond(change);
+      await run.retry();
+    }
+    expect(completed).not.toHaveBeenCalled();
+    respond({});
+    await run.retry();
+    expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(receipt));
+    expect(transport.apiClient.post.mock.calls).toEqual(Array(5).fill(first));
+    expect(run.pending.value).toBeNull();
+  });
   it('validates the purchased capacity increase before offering a package', () => {
     const value = { storage_id: 1, capacity: 20, writable: true, options: [{ code: 'backpack-10', slots: 10, capacity_after: 30, price_cr: '90.0000' }] };
     expect(parseEconomyStorage(value).options[0]).toEqual({ code: 'backpack-10', slots: 10, after: 30, price: '90.0000' });
