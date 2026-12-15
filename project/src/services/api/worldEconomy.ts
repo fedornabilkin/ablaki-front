@@ -57,9 +57,12 @@ export async function loadNodeEconomy(node: number, page: number, includeTargets
   const canGrant = owner && boolean(r.can_grant);
   const rawTargets = canGrant ? r.grant_targets ?? [] : [];
   if (!Array.isArray(rawTargets)) return invalid();
+  const seen = new Set([node]);
   const targets: GrantTarget[] = rawTargets.map((raw: unknown) => {
-    const t = record(raw);
-    return { id: id(t.id), name: text(t.name), parent_id: t.parent_id === null ? null : id(t.parent_id) };
+    const t = record(raw), target = id(t.id);
+    if (seen.has(target)) return invalid();
+    seen.add(target);
+    return { id: target, name: text(t.name), parent_id: t.parent_id === null ? null : id(t.parent_id) };
   });
   const balances = b ? { budget: creditAmount(b.budget), reserved: creditAmount(b.reserved), available: creditAmount(b.available), treasury: creditAmount(b.treasury) } : null;
   const branch = owner && balances && r.budget_tree != null ? budgetBranch(r.budget_tree, node, balances) : null;

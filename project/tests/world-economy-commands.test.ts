@@ -98,6 +98,13 @@ describe('new economy command recovery', () => {
     expect((await loadNodeEconomy(5, 1, true)).children).toBeNull();
     transport.readApi.mockResolvedValueOnce({ data: { ...data, child_balances: { ...children, available: '11.0000' } } });
     await expect(loadNodeEconomy(5, 1, true)).rejects.toThrow();
+    const external = { id: 9, name: 'Дом', parent_id: null };
+    const withTargets = { ...data, balances: { ...balances, budget: '1.0000', available: '1.0000' }, can_grant: true };
+    const branch = { ...tree, ...withTargets.balances };
+    for (const targets of [[external, external], [{ ...external, id: 5 }]]) {
+      transport.readApi.mockResolvedValueOnce({ data: { ...withTargets, budget_tree: branch, grant_targets: targets } });
+      await expect(loadNodeEconomy(5, 1, true)).rejects.toThrow();
+    }
   });
   it('checks the selected level and parent before asking the player to confirm', async () => {
     const terms = { node_id: 5, level: 2, count: 1, currency: 'Cr', amount: '0.0001' };
