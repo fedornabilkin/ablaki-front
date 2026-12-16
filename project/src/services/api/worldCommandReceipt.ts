@@ -59,6 +59,12 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     }
   }
   if (resource === 'nodes' && action.startsWith('housing-')) requireChange(nodes.includes(id) && stores?.length === 0);
+  if (resource === 'nodes' && action.startsWith('shelter-')) {
+    requireChange(nodes[0] === id && stores);
+    if (action === 'shelter-claim') requireChange(stores.length === 1 && nodes.length === (input.direct_deploy ? 2 : 1));
+    if (action === 'shelter-deploy' || action === 'shelter-fold') requireChange(nodes.length === 2 && stores.length === 2);
+    if (action === 'shelter-lodge' || action === 'shelter-leave') requireChange(stores.length === 0);
+  }
   // More routes
 }
 

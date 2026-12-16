@@ -150,3 +150,14 @@ quoted('/nodes/7/premises-buy', {offer_id:3}, {changed_node_ids:[7,4,8,9],change
 quoted('/nodes/7/premises-buy', {offer_id:5}, {changed_node_ids:[7,4,8],changed_storage_ids:[],building_id:8,project_id:10,finish_at:1200}, {project_id:0});
 quoted('/nodes/9/housing-lodge', {replace_current:true}, {changed_node_ids:[9,8,7],changed_storage_ids:[]}, {changed_node_ids:[8,7]});
 quoted('/nodes/9/housing-leave', {}, {changed_node_ids:[9,8,7],changed_storage_ids:[]}, {changed_node_ids:[8,7]});
+
+const shelter = {direct_deploy:false,end_lodging:false};
+for (const action of ['claim', 'deploy', 'fold', 'lodge', 'leave']) {
+  const moving = action === 'deploy' || action === 'fold';
+  const rooms = moving ? [7, 9] : [7];
+  const stores = moving ? [8, 10] : action === 'claim' ? [8] : [];
+  quoted('/nodes/7/shelter-' + action, shelter,
+    {changed_node_ids:rooms,changed_storage_ids:stores}, {changed_storage_ids:moving ? [8] : action === 'claim' ? [] : [8]});
+}
+quoted('/nodes/7/shelter-claim', {...shelter, direct_deploy:true},
+  {changed_node_ids:[7,9],changed_storage_ids:[10]}, {changed_node_ids:[7]});
