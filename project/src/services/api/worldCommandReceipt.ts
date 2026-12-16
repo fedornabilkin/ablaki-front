@@ -88,6 +88,12 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     if (action === 'warehouse-expand') requireChange(result.amount != null);
   }
   if (resource === 'professions') requireChange(row.profession_id === id);
+  if (path === '/onboarding/join') {
+    const joined = fields(row.onboarding), site = result.node;
+    requireChange(joined.joined === true && site && site.id === joined.starter_site_id && site.parent_id != null && site.parent_id === input.settlement_id
+      && nodes.includes(site.id) && nodes.includes(site.parent_id));
+  }
+  if (resource === 'nodes' && action.startsWith('supplies-')) requireChange(nodes[0] === id && stores?.length === 1);
   // More routes
 }
 
@@ -118,6 +124,14 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   if (resource === 'nodes' && (action === 'ground-drop' || action === 'ground-pick')) {
     checkWorkReceipt(row, id);
     requireChange(positive(row.quantity) && row.quantity === input.quantity);
+  }
+  if (resource === 'objects' && action === 'gather') {
+    checkWorkReceipt(row, id);
+    // Older servers only returned the item name and quantity.
+    requireChange((row.gather_available === undefined || row.gather_available === false)
+      && Array.isArray(row.gathered_items) && row.gathered_items.length
+      && row.gathered_items.every(item => positive(item.quantity) && (item.item_id === undefined
+        ? typeof item.name === 'string' && item.name.trim() : positive(item.item_id))));
   }
   if (resource === 'markets' && action === 'trade') {
     checkWorkReceipt(row, id);

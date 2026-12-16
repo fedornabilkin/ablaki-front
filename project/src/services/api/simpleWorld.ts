@@ -97,6 +97,12 @@ function checkWorkCommand(path: string, body: Record<string, unknown>, result: R
     if (action !== 'heartbeat' && state.working !== (action === 'start')) throw new Error('invalid-world-response');
     return;
   }
+  if (path === 'start') {
+    const site = node(result.node);
+    checkWorkReceipt(result, site.id);
+    if (result.build != null && build(result.build).node_id !== site.id) throw new Error('invalid-world-response');
+    return;
+  }
   const repair = /^objects\/([1-9]\d*)\/repair$/.exec(path);
   const construction = /^builds\/([1-9]\d*)\/(start|heartbeat|stop|settings|cancel)$/.exec(path);
   if (!construction && !repair && path !== 'builds') return;

@@ -188,3 +188,12 @@ direct('economy/goals/claim', {code:'day-2'},
   {earned_cr:'50.0000'});
 direct('economy/goals/claim', {code:'telegram-link'},
   {changed_node_ids:[],telegram_reward:{code:'telegram-link',claimed:true}}, {telegram_reward:{code:'telegram-link',claimed:false}});
+
+direct('start', {city_id:6}, {node,build,changed_node_ids:[6,7]}, {build:{...build,node_id:8}});
+direct('start', {}, {node,changed_node_ids:[7]}, {changed_node_ids:[6]});
+quoted('/onboarding/join', {settlement_id:6}, {node:{...card,type:'PLOT'},onboarding:{joined:true,starter_site_id:7},changed_node_ids:[6,7]},
+  {onboarding:{joined:true,starter_site_id:8}});
+for (const action of ['gather','starter']) {
+  quoted('/nodes/7/supplies-' + action, {}, {changed_node_ids:[7],changed_storage_ids:[9]}, {changed_node_ids:[8]});
+}
+direct('objects/7/gather', {}, {changed_node_ids:[7],gather_available:false,gathered_items:[{item_id:2,quantity:3}]}, {gathered_items:[]});
