@@ -62,7 +62,7 @@ const animation = setInterval(() => {
 }, 100);
 const sync = setInterval(() => { if (foreground.value && !working.value && !busy.value && !uncertain.value && !polling.value && project.value?.status === 'building' && project.value.live_work?.length) void refresh(); }, 10_000);
 function halt() { working.value = false; if (timer) clearInterval(timer); timer = undefined; }
-async function load() {
+async function load(afterReplay = false) {
   const token = ++epoch; halt(); loading.value = true; error.value = ''; if (project.value?.node_id !== props.node.id) project.value = null;
   try {
     const [active, projects] = await Promise.all([api.activeBuild(), api.builds({ node_id: props.node.id })]);
@@ -70,6 +70,7 @@ async function load() {
     if (projects.items[0]) accept(projects.items[0]); else project.value = null;
     otherWork.value = active && active.id !== project.value?.id ? active.node_id : null;
     if (active && active.id === project.value?.id && !runner.pending.value) resume(active.id);
+    if (afterReplay) emit('changed');
   } catch (cause) { if (!disposed && token === epoch) error.value = worldError(cause); }
   finally { if (!disposed && token === epoch) loading.value = false; }
 }
@@ -89,6 +90,11 @@ async function send(path: string, body: Record<string, unknown> = {}, retry = fa
   const result = retry ? await runner.retry() : await runner.submit(path, body);
   if (disposed || token !== epoch) return;
   if (result) {
+    if (retry && (path.endsWith('/start') || path.endsWith('/stop'))) {
+      // A receipt describes the original shift, which may have ended or been replaced.
+      await load(true);
+      return result;
+    }
     const wasWorking = working.value;
     if (result.build) { accept(api.build(result.build)); if (project.value?.status !== 'building') halt(); }
     if (result.work && typeof result.work === 'object' && 'ended_at' in result.work) {

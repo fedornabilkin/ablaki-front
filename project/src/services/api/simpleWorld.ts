@@ -1,7 +1,8 @@
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { record } from './world';
-import { parseMining } from './worldMining';
+import { parseEmployment, parseMining } from './worldMining';
+import { checkWorkReceipt } from './worldWorkReceipt';
 
 export interface SimpleNode { id: number; parent_id: number | null; name: string; hierarchy_level: number; node_type: string; building_kind: string | null; owner_user_id: number | null; status: string; revision: number }
 export interface BuildResult { finished_at: number; participants: { user_id: number; name: string; owner: boolean; seconds: number; paid_cr: string }[]; labor_budget_cr: string; paid_cr: string; released_cr: string; object_price_cr: string; spent_cr: string; material_refund_percent: number }
@@ -82,11 +83,36 @@ export async function templates(parent: number, fullCatalog = false) {
   }
   throw new Error('invalid-world-response');
 }
+function checkWorkCommand(path: string, result: Record<string, unknown>) {
+  const mining = /^objects\/([1-9]\d*)\/mining\/(start|heartbeat|stop|settings)$/.exec(path);
+  if (mining) {
+    const nodeId = Number(mining[1]), action = mining[2];
+    if (action === 'settings') {
+      checkWorkReceipt(result, nodeId);
+      parseEmployment(result.employment);
+      return;
+    }
+    const state = parseMining(result, nodeId);
+    if (action !== 'heartbeat' && state.working !== (action === 'start')) throw new Error('invalid-world-response');
+    return;
+  }
+  const construction = /^builds\/([1-9]\d*)\/(start|stop)$/.exec(path);
+  if (!construction) return;
+  const project = build(result.build), work = record(result.work);
+  checkWorkReceipt(result, project.node_id);
+  if (project.id !== Number(construction[1]) || number(work.build_id) !== project.id || !number(work.id) || !number(work.user_id)) {
+    throw new Error('invalid-world-response');
+  }
+  // Yii omits ended_at on a newly inserted session and returns null for an existing active one.
+  if (construction[2] === 'start' ? work.ended_at != null || project.status !== 'building' : !number(work.ended_at)) {
+    throw new Error('invalid-world-response');
+  }
+}
+
 export async function command(path: string, body: Record<string, unknown>, key: string) {
   const result = record((await apiClient.post(url(path), body, { headers: { 'Idempotency-Key': key } })).data);
   // Validate before the queue releases the key. Keep the original receipt for callers.
-  const pulse = /^objects\/([1-9]\d*)\/mining\/heartbeat$/.exec(path);
-  if (pulse) parseMining(result, Number(pulse[1]));
+  checkWorkCommand(path, result);
   return result;
 }
 export async function startState() {

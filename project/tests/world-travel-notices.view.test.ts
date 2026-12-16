@@ -68,6 +68,28 @@ it('keeps the player on the page until they choose to pause and go to the reques
   } finally { view.app.unmount(); }
 });
 
+it('does not navigate on a replayed stop when a new shift is active', async () => {
+  calls.build.mockResolvedValue({ id: 81, node_id: 4, parent_id: 3 });
+  calls.command.mockRejectedValueOnce(new Error('lost')).mockResolvedValue({ work: { ended_at: 170 } });
+  const view = mountView(WorldPage);
+  try {
+    await flushView();
+    const [leave] = calls.leaveGuard.mock.calls[0];
+    expect(await leave({ path: '/forum', fullPath: '/forum', params: {}, matched: [{}] })).toBe(false);
+    await flushView();
+    const pause = () => findView(view.root, n => n.tag === 'button' && viewText(n).includes('Приостановить и перейти'))!.props.onClick();
+    await pause(); await flushView();
+    calls.build.mockResolvedValue({ id: 82, node_id: 6, parent_id: 3 });
+    await pause(); await flushView();
+    expect(calls.command.mock.calls[1]).toEqual(calls.command.mock.calls[0]);
+    expect(calls.push).not.toHaveBeenCalled();
+    calls.build.mockResolvedValue(null);
+    await pause(); await flushView();
+    expect(calls.command).toHaveBeenLastCalledWith('builds/82/stop', {}, expect.any(String));
+    expect(calls.push).toHaveBeenCalledWith('/forum');
+  } finally { view.app.unmount(); }
+});
+
 it.each([1200, 1201])('uses one server route for the notice and departure at %i seconds', async seconds => {
   vi.stubGlobal('document', { visibilityState: 'visible' });
   const point = { world_id: 1, x: 0, y: 0 }, end = { ...point, x: 1500 };

@@ -481,6 +481,24 @@ describe('restored world core panels', () => {
     expect(findView(view.root, n => n.props.role === 'dialog')).toBeUndefined();
     expect(mocks.runner.submit).not.toHaveBeenCalled();
   });
+  it.each(['start', 'stop'])('reconciles an old build %s receipt with the current session', async action => {
+    const project = { id: 5, node_id: 1, status: 'building', owner_user_id: 1, required_seconds: 30, worked_seconds: 1, labor_budget: '2' };
+    mocks.builds.mockResolvedValue({ items: [project] });
+    mocks.activeBuild.mockResolvedValue(action === 'stop' ? project : null);
+    mocks.runner.pending.value = { path: 'builds/5/' + action, body: {} };
+    mocks.runner.retry.mockImplementation(async () => {
+      mocks.runner.pending.value = null;
+      return { build: project, work: { ended_at: action === 'start' ? null : 100 } };
+    });
+    const view = mount(SimpleBuildPanel, () => ({ node: { name: 'Дом', id: 1, status: 'constructing' }, owner: 1, session: 1 }));
+    await flushView();
+    const reads = mocks.activeBuild.mock.calls.length;
+    findView(view.root, n => n.tag === 'button' && viewText(n).includes('Повторить запрос'))!.props.onClick();
+    await flushView();
+    expect(mocks.activeBuild.mock.calls.length).toBeGreaterThan(reads);
+    expect(viewText(view.root)).toContain(action === 'stop' ? 'Остановить' : 'Строить');
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
   it('rounds displayed budget balances and refreshes after funding', async () => {
     mocks.budget.mockResolvedValue({ available: '12.3500', reserved: '0.0000' });
     const changed = vi.fn();

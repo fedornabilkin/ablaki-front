@@ -83,11 +83,10 @@ async function act(action: 'start' | 'heartbeat' | 'stop', retry = false) {
   readRevision++; reading.value = false; nextHeartbeatAt = performance.now() + 10000;
   checking.value = action === 'heartbeat' && !retry;
   const current = generation; error.value = '';
-  const replayingPulse = retry && runner.pending.value?.path.endsWith('/heartbeat');
   const result = retry ? await runner.retry() : await runner.submit(`objects/${props.nodeId}/mining/${action}`, action === 'start' && selected.value ? { action_code: selected.value.code, ...(selectedDestination.value === 'mini_storage' ? { output_destination: 'mini_storage' } : {}) } : {});
   if (result && !disposed && current === generation) {
     const produced = state.value?.produced_quantity;
-    if (replayingPulse) {
+    if (retry) {
       // The worker may have finished the batch since this receipt was saved.
       synchronizingWork.value = false;
       await load();
