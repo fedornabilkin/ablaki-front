@@ -161,3 +161,13 @@ for (const action of ['claim', 'deploy', 'fold', 'lodge', 'leave']) {
 }
 quoted('/nodes/7/shelter-claim', {...shelter, direct_deploy:true},
   {changed_node_ids:[7,9],changed_storage_ids:[10]}, {changed_node_ids:[7]});
+
+quoted('/nodes/7/shelter-repair', shelter, {changed_node_ids:[7],changed_storage_ids:[9]}, {changed_storage_ids:[]});
+quoted('/storage/chest-repair', {storage_id:3,container_inventory_id:4},
+  {changed_node_ids:[],changed_storage_ids:[3,8]}, {changed_storage_ids:[2,8]});
+quoted('/storage/recover', {inventory_id:21}, {changed_node_ids:[7],changed_storage_ids:[5,9],recovery_storage_id:9}, {recovery_storage_id:3});
+quoted('/storage/transfer', {inventory_id:4,source_storage_id:3,destination_storage_id:8,position:1,quantity:1,instance_id:9},
+  {changed_node_ids:[7],changed_storage_ids:[3,8],quantity:1,inventory_id:16,instance_ids:[9]}, {instance_ids:[8]});
+quoted('/workspace/craft', {node_id:7,recipe_id:3,quantity:1,output_storage_id:8,source_storage_ids:[3],equipment_instance_ids:[]},
+  {changed_node_ids:[7],changed_storage_ids:[3,8],craft_result:{output:{name:'Палка',quantity:4,storage_id:8},materials:[],price_cr:'0.0000',experience:10}},
+  {changed_storage_ids:[3]});
