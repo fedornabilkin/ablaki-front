@@ -98,3 +98,9 @@ const card = { id: 7, name: 'Дом', type: 'BUILDING', status: 'active', visibi
   revision: 3, coordinates: { x: 1, y: 1 }, child_count: 0, details: {}, actions: [], permissions: { manage: true, administer: true } };
 quoted('/nodes/7/move', { reason: 'Переезд', parent_id: 6 }, { node: card, changed_node_ids: [7, 9, 6] }, { node: { ...card, parent_id: 9 } });
 quoted('/nodes/7/archive', { reason: 'Архив' }, { node: { ...card, status: 'archived' }, changed_node_ids: [7, 6], return_node_id: 6 }, { node: card });
+
+quoted('/beds/7/dig', {}, { changed_node_ids: [7], changed_storage_ids: [] }, { changed_node_ids: [8] });
+for (const action of ['cancel', 'sow', 'water', 'harvest']) {
+  quoted('/beds/7/' + action, action === 'sow' ? { crop_revision_id: 3 } : {},
+    { cycle_id: 3, changed_node_ids: [7, 6], changed_storage_ids: action === 'cancel' ? [] : [2] }, { cycle_id: 0 });
+}
