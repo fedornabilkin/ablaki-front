@@ -105,6 +105,10 @@ async function pauseWork(retry = false) {
   const current = session.value;
   const result = retry ? await pauseRunner.retry() : await pauseRunner.submit(`builds/${activeWork.value.id}/stop`);
   if (result && current === session.value) {
+    if (retry) {
+      await refreshActiveWork();
+      if (current !== session.value || activeWork.value) return;
+    }
     activeWork.value = null; workError.value = ''; closeWorkDialog();
     changed([world.node?.id ?? workingNode]);
     await resume?.();
