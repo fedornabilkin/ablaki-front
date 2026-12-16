@@ -49,6 +49,16 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
   if (resource === 'nodes' && action === 'invest') {
     requireChange(nodes[0] === id && result.amount === investmentAmount(input.amount) && result.wallet_after != null);
   }
+  if (resource === 'nodes' && action.startsWith('premises-')) {
+    requireChange(nodes.includes(id) && stores);
+    if (action === 'premises-publish') requireChange(positive(row.offer_id));
+    if (action === 'premises-buy') {
+      requireChange(positive(row.building_id) && nodes.includes(row.building_id));
+      if (row.room_id != null) requireChange(positive(row.room_id) && nodes.includes(row.room_id));
+      else requireChange(positive(row.project_id));
+    }
+  }
+  if (resource === 'nodes' && action.startsWith('housing-')) requireChange(nodes.includes(id) && stores?.length === 0);
   // More routes
 }
 

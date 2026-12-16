@@ -35,7 +35,10 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
       } else if (typeof body.quote_id !== 'string' || !/^[a-f0-9]{32}$/.test(body.quote_id)) return;
       if (/^\/nodes\/[1-9]\d*\/invest$/.test(value.path)) {
         if (investmentAmount(body.amount) !== body.amount || typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 255) return;
-      } else if (/^\/nodes\/[1-9]\d*\/(collect|supplies-starter|supplies-gather|housing-lodge|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|demolish)$/.test(value.path)) {
+      } else if (/^\/nodes\/[1-9]\d*\/housing-lodge$/.test(value.path)) {
+        if (body.replace_current !== undefined && typeof body.replace_current !== 'boolean') return;
+        if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions', 'replace_current'].includes(key))) return;
+      } else if (/^\/nodes\/[1-9]\d*\/(collect|supplies-starter|supplies-gather|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|demolish)$/.test(value.path)) {
         if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (/^\/nodes\/[1-9]\d*\/budget-grant$/.test(value.path)) {
         if (!Number.isSafeInteger(body.destination_node_id) || body.destination_node_id < 1 || body.destination_node_id > 2147483647 || investmentAmount(body.amount) !== body.amount || typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 255) return;

@@ -142,3 +142,11 @@ quoted('/nodes/4/invest', {amount:'20.0000',purpose:'На развитие'},
   {changed_node_ids:[4],amount:'20.0000',wallet_after:'5.0000',currency:'Cr'}, {amount:'21.0000'});
 direct('economy/goals/fund', {settlement_id:4,participants:1,code:'day-1'},
   {changed_node_ids:[],pool_id:1,reserved_cr:'50.0000'}, {pool_id:0});
+
+quoted('/nodes/4/premises-publish', {name:'Дом',kind:'house',area:2,slots:1,price:'3.0000'},
+  {changed_node_ids:[4],changed_storage_ids:[],offer_id:3}, {offer_id:0});
+quoted('/nodes/4/premises-withdraw', {offer_id:3}, {changed_node_ids:[4],changed_storage_ids:[]}, {changed_node_ids:[3]});
+quoted('/nodes/7/premises-buy', {offer_id:3}, {changed_node_ids:[7,4,8,9],changed_storage_ids:[6],building_id:8,room_id:9}, {room_id:10});
+quoted('/nodes/7/premises-buy', {offer_id:5}, {changed_node_ids:[7,4,8],changed_storage_ids:[],building_id:8,project_id:10,finish_at:1200}, {project_id:0});
+quoted('/nodes/9/housing-lodge', {replace_current:true}, {changed_node_ids:[9,8,7],changed_storage_ids:[]}, {changed_node_ids:[8,7]});
+quoted('/nodes/9/housing-leave', {}, {changed_node_ids:[9,8,7],changed_storage_ids:[]}, {changed_node_ids:[8,7]});
