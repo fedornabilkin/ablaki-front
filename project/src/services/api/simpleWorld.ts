@@ -2,6 +2,7 @@ import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { record } from './world';
 import { parseEmployment, parseMining } from './worldMining';
+import { checkDirectReceipt } from './worldCommandReceipt';
 import { checkWorkReceipt } from './worldWorkReceipt';
 
 export interface SimpleNode { id: number; parent_id: number | null; name: string; hierarchy_level: number; node_type: string; building_kind: string | null; owner_user_id: number | null; status: string; revision: number }
@@ -132,6 +133,7 @@ export async function command(path: string, body: Record<string, unknown>, key: 
   const result = record((await apiClient.post(url(path), body, { headers: { 'Idempotency-Key': key } })).data);
   // Validate before the queue releases the key. Keep the original receipt for callers.
   checkWorkCommand(path, body, result);
+  checkDirectReceipt(path, body, result);
   return result;
 }
 export async function startState() {

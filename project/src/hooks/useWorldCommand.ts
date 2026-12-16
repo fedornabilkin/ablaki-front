@@ -111,7 +111,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
     } catch (cause) {
       if (disposed || current !== epoch) return;
       error.value = worldError(cause);
-      if (isAxiosError(cause) && cause.response && cause.response.status < 500) { pending.value = null; persist(null); }
+      if (isAxiosError(cause) && cause.response && cause.response.status < 500 && ![408, 425, 429].includes(cause.response.status)) { pending.value = null; persist(null); }
     } finally { if (!disposed && current === epoch) busy.value = false; }
   }
   function submit(path: string, payload: Record<string, unknown>, quote: WorldQuote) {

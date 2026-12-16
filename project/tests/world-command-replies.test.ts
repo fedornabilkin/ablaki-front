@@ -109,3 +109,26 @@ quoted('/nodes/4/garden-publish', {name:'Огород',price:'2.0000',base_price
 quoted('/nodes/7/garden-buy', {top_up:true}, {changed_node_ids:[7,4,8]}, {changed_node_ids:[4,8]});
 quoted('/nodes/8/garden-expand', {quantity:2,top_up:true}, {changed_node_ids:[8,4,9,10]}, {changed_node_ids:[4]});
 quoted('/nodes/4/garden-withdraw', {}, {changed_node_ids:[4]}, {changed_node_ids:[]});
+
+quoted('/nodes/7/harvest-buy', {inventory_id:3,quantity:1}, {changed_node_ids:[7,6], changed_storage_ids:[9,10]}, {changed_storage_ids:[9]});
+quoted('/nodes/7/harvest-price', {inventory_id:3,price:null}, {changed_node_ids:[7], changed_storage_ids:[9]}, {changed_node_ids:[6]});
+quoted('/nodes/7/harvest-withdraw', {inventory_id:3,quantity:1,destination_storage_id:10}, {changed_node_ids:[7], changed_storage_ids:[9,10]}, {changed_storage_ids:[9,11]});
+quoted('/nodes/7/pay', {obligation_id:3}, {changed_node_ids:[7,4]}, {changed_node_ids:[4]});
+for (const direction of ['buy', 'sell']) {
+  const trade = { direction, quantity: 3, total_cr: '0.3000', burned_cr: '0.0000' };
+  direct('markets/7/trade', {direction, quantity:3, unit_price_cr:'0.1000', inventory_id:4, profile_version:1},
+    {changed_node_ids:[7,4], trade}, {trade:{...trade, total_cr:'0.3001'}});
+}
+
+it.each([408, 425, 429])('keeps the original confirmation on HTTP %i', async status => {
+  const saved = storage(), scope = effectScope();
+  vi.spyOn(apiClient, 'post').mockRejectedValueOnce({ isAxiosError: true, response: { status } });
+  try {
+    const session = scope.run(() => useWorldCommand(ref(1), ref(4), vi.fn()))!;
+    await session.submit('/nodes/7/pay', {obligation_id:3}, {
+      quote_id:'b'.repeat(32), expires_at:300, server_time:1, expected_revisions:{'node:7':1}, terms:{},
+    });
+    expect(session.pending.value?.body.request_key).toBeTruthy();
+    expect(saved.size).toBe(1);
+  } finally { scope.stop(); }
+});

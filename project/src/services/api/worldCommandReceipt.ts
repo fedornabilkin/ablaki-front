@@ -1,3 +1,5 @@
+import { creditAmount, creditUnits } from '@/entities/world/credits';
+import { checkWorkReceipt } from './worldWorkReceipt';
 import type { WorldCommandResult } from '@/entities/world/types';
 
 function requireChange(valid: unknown): asserts valid {
@@ -36,5 +38,29 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     requireChange(nodes[0] === id);
     if (action === 'garden-publish') requireChange(positive(row.offer_id));
   }
+  if (resource === 'nodes' && action.startsWith('harvest-')) {
+    requireChange(nodes[0] === id && stores && stores.length === (action === 'harvest-price' ? 1 : 2));
+    if (input.destination_storage_id != null) requireChange(stores[1] === input.destination_storage_id);
+  }
+  if (resource === 'nodes' && action === 'pay') requireChange(nodes[0] === id && nodes.length === 2);
   // More routes
+}
+
+type Fields = Record<string, unknown>;
+function fields(value: unknown): Fields {
+  requireChange(value && typeof value === 'object' && !Array.isArray(value));
+  return value as Fields;
+}
+
+export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
+  const [resource, target, action] = path.split('/');
+  const id = Number(target);
+  if (resource === 'markets' && action === 'trade') {
+    checkWorkReceipt(row, id);
+    const trade = fields(row.trade);
+    requireChange(trade.direction === input.direction && positive(trade.quantity) && trade.quantity === input.quantity);
+    const unit = creditUnits(creditAmount(input.unit_price_cr));
+    requireChange(creditUnits(creditAmount(trade.total_cr)) === unit * BigInt(trade.quantity));
+    creditAmount(trade.burned_cr);
+  }
 }
