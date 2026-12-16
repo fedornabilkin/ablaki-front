@@ -2,6 +2,7 @@ import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { record } from './world';
 import { parseEmployment, parseMining } from './worldMining';
+import { checkDirectReceipt } from './worldCommandReceipt';
 import { checkWorkReceipt } from './worldWorkReceipt';
 
 export interface SimpleNode { id: number; parent_id: number | null; name: string; hierarchy_level: number; node_type: string; building_kind: string | null; owner_user_id: number | null; status: string; revision: number }
@@ -83,7 +84,7 @@ export async function templates(parent: number, fullCatalog = false) {
   }
   throw new Error('invalid-world-response');
 }
-function checkWorkCommand(path: string, result: Record<string, unknown>) {
+function checkWorkCommand(path: string, body: Record<string, unknown>, result: Record<string, unknown>) {
   const mining = /^objects\/([1-9]\d*)\/mining\/(start|heartbeat|stop|settings)$/.exec(path);
   if (mining) {
     const nodeId = Number(mining[1]), action = mining[2];
@@ -96,15 +97,49 @@ function checkWorkCommand(path: string, result: Record<string, unknown>) {
     if (action !== 'heartbeat' && state.working !== (action === 'start')) throw new Error('invalid-world-response');
     return;
   }
-  const construction = /^builds\/([1-9]\d*)\/(start|stop)$/.exec(path);
-  if (!construction) return;
-  const project = build(result.build), work = record(result.work);
+  const rename = /^objects\/([1-9]\d*)\/rename$/.exec(path);
+  if (rename) {
+    const saved = node(result.node);
+    checkWorkReceipt(result, saved.id);
+    const requested = text(body.name).replace(/\p{Zs}+/gu, ' ').trim();
+    if (saved.id !== Number(rename[1]) || !saved.name || (requested && saved.name !== requested)) throw new Error('invalid-world-response');
+    if (saved.parent_id != null) checkWorkReceipt(result, saved.parent_id);
+    return;
+  }
+  if (path === 'start') {
+    const site = node(result.node);
+    checkWorkReceipt(result, site.id);
+    if (result.build != null && build(result.build).node_id !== site.id) throw new Error('invalid-world-response');
+    return;
+  }
+  const repair = /^objects\/([1-9]\d*)\/repair$/.exec(path);
+  const construction = /^builds\/([1-9]\d*)\/(start|heartbeat|stop|settings|cancel)$/.exec(path);
+  if (!construction && !repair && path !== 'builds') return;
+  const project = build(result.build);
   checkWorkReceipt(result, project.node_id);
-  if (project.id !== Number(construction[1]) || number(work.build_id) !== project.id || !number(work.id) || !number(work.user_id)) {
-    throw new Error('invalid-world-response');
+  if (construction && project.id !== Number(construction[1])) throw new Error('invalid-world-response');
+  const action = construction?.[2];
+  if (!action || action === 'settings') {
+    const object = node(result.node);
+    if (object.id !== project.node_id || (project.parent_id != null && object.parent_id !== project.parent_id)
+      || (repair && (object.id !== Number(repair[1]) || project.job_kind === 'construction'))
+      || (path === 'builds' && object.parent_id !== number(body.parent_id))) throw new Error('invalid-world-response');
+    return;
+  }
+  if (action === 'cancel') {
+    if (project.status !== 'cancelled' || (result.return_node_id != null && number(result.return_node_id) !== project.parent_id)) {
+      throw new Error('invalid-world-response');
+    }
+    return;
+  }
+  const work = record(result.work);
+  if (number(work.build_id) !== project.id || !number(work.id) || !number(work.user_id)) throw new Error('invalid-world-response');
+  if (action === 'heartbeat') {
+    if (number(work.seconds) > project.worked_seconds || (work.ended_at != null && !number(work.ended_at))) throw new Error('invalid-world-response');
+    return;
   }
   // Yii omits ended_at on a newly inserted session and returns null for an existing active one.
-  if (construction[2] === 'start' ? work.ended_at != null || project.status !== 'building' : !number(work.ended_at)) {
+  if (action === 'start' ? work.ended_at != null || project.status !== 'building' : !number(work.ended_at)) {
     throw new Error('invalid-world-response');
   }
 }
@@ -112,7 +147,8 @@ function checkWorkCommand(path: string, result: Record<string, unknown>) {
 export async function command(path: string, body: Record<string, unknown>, key: string) {
   const result = record((await apiClient.post(url(path), body, { headers: { 'Idempotency-Key': key } })).data);
   // Validate before the queue releases the key. Keep the original receipt for callers.
-  checkWorkCommand(path, result);
+  checkWorkCommand(path, body, result);
+  checkDirectReceipt(path, body, result);
   return result;
 }
 export async function startState() {

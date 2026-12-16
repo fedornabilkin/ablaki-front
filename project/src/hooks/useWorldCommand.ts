@@ -35,7 +35,10 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
       } else if (typeof body.quote_id !== 'string' || !/^[a-f0-9]{32}$/.test(body.quote_id)) return;
       if (/^\/nodes\/[1-9]\d*\/invest$/.test(value.path)) {
         if (investmentAmount(body.amount) !== body.amount || typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 255) return;
-      } else if (/^\/nodes\/[1-9]\d*\/(collect|supplies-starter|supplies-gather|housing-lodge|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|demolish)$/.test(value.path)) {
+      } else if (/^\/nodes\/[1-9]\d*\/housing-lodge$/.test(value.path)) {
+        if (body.replace_current !== undefined && typeof body.replace_current !== 'boolean') return;
+        if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions', 'replace_current'].includes(key))) return;
+      } else if (/^\/nodes\/[1-9]\d*\/(collect|supplies-starter|supplies-gather|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|demolish)$/.test(value.path)) {
         if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (/^\/nodes\/[1-9]\d*\/budget-grant$/.test(value.path)) {
         if (!Number.isSafeInteger(body.destination_node_id) || body.destination_node_id < 1 || body.destination_node_id > 2147483647 || investmentAmount(body.amount) !== body.amount || typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 255) return;
@@ -67,12 +70,14 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
         if (value.path.endsWith('/sow') && (!Number.isSafeInteger(body.crop_revision_id) || body.crop_revision_id < 1)) return;
       } else if (/^\/nodes\/[1-9]\d*\/equipment-expand$/.test(value.path)) {
         equipmentExpansionInput(body);
+      } else if (/^\/nodes\/[1-9]\d*\/warehouse-expand$/.test(value.path)) {
+        if (body.top_up !== undefined && typeof body.top_up !== 'boolean') return;
+        if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions', 'top_up'].includes(key))) return;
       } else if (/^\/professions\/[1-9]\d*\/(enroll|level-up)$/.test(value.path)) {
         if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (/^\/nodes\/[1-9]\d*\/map-(explore|buy)$/.test(value.path)) {
         const cells = body.cells ?? [{ x: body.x, y: body.y }];
         if (!Array.isArray(cells) || cells.length < 1 || cells.length > 100 || cells.some(c => !c || !Number.isSafeInteger(c.x) || !Number.isSafeInteger(c.y) || Math.abs(c.x) > 1000000 || Math.abs(c.y) > 1000000) || new Set(cells.map(c => `${c.x}:${c.y}`)).size !== cells.length || typeof body.top_up !== 'boolean' || (body.use_elixir !== undefined && typeof body.use_elixir !== 'boolean')) return;
-        if (value.path.endsWith('/map-explore') && cells.length !== 1) return;
       } else if (/^\/economy\/storage\/[1-9]\d*\/expand$/.test(value.path)) {
         if (typeof body.code !== 'string' || !/^[a-z][a-z0-9-]{0,79}$/.test(body.code) || Object.keys(body).some(key => !['code', 'request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (value.path === '/workspace/craft') {
@@ -111,7 +116,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
     } catch (cause) {
       if (disposed || current !== epoch) return;
       error.value = worldError(cause);
-      if (isAxiosError(cause) && cause.response && cause.response.status < 500) { pending.value = null; persist(null); }
+      if (isAxiosError(cause) && cause.response && cause.response.status < 500 && ![408, 425, 429].includes(cause.response.status)) { pending.value = null; persist(null); }
     } finally { if (!disposed && current === epoch) busy.value = false; }
   }
   function submit(path: string, payload: Record<string, unknown>, quote: WorldQuote) {
