@@ -90,7 +90,7 @@ async function send(path: string, body: Record<string, unknown> = {}, retry = fa
   const result = retry ? await runner.retry() : await runner.submit(path, body);
   if (disposed || token !== epoch) return;
   if (result) {
-    if (retry && (path.endsWith('/start') || path.endsWith('/stop'))) {
+    if (retry && (path.endsWith('/start') || path.endsWith('/heartbeat') || path.endsWith('/stop'))) {
       // A receipt describes the original shift, which may have ended or been replaced.
       await load(true);
       return result;
