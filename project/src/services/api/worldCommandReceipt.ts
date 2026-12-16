@@ -32,5 +32,9 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     if (action === 'dig') requireChange(nodes.length === 1 && stores.length === 0);
     else requireChange(positive(row.cycle_id) && nodes.length === 2 && stores.length === (action === 'cancel' ? 0 : 1));
   }
+  if (resource === 'nodes' && action.startsWith('garden-')) {
+    requireChange(nodes[0] === id);
+    if (action === 'garden-publish') requireChange(positive(row.offer_id));
+  }
   // More routes
 }

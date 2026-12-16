@@ -104,3 +104,8 @@ for (const action of ['cancel', 'sow', 'water', 'harvest']) {
   quoted('/beds/7/' + action, action === 'sow' ? { crop_revision_id: 3 } : {},
     { cycle_id: 3, changed_node_ids: [7, 6], changed_storage_ids: action === 'cancel' ? [] : [2] }, { cycle_id: 0 });
 }
+
+quoted('/nodes/4/garden-publish', {name:'Огород',price:'2.0000',base_price:'1.0000'}, {changed_node_ids:[4], offer_id:3}, {offer_id:null});
+quoted('/nodes/7/garden-buy', {top_up:true}, {changed_node_ids:[7,4,8]}, {changed_node_ids:[4,8]});
+quoted('/nodes/8/garden-expand', {quantity:2,top_up:true}, {changed_node_ids:[8,4,9,10]}, {changed_node_ids:[4]});
+quoted('/nodes/4/garden-withdraw', {}, {changed_node_ids:[4]}, {changed_node_ids:[]});
