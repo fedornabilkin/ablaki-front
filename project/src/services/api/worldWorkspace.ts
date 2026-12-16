@@ -1,7 +1,7 @@
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
-import { parseStorageHeader } from './worldStorage';
+import { checkedStorageHeaders, parseStorageHeader } from './worldStorage';
 import { parseEconomyQuota } from './worldEconomyQuota';
 
 const invalid = (): never => { throw new Error('invalid-workspace-response'); };
@@ -27,10 +27,13 @@ export function parseWorkspace(value: unknown) {
     if (candidates.some(candidate => candidate.item_id !== item || candidate.is_station !== station) || new Set(candidates.map(c => c.instance_id)).size !== candidates.length) invalid();
     return { item_id: item, name: text(row.name, 120), is_station: station, candidates };
   });
-  const storages = list(r.storages, value => { const row = record(value); return { ...parseStorageHeader(row), output_allowed: boolean(row.output_allowed) }; }, 200);
+  const storages = checkedStorageHeaders(list(r.storages, value => {
+    const row = record(value);
+    return { ...parseStorageHeader(row), output_allowed: boolean(row.output_allowed) };
+  }, 200));
   const recipe = r.recipe_id === null ? null : id(r.recipe_id);
   if (recipe !== null && !recipes.some(r => r.id === recipe)) invalid();
-  if (new Set(recipes.map(r => r.id)).size !== recipes.length || new Set(equipment.map(e => e.item_id)).size !== equipment.length || new Set(storages.map(s => s.id)).size !== storages.length) invalid();
+  if (new Set(recipes.map(r => r.id)).size !== recipes.length || new Set(equipment.map(e => e.item_id)).size !== equipment.length) invalid();
   return { node_id: id(r.node_id), name: text(r.name, 120), recipe_id: recipe, recipes, equipment, storages, ...(r.quota ? { quota: parseEconomyQuota(r.quota) } : {}), object_budget_payment: r.object_budget_payment === undefined ? false : boolean(r.object_budget_payment), writable: boolean(r.writable), server_time: integer(r.server_time) };
 }
 export interface WorkspaceInput { node_id: number; recipe_id: number; quantity: number; source_storage_ids: number[]; output_storage_id: number; equipment_instance_ids: number[]; use_object_budget?: boolean }
@@ -43,5 +46,9 @@ export function parseWorkspaceTerms(value: unknown) {
     output: { item_id: id(output.item_id), name: text(output.name, 120), quantity: integer(output.quantity, 1, 100000), storage_id: id(output.storage_id), fits: boolean(output.fits) } };
 }
 const url = (path: string) => config.makeApiUrl(`v1/world/workspace${path}`);
-export async function loadWorkspace(node: number, recipe?: number) { return parseWorkspace((await readApi(url(''), { params: { node_id: id(node), ...(recipe === undefined ? {} : { recipe_id: id(recipe) }) } })).data); }
+export async function loadWorkspace(node: number, recipe?: number) {
+  const state = parseWorkspace((await readApi(url(''), { params: { node_id: id(node), ...(recipe === undefined ? {} : { recipe_id: id(recipe) }) } })).data);
+  if (state.node_id !== node || (recipe !== undefined && state.recipe_id !== recipe)) return invalid();
+  return state;
+}
 export async function previewWorkspace(input: WorkspaceInput) { const quote = parseWorldQuote((await apiClient.post(url('/preview'), input)).data); return { quote, terms: parseWorkspaceTerms(quote.terms) }; }
