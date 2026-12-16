@@ -7,13 +7,13 @@ import WorldBudgetCollection from '../src/components/pages/world/WorldBudgetColl
 import WorldFinanceReport from '../src/components/pages/world/WorldFinanceReport.vue';
 import { budgetBranch } from '../src/entities/world/budgetTree';
 
-const api = vi.hoisted(() => ({ economy: vi.fn(), report: vi.fn() }));
+const api = vi.hoisted(() => ({ economy: vi.fn(), report: vi.fn(), preview: vi.fn() }));
 const route = reactive({ hash: '#finance-report', query: {} as Record<string, string> });
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({}) }));
 vi.mock('../src/components/ListFilters.vue', () => ({ default: () => null }));
 vi.mock('../src/components/PagePager.vue', () => ({ default: () => null }));
 vi.mock('../src/components/pages/world/WorldHelpHint.vue', () => ({ default: () => null }));
-vi.mock('../src/services/api/worldEconomy', () => ({ loadNodeEconomy: api.economy }));
+vi.mock('../src/services/api/worldEconomy', () => ({ loadNodeEconomy: api.economy, previewBudgetCollection: api.preview }));
 vi.mock('../src/services/api/worldFinanceReport', async original => ({
   ...await original<typeof import('../src/services/api/worldFinanceReport')>(), loadFinanceReport: api.report,
 }));
@@ -27,6 +27,29 @@ clientView(WorldEconomyPanel, 'components/pages/world/WorldEconomyPanel.vue');
 clientView(WorldBudgetGrant, 'components/pages/world/WorldBudgetGrant.vue');
 clientView(WorldBudgetCollection, 'components/pages/world/WorldBudgetCollection.vue');
 clientView(WorldFinanceReport, 'components/pages/world/WorldFinanceReport.vue');
+
+it('refreshes a changed free balance and requires a new calculation before collection', async () => {
+  const command = { busy: ref(false), pending: ref(null), submit: vi.fn() };
+  const available = ref('2.0000');
+  const level = 1;
+  const result = { amount: '1.9999', count: 1, input: { level }, quote: { quote_id: 'b'.repeat(32) } };
+  api.preview.mockResolvedValue(result);
+  const { root, app } = mountView(WorldBudgetCollection, () => ({ nodeId: 5, writable: true, command,
+    balances: { available: available.value, budget: '3.0000', first: available.value, levels: [1] },
+    onRefresh: () => { available.value = result.amount; } }));
+  const button = (label: string) => findView(root, n => n.tag === 'button' && viewText(n).trim() === label);
+  try {
+    await button('1 уровень')!.props.onClick(); await flushView();
+    expect(button('Подтвердить сбор')).toBeUndefined();
+    button('Обновить баланс')!.props.onClick(); await flushView();
+    expect(available.value).toBe('1.9999');
+    expect(command.submit).not.toHaveBeenCalled();
+    await button('1 уровень')!.props.onClick(); await flushView();
+    const confirm = button('Подтвердить сбор')!;
+    confirm.props.onClick(); confirm.props.onClick(); await flushView();
+    expect(command.submit).toHaveBeenCalledExactlyOnceWith('/nodes/5/budget-collect', { level }, result.quote);
+  } finally { app.unmount(); }
+});
 
 it.each(['visitor', 'denied'])('preserves branch totals across report pages and clears private data on access change (%s)', async mode => {
   route.query = {};

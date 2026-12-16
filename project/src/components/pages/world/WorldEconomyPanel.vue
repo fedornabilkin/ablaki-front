@@ -98,7 +98,7 @@ section.world-economy(aria-label="Финансы объекта")
           .finance-total(v-if="state.branch?.children")
             span Баланс всей ветви
             world-credits(:value="state.branch.totals.get(nodeId)" exact)
-          world-budget-collection(v-if="state.children" :key="nodeId" :node-id="nodeId" :balances="state.children" :writable="state.wallet_ready && state.can_invest" :command="command" @collected="receipt = { amount: $event }")
+          world-budget-collection(v-if="state.children" :key="nodeId" :node-id="nodeId" :balances="state.children" :writable="state.wallet_ready && state.can_invest" :command="command" @refresh="load(true)" @collected="receipt = { amount: $event }")
         template(v-else)
           world-section-heading(title="Средства объекта" icon="coins" level="h3")
             world-help-hint(label="Бюджет, резерв и казна")

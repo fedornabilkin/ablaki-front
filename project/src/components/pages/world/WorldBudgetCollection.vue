@@ -7,7 +7,7 @@ import { previewBudgetCollection, type ChildBalances, type CollectionLevel } fro
 import WorldCredits from './WorldCredits.vue';
 
 const props = defineProps<{ nodeId: number; balances: ChildBalances; writable: boolean; command: WorldCommandRunner }>();
-const emit = defineEmits<{ collected: [amount: string] }>();
+const emit = defineEmits<{ collected: [amount: string]; refresh: [] }>();
 const { busy, pending } = props.command;
 const options = computed(() => [
   { value: 'all', label: 'Все', amount: props.balances.available },
@@ -16,6 +16,7 @@ const options = computed(() => [
 ] as const);
 const selected = ref<CollectionLevel | null>(null);
 const loading = ref(false), error = ref('');
+const stale = ref(false);
 const disabled = computed(() => !props.writable || busy.value || !!pending.value || props.balances.available === '0.0000');
 const preview = shallowRef<Awaited<ReturnType<typeof previewBudgetCollection>> | null>(null);
 let generation = 0;
@@ -24,6 +25,7 @@ function reset() {
   selected.value = null;
   loading.value = false;
   preview.value = null;
+  stale.value = false;
   error.value = '';
 }
 watch([() => props.nodeId, () => props.balances, () => props.writable], reset, { flush: 'sync' });
@@ -37,7 +39,13 @@ async function calculate(level: CollectionLevel) {
   loading.value = true;
   try {
     const result = await previewBudgetCollection(props.nodeId, level);
-    if (current === generation) preview.value = result;
+    if (current !== generation) return;
+    const available = options.value.find(option => option.value === level)?.amount;
+    if (available !== undefined && result.amount !== available) {
+      stale.value = true;
+      return;
+    }
+    preview.value = result;
   } catch (cause) {
     if (current === generation) error.value = worldError(cause);
   } finally {
@@ -50,7 +58,9 @@ async function collect() {
   reset();
   const current = generation;
   const result = await props.command.submit(`/nodes/${props.nodeId}/budget-collect`, plan.input, plan.quote);
-  if (result?.amount && current === generation) emit('collected', result.amount);
+  if (current !== generation || pending.value) return;
+  if (result?.amount === plan.amount && (result.count === undefined || result.count === plan.count)) emit('collected', result.amount);
+  else emit('refresh');
 }
 </script>
 <template lang="pug">
@@ -66,6 +76,9 @@ section.child-balances(aria-label="Балансы дочерних объект�
     n-button(v-for="option in options" :key="option.value" size="small" :type="selected === option.value ? 'primary' : 'default'" :loading="loading && selected === option.value" :disabled="disabled || loading || option.amount === '0.0000'" @click="calculate(option.value)") {{ option.label }}
   small «2 уровня» включает дочерние объекты и их детей.
   n-alert(v-if="error" type="error") {{ error }}
+  n-alert(v-if="stale" type="warning")
+    p Доступная сумма изменилась. Обновите баланс и повторите расчёт.
+    n-button(size="small" @click="emit('refresh')") Обновить баланс
   template(v-if="preview")
     p В бюджет этого объекта поступит #[world-credits(:value="preview.amount" exact)]. Объектов для сбора — {{ preview.count }}.
     .collection-controls
