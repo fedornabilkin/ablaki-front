@@ -171,3 +171,11 @@ quoted('/storage/transfer', {inventory_id:4,source_storage_id:3,destination_stor
 quoted('/workspace/craft', {node_id:7,recipe_id:3,quantity:1,output_storage_id:8,source_storage_ids:[3],equipment_instance_ids:[]},
   {changed_node_ids:[7],changed_storage_ids:[3,8],craft_result:{output:{name:'Палка',quantity:4,storage_id:8},materials:[],price_cr:'0.0000',experience:10}},
   {changed_storage_ids:[3]});
+
+quoted('/economy/storage/2/expand', {code:'backpack-1'}, {changed_node_ids:[],changed_storage_ids:[2],capacity_after:21,paid_cr:'10.0000'},
+  {changed_storage_ids:[3]});
+quoted('/nodes/7/equipment-expand', {quantity:1,top_up:true}, {changed_node_ids:[7,4],changed_storage_ids:[8]}, {changed_storage_ids:[]});
+quoted('/nodes/7/warehouse-expand', {top_up:true}, {changed_node_ids:[7,4],changed_storage_ids:[8],amount:'5.0000',currency:'Cr'}, {changed_node_ids:[4]});
+for (const action of ['drop','pick']) {
+  direct('nodes/7/ground-' + action, {inventory_id:4,revision:1,quantity:2}, {changed_node_ids:[7],quantity:2}, {quantity:3});
+}

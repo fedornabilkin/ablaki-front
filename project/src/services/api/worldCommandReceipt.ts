@@ -79,6 +79,14 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     const output = fields(fields(row.craft_result).output);
     requireChange(output.storage_id == null || output.storage_id === input.output_storage_id);
   }
+  if (resource === 'economy' && target === 'storage') {
+    requireChange(stores?.length === 1 && stores[0] === Number(action) && positive(row.capacity_after));
+    creditAmount(row.paid_cr);
+  }
+  if (resource === 'nodes' && (action === 'equipment-expand' || action === 'warehouse-expand')) {
+    requireChange(nodes[0] === id && stores?.length === 1);
+    if (action === 'warehouse-expand') requireChange(result.amount != null);
+  }
   // More routes
 }
 
@@ -94,6 +102,10 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   if (path === 'economy/goals/fund') {
     checkWorkReceipt(row);
     requireChange(positive(row.pool_id) && creditAmount(row.reserved_cr) !== '0.0000');
+  }
+  if (resource === 'nodes' && (action === 'ground-drop' || action === 'ground-pick')) {
+    checkWorkReceipt(row, id);
+    requireChange(positive(row.quantity) && row.quantity === input.quantity);
   }
   if (resource === 'markets' && action === 'trade') {
     checkWorkReceipt(row, id);

@@ -70,6 +70,9 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
         if (value.path.endsWith('/sow') && (!Number.isSafeInteger(body.crop_revision_id) || body.crop_revision_id < 1)) return;
       } else if (/^\/nodes\/[1-9]\d*\/equipment-expand$/.test(value.path)) {
         equipmentExpansionInput(body);
+      } else if (/^\/nodes\/[1-9]\d*\/warehouse-expand$/.test(value.path)) {
+        if (body.top_up !== undefined && typeof body.top_up !== 'boolean') return;
+        if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions', 'top_up'].includes(key))) return;
       } else if (/^\/professions\/[1-9]\d*\/(enroll|level-up)$/.test(value.path)) {
         if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (/^\/nodes\/[1-9]\d*\/map-(explore|buy)$/.test(value.path)) {
