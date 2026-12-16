@@ -1,5 +1,6 @@
 import { effectScope, ref } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useWorldCommand } from '@/hooks/useWorldCommand';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { apiClient } from '@/services/httpClient';
 
@@ -52,3 +53,39 @@ direct('builds/8/heartbeat', {}, { build, work: { id: 1, build_id: 8, user_id: 4
   { work: { id: 1, build_id: 7, user_id: 4, seconds: 10 } });
 direct('builds/8/cancel', {}, { build: { ...build, status: 'cancelled' }, return_node_id: 6, changed_node_ids: [7] }, { return_node_id: 9 });
 direct('objects/7/repair', {}, { ...creation, build: { ...build, job_kind: 'repair', initial_condition: 1 } }, { changed_node_ids: [6] });
+
+function quoted(path: string, input: Fields, data: Fields, wrong: Fields) {
+  it('restores the original quote and rejects a different result for ' + path, async () => {
+    const saved = storage();
+    const first = effectScope(), second = effectScope();
+    const completed = vi.fn();
+    const open = () => useWorldCommand(ref(1), ref(4), completed);
+    const quote = { quote_id: 'b'.repeat(32), expires_at: 300, server_time: 1, expected_revisions: { 'node:7': 1 }, terms: {} };
+    const post = vi.spyOn(apiClient, 'post').mockRejectedValueOnce(new Error('lost'));
+    try {
+      const session = first.run(open)!;
+      await session.submit(path, input, quote);
+      const pending = session.pending.value!;
+      const ok = { operation_id: operation, request_key: pending.body.request_key, contract_version: 1, server_time: 20, ...data };
+      post.mockResolvedValueOnce({ data: { ...ok, ...wrong } }).mockResolvedValueOnce({ data: ok });
+      await session.retry();
+      expect(completed).not.toHaveBeenCalled();
+      expect(session.pending.value).toEqual(pending);
+      first.stop();
+      const restored = second.run(open)!;
+      expect(restored.pending.value).toEqual(pending);
+      await restored.retry();
+      expect(restored.error.value).toBe('');
+      expect(completed).toHaveBeenCalledTimes(1);
+      expect(saved.size).toBe(0);
+      expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+      expect(post.mock.calls[0]).toEqual(post.mock.calls[2]);
+    } finally { first.stop(); second.stop(); }
+  });
+}
+
+const rooms = { changed_node_ids: [7, 8, 6], changed_storage_ids: [2] };
+for (const action of ['building-pause', 'building-repair', 'building-resume', 'repair-contract']) {
+  quoted('/nodes/7/' + action, action === 'repair-contract' ? { offer_id: 3 } : {}, rooms, { changed_node_ids: [6, 8] });
+}
+quoted('/nodes/7/demolish', {}, { ...rooms, return_node_id: 6 }, { return_node_id: 9 });

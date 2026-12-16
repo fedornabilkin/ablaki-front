@@ -1,3 +1,4 @@
+import { checkCommandReceipt } from './worldCommandReceipt';
 import { isAxiosError } from 'axios';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
@@ -246,6 +247,7 @@ export async function sendWorldCommand(path: string, body: Record<string, unknow
   const grant = /^\/nodes\/([1-9]\d*)\/budget-grant$/.exec(path);
   if (grant) return budgetGrantReceipt(data, Number(grant[1]), body);
   const result = parseWorldCommandResult(data);
+  checkCommandReceipt(path, body, record(data), result);
   const collection = /^\/nodes\/([1-9]\d*)\/budget-collect$/.exec(path);
   if (collection) {
     const changed = result.changed_node_ids;
