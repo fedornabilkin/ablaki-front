@@ -179,3 +179,12 @@ quoted('/nodes/7/warehouse-expand', {top_up:true}, {changed_node_ids:[7,4],chang
 for (const action of ['drop','pick']) {
   direct('nodes/7/ground-' + action, {inventory_id:4,revision:1,quantity:2}, {changed_node_ids:[7],quantity:2}, {quantity:3});
 }
+
+for (const action of ['enroll','level-up']) {
+  quoted('/professions/3/' + action, {}, {profession_id:3,changed_node_ids:[]}, {profession_id:4});
+}
+direct('economy/goals/claim', {code:'day-2'},
+  {changed_node_ids:[7],earned_cr:'100.0000',goals:{goals:[{code:'day-2',claimed:true,credits_cr:'100.0000'}]}},
+  {earned_cr:'50.0000'});
+direct('economy/goals/claim', {code:'telegram-link'},
+  {changed_node_ids:[],telegram_reward:{code:'telegram-link',claimed:true}}, {telegram_reward:{code:'telegram-link',claimed:false}});

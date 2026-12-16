@@ -87,6 +87,7 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     requireChange(nodes[0] === id && stores?.length === 1);
     if (action === 'warehouse-expand') requireChange(result.amount != null);
   }
+  if (resource === 'professions') requireChange(row.profession_id === id);
   // More routes
 }
 
@@ -99,6 +100,17 @@ function fields(value: unknown): Fields {
 export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   const [resource, target, action] = path.split('/');
   const id = Number(target);
+  if (path === 'economy/goals/claim') {
+    checkWorkReceipt(row);
+    if (input.code === 'telegram-link') {
+      const reward = fields(row.telegram_reward);
+      requireChange(reward.code === input.code && reward.claimed === true);
+    } else {
+      const goals = fields(row.goals).goals;
+      requireChange(Array.isArray(goals) && goals.some(goal => goal.code === input.code && goal.claimed === true
+        && goal.credits_cr === creditAmount(row.earned_cr)));
+    }
+  }
   if (path === 'economy/goals/fund') {
     checkWorkReceipt(row);
     requireChange(positive(row.pool_id) && creditAmount(row.reserved_cr) !== '0.0000');
