@@ -132,3 +132,13 @@ it.each([408, 425, 429])('keeps the original confirmation on HTTP %i', async sta
     expect(saved.size).toBe(1);
   } finally { scope.stop(); }
 });
+
+const order = {item_id:3,quantity:3,per_user_limit:2,lifetime_hours:24,unit_price:'1.0000',purpose:'Камень',initialize_starter_policy:true};
+quoted('/nodes/4/order-publish', order, {changed_node_ids:[4],changed_storage_ids:[]}, {changed_node_ids:[3]});
+quoted('/nodes/4/order-deliver', {order_id:12,inventory_id:31,quantity:1},
+  {changed_node_ids:[4,7,7],changed_storage_ids:[6]}, {changed_storage_ids:[]});
+quoted('/nodes/4/order-cancel', {order_id:12}, {changed_node_ids:[4],changed_storage_ids:[]}, {changed_node_ids:[]});
+quoted('/nodes/4/invest', {amount:'20.0000',purpose:'На развитие'},
+  {changed_node_ids:[4],amount:'20.0000',wallet_after:'5.0000',currency:'Cr'}, {amount:'21.0000'});
+direct('economy/goals/fund', {settlement_id:4,participants:1,code:'day-1'},
+  {changed_node_ids:[],pool_id:1,reserved_cr:'50.0000'}, {pool_id:0});

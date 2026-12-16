@@ -1,4 +1,4 @@
-import { creditAmount, creditUnits } from '@/entities/world/credits';
+import { creditAmount, creditUnits, investmentAmount } from '@/entities/world/credits';
 import { checkWorkReceipt } from './worldWorkReceipt';
 import type { WorldCommandResult } from '@/entities/world/types';
 
@@ -43,6 +43,12 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     if (input.destination_storage_id != null) requireChange(stores[1] === input.destination_storage_id);
   }
   if (resource === 'nodes' && action === 'pay') requireChange(nodes[0] === id && nodes.length === 2);
+  if (resource === 'nodes' && action.startsWith('order-')) {
+    requireChange(nodes[0] === id && stores && stores.length === (action === 'order-deliver' ? 1 : 0));
+  }
+  if (resource === 'nodes' && action === 'invest') {
+    requireChange(nodes[0] === id && result.amount === investmentAmount(input.amount) && result.wallet_after != null);
+  }
   // More routes
 }
 
@@ -55,6 +61,10 @@ function fields(value: unknown): Fields {
 export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   const [resource, target, action] = path.split('/');
   const id = Number(target);
+  if (path === 'economy/goals/fund') {
+    checkWorkReceipt(row);
+    requireChange(positive(row.pool_id) && creditAmount(row.reserved_cr) !== '0.0000');
+  }
   if (resource === 'markets' && action === 'trade') {
     checkWorkReceipt(row, id);
     const trade = fields(row.trade);
