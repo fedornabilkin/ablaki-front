@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { createRequestKey } from '@/services/requestKey';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
@@ -61,7 +62,34 @@ export function parsePresence(data: unknown) {
   }
   return { enabled: row.enabled, groundEnabled: row.ground_enabled === true, current: location(row.current), counts, destination, serverTime: row.server_time == null ? undefined : integer(row.server_time) };
 }
+function visitReceipt(data: unknown, node: number, revision: number, heartbeat: boolean) {
+  const row = record(data);
+  const current = location(row.current);
+  const target = current.journey?.target_node_id ?? current.node_id;
+  // A heartbeat can initialise a character. Choosing the current route keeps its revision.
+  const unchanged = revision > 0 && current.revision === revision;
+  const advanced = (!heartbeat || revision === 0) && current.revision === revision + 1;
+  if (target !== node || (!unchanged && !advanced)) throw new Error('invalid-presence-response');
+  // Older servers only returned current. Check the complete receipt when present.
+  if (row.operation_id !== undefined || row.changed_node_ids !== undefined) {
+    const changed = row.changed_node_ids;
+    if (typeof row.operation_id !== 'string' || !/^[a-f0-9]{32}$/.test(row.operation_id)
+      || !Array.isArray(changed) || !changed.includes(node) || !changed.every(id => Number.isSafeInteger(id) && id > 0)) {
+      throw new Error('invalid-presence-response');
+    }
+  }
+  return current;
+}
+
 export async function visitNode(node: number, revision: number, heartbeat: boolean, signal?: AbortSignal) {
-  const key = createRequestKey();
-  return location(record((await apiClient.post(url(node), { revision, heartbeat, request_key: key }, { signal })).data).current);
+  const path = url(node);
+  const body = { revision, heartbeat, request_key: createRequestKey() };
+  const send = () => apiClient.post(path, body, { signal });
+  const response = await send().catch(error => {
+    // Only replay an unacknowledged departure, once, in the same live session.
+    if (heartbeat || signal?.aborted || !isAxiosError(error) || error.response
+      || !['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '')) throw error;
+    return send();
+  });
+  return visitReceipt(response.data, node, revision, heartbeat);
 }
