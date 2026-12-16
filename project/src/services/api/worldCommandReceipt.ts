@@ -94,6 +94,20 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
       && nodes.includes(site.id) && nodes.includes(site.parent_id));
   }
   if (resource === 'nodes' && action.startsWith('supplies-')) requireChange(nodes[0] === id && stores?.length === 1);
+  if (resource === 'nodes' && (action === 'map-explore' || action === 'map-buy')) {
+    requireChange(nodes[0] === id && result.amount != null);
+    const coords = (cell: Fields) => {
+      requireChange(Number.isSafeInteger(cell.x) && Number.isSafeInteger(cell.y));
+      return String(cell.x) + ':' + String(cell.y);
+    };
+    const selected = Array.isArray(input.cells) ? input.cells : [input];
+    const pending = new Set(selected.map(cell => coords(fields(cell))));
+    const state = action === 'map-buy' ? 'open' : 'discovered';
+    const cells = row.cells ?? [row.cell];
+    requireChange(Array.isArray(cells) && cells.length === selected.length);
+    for (const cell of cells) requireChange(fields(cell).state === state && pending.delete(coords(cell)));
+    requireChange(!pending.size && fields(row.cell).state === state && coords(fields(row.cell)) === coords(cells[0]));
+  }
   // More routes
 }
 
@@ -106,6 +120,17 @@ function fields(value: unknown): Fields {
 export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   const [resource, target, action] = path.split('/');
   const id = Number(target);
+  if (path === 'economy/buy-elixir') {
+    requireChange(positive(input.node_id) && row.quantity === 1 && row.paid_cr === creditAmount(input.unit_price));
+    checkWorkReceipt(row, input.node_id);
+  }
+  if (path === 'economy/food') {
+    checkWorkReceipt(row, positive(input.kitchen_node_id) ? input.kitchen_node_id : undefined);
+    const health = fields(row.health);
+    requireChange(row.consumed_quantity === 1 && typeof input.health_revision === 'number'
+      && health.revision === input.health_revision + 1);
+    if (input.purchase != null) requireChange(row.paid_cr === creditAmount(fields(input.purchase).unit_price));
+  }
   if (path === 'economy/goals/claim') {
     checkWorkReceipt(row);
     if (input.code === 'telegram-link') {

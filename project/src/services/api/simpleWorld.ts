@@ -97,6 +97,15 @@ function checkWorkCommand(path: string, body: Record<string, unknown>, result: R
     if (action !== 'heartbeat' && state.working !== (action === 'start')) throw new Error('invalid-world-response');
     return;
   }
+  const rename = /^objects\/([1-9]\d*)\/rename$/.exec(path);
+  if (rename) {
+    const saved = node(result.node);
+    checkWorkReceipt(result, saved.id);
+    const requested = text(body.name).replace(/\p{Zs}+/gu, ' ').trim();
+    if (saved.id !== Number(rename[1]) || !saved.name || (requested && saved.name !== requested)) throw new Error('invalid-world-response');
+    if (saved.parent_id != null) checkWorkReceipt(result, saved.parent_id);
+    return;
+  }
   if (path === 'start') {
     const site = node(result.node);
     checkWorkReceipt(result, site.id);

@@ -78,7 +78,6 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
       } else if (/^\/nodes\/[1-9]\d*\/map-(explore|buy)$/.test(value.path)) {
         const cells = body.cells ?? [{ x: body.x, y: body.y }];
         if (!Array.isArray(cells) || cells.length < 1 || cells.length > 100 || cells.some(c => !c || !Number.isSafeInteger(c.x) || !Number.isSafeInteger(c.y) || Math.abs(c.x) > 1000000 || Math.abs(c.y) > 1000000) || new Set(cells.map(c => `${c.x}:${c.y}`)).size !== cells.length || typeof body.top_up !== 'boolean' || (body.use_elixir !== undefined && typeof body.use_elixir !== 'boolean')) return;
-        if (value.path.endsWith('/map-explore') && cells.length !== 1) return;
       } else if (/^\/economy\/storage\/[1-9]\d*\/expand$/.test(value.path)) {
         if (typeof body.code !== 'string' || !/^[a-z][a-z0-9-]{0,79}$/.test(body.code) || Object.keys(body).some(key => !['code', 'request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (value.path === '/workspace/craft') {

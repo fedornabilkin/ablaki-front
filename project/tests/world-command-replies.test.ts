@@ -197,3 +197,15 @@ for (const action of ['gather','starter']) {
   quoted('/nodes/7/supplies-' + action, {}, {changed_node_ids:[7],changed_storage_ids:[9]}, {changed_node_ids:[8]});
 }
 direct('objects/7/gather', {}, {changed_node_ids:[7],gather_available:false,gathered_items:[{item_id:2,quantity:3}]}, {gathered_items:[]});
+
+const points = [{x:1,y:0},{x:-1,y:0}];
+for (const action of ['explore', 'buy']) {
+  const cells = [...points].reverse().map(point => ({ ...point, state:action === 'buy' ? 'open' : 'discovered' }));
+  quoted('/nodes/7/map-' + action, {cells:points,top_up:false,use_elixir:false},
+    {changed_node_ids:[7],cells,cell:cells[0],amount:'0.0000',currency:'Cr'}, {cells:[cells[0],cells[0]]});
+}
+direct('objects/7/rename', {expected_name:'Поле',name:'  Лес  '},
+  {node,changed_node_ids:[6,7]}, {node:{...node,name:'Поле'}});
+direct('economy/buy-elixir', {node_id:7,unit_price:'12.0000'}, {changed_node_ids:[7],paid_cr:'12.0000',quantity:1}, {quantity:2});
+direct('economy/food', {code:'world-cooked-carrot',health_revision:2},
+  {changed_node_ids:[],consumed_quantity:1,health:{revision:3},paid_cr:null}, {health:{revision:2}});
