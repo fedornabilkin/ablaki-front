@@ -1552,6 +1552,20 @@ describe('settlement reserve follow-up controls', () => {
     expect(viewText(right)).toContain('Дом');
     expect(findView(right, n => n.props.title === 'Выбрать: Дом')).toBeUndefined();
   });
+  it('clears a transfer draft when the selected recipient loses eligibility', async () => {
+    const targets = ref([{ id: 2, parent_id: null, name: 'Дом' }, { id: 3, parent_id: null, name: 'Огород' }]);
+    const view = mount(WorldBudgetGrant, () => ({ nodeId: 1, targets: targets.value, session: 1, command: mocks.runner }));
+    await flushView();
+    const choose = (name: string) => findView(view.root, n => n.tag === 'button' && viewText(n) === name)!.props.onClick();
+    const amount = () => findView(view.root, n => n.tag === 'input' && n.props.type === 'number')!;
+    choose('Дом'); await flushView();
+    amount().props.onInput({ target: { value: '12' } }); await flushView();
+    targets.value = targets.value.slice(1); await flushView();
+    choose('Огород'); await flushView();
+    expect(amount().props.value).toBe('');
+    findView(view.root, n => n.tag === 'form')!.props.onSubmit({ preventDefault() {} });
+    expect(mocks.runner.submitTransfer).not.toHaveBeenCalled();
+  });
   it('selects a nested recipient and sends only the selected object with whole credits', async () => {
     const targets = [{ id: 2, parent_id: null, name: 'Стоянка' }, { id: 3, parent_id: 2, name: 'Огород' }];
     const raw = { id: 1, name: 'Город', budget: '20.0000', available: '20.0000', children: [

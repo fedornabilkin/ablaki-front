@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
-import { creditAmount } from '@/entities/world/credits';
+import { creditAmount, creditUnits, investmentAmount } from '@/entities/world/credits';
 import type { WorldCapabilities, WorldScreen, WorldTreeNode } from '@/entities/world/types';
 import { nodeTypes, type NodeType, type WorldNode, type WorldPage, type WorldMapData, type WorldRoot, type WorldNavigation, type WorldQuote, type WorldCommandResult, type WorldOnboarding } from '@/entities/world/types';
 
@@ -228,9 +228,23 @@ export async function loadWorldStatistics(id: number): Promise<{ type: NodeType;
 }
 export type ManagementAction = 'move' | 'archive';
 export async function previewWorldManagement(id: number, action: ManagementAction, payload: Record<string, unknown>) { return parseWorldQuote((await apiClient.post(url(`/nodes/${integer(id, 1)}/${action}-preview`), payload)).data); }
+function budgetGrantReceipt(data: unknown, source: number, body: Record<string, unknown>) {
+  const result = parseWorldCommandResult(data), row = record(data);
+  const target = integer(body.destination_node_id, 1, 2147483647);
+  const changed = result.changed_node_ids;
+  // Additional changes may follow the two transfer endpoints when starter funding settles.
+  if (source === target || changed[0] !== source || changed[1] !== target || new Set(changed).size !== changed.length
+    || result.amount !== investmentAmount(body.amount)) return invalid();
+  const destination = creditAmount(row.destination_budget_after);
+  if (creditUnits(destination) < creditUnits(result.amount)) return invalid();
+  return { ...result, grant_id: integer(row.grant_id, 1), transfer_id: integer(row.transfer_id, 1),
+    source_available_after: creditAmount(row.source_available_after), destination_budget_after: destination };
+}
 export async function sendWorldCommand(path: string, body: Record<string, unknown>) {
   if (!isWorldCommandPath(path)) invalid();
   const { data } = await apiClient.post(url(path), body);
+  const grant = /^\/nodes\/([1-9]\d*)\/budget-grant$/.exec(path);
+  if (grant) return budgetGrantReceipt(data, Number(grant[1]), body);
   const result = parseWorldCommandResult(data);
   const collection = /^\/nodes\/([1-9]\d*)\/budget-collect$/.exec(path);
   if (collection) {
