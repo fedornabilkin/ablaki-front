@@ -209,3 +209,13 @@ direct('objects/7/rename', {expected_name:'Поле',name:'  Лес  '},
 direct('economy/buy-elixir', {node_id:7,unit_price:'12.0000'}, {changed_node_ids:[7],paid_cr:'12.0000',quantity:1}, {quantity:2});
 direct('economy/food', {code:'world-cooked-carrot',health_revision:2},
   {changed_node_ids:[],consumed_quantity:1,health:{revision:3},paid_cr:null}, {health:{revision:2}});
+
+direct('objects/7/budget', {amount:'20.5'}, {changed_node_ids:[7],contributed_cr:'20.5000',transfer_id:3,wallet_after:'9.0000'},
+  {contributed_cr:'21.5000'});
+direct('objects/4/starter-reserve', {payout_cr:'5.0000',add_amount_cr:'10.0000'},
+  {changed_node_ids:[4],starter_reserve:{node_id:4,amount_cr:'5.0000',reserve_cr:'10.0000'},available_budget_cr:'15.0000'},
+  {starter_reserve:{node_id:4,amount_cr:'2.0000',reserve_cr:'10.0000'}});
+for (const rate_bps of [0,null]) {
+  quoted('/nodes/4/finance-policy', {scope:'children',rate_bps}, {changed_node_ids:[4]}, {changed_node_ids:[7]});
+}
+quoted('/nodes/7/collect', {}, {changed_node_ids:[7]}, {changed_node_ids:[7,8]});

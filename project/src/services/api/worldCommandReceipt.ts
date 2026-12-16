@@ -108,7 +108,9 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     for (const cell of cells) requireChange(fields(cell).state === state && pending.delete(coords(cell)));
     requireChange(!pending.size && fields(row.cell).state === state && coords(fields(row.cell)) === coords(cells[0]));
   }
-  // More routes
+  if (resource === 'nodes' && (action === 'collect' || action === 'finance-policy')) {
+    requireChange(nodes.length === 1 && nodes[0] === id);
+  }
 }
 
 type Fields = Record<string, unknown>;
@@ -149,6 +151,18 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   if (resource === 'nodes' && (action === 'ground-drop' || action === 'ground-pick')) {
     checkWorkReceipt(row, id);
     requireChange(positive(row.quantity) && row.quantity === input.quantity);
+  }
+  if (resource === 'objects' && action === 'budget') {
+    checkWorkReceipt(row, id);
+    requireChange(positive(row.transfer_id) && row.contributed_cr === investmentAmount(input.amount));
+    creditAmount(row.wallet_after);
+  }
+  if (resource === 'objects' && action === 'starter-reserve') {
+    checkWorkReceipt(row, id);
+    const reserve = fields(row.starter_reserve);
+    requireChange(reserve.node_id === id && reserve.amount_cr === investmentAmount(input.payout_cr));
+    creditAmount(reserve.reserve_cr);
+    creditAmount(row.available_budget_cr);
   }
   if (resource === 'objects' && action === 'gather') {
     checkWorkReceipt(row, id);
