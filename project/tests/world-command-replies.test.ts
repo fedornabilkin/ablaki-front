@@ -89,3 +89,12 @@ for (const action of ['building-pause', 'building-repair', 'building-resume', 'r
   quoted('/nodes/7/' + action, action === 'repair-contract' ? { offer_id: 3 } : {}, rooms, { changed_node_ids: [6, 8] });
 }
 quoted('/nodes/7/demolish', {}, { ...rooms, return_node_id: 6 }, { return_node_id: 9 });
+
+for (const action of ['pause', 'resume', 'cancel']) {
+  quoted('/nodes/7/construction-' + action, {}, { changed_node_ids: [7, 6], changed_storage_ids: [],
+    ...(action === 'cancel' ? { return_node_id: 6 } : {}) }, { changed_node_ids: [7, 9], return_node_id: 6 });
+}
+const card = { id: 7, name: 'Дом', type: 'BUILDING', status: 'active', visibility: 'private', parent_id: 6, root_id: 1,
+  revision: 3, coordinates: { x: 1, y: 1 }, child_count: 0, details: {}, actions: [], permissions: { manage: true, administer: true } };
+quoted('/nodes/7/move', { reason: 'Переезд', parent_id: 6 }, { node: card, changed_node_ids: [7, 9, 6] }, { node: { ...card, parent_id: 9 } });
+quoted('/nodes/7/archive', { reason: 'Архив' }, { node: { ...card, status: 'archived' }, changed_node_ids: [7, 6], return_node_id: 6 }, { node: card });
