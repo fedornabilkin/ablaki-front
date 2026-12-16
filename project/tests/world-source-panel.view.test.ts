@@ -30,6 +30,25 @@ beforeEach(() => {
 });
 afterEach(() => { app?.unmount(); app = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('source batch destination', () => {
+  it('uses the latest read after replay so an old receipt cannot restart a completed batch', async () => {
+    vi.useFakeTimers();
+    const done = { ...state(), produced_quantity: 1 };
+    mocks.load.mockResolvedValue(done);
+    mocks.runner.pending.value = { path: 'objects/4/mining/heartbeat' };
+    mocks.runner.retry.mockImplementation(async () => {
+      mocks.runner.pending.value = null;
+      return { ...state(), working: true, action_code: 'gather-log', required_seconds: 120, server_time: 50 };
+    });
+    const view = mountView(WorldMiningPanel, () => ({ nodeId: 4, owner: 1, session: 1, writable: true }));
+    app = view.app; await flushView();
+    findView(view.root, n => n.tag === 'button' && viewText(n).includes('Повторить запрос'))!.props.onClick();
+    await flushView();
+    expect(mocks.runner.retry).toHaveBeenCalledTimes(1);
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(viewText(view.root)).toContain('Работать над партией');
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
   it('shows the remaining daily quota before work starts and counts down from server time', async () => {
     vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'performance']});
     mocks.load.mockResolvedValue({...state(), quota: {maximum: 20, remaining: 7, restores_at: 180}});
