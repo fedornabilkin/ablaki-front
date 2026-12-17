@@ -54,9 +54,7 @@ export function parseChecklist(raw: string): ChecklistRun {
 }
 export function observeChecklist(run: ChecklistRun, state: MvpState | null, now = Date.now()): ChecklistRun {
   if (!state?.enabled) return run;
-  const completed = new Set([...state.goals.flatMap(goal => goal.steps), ...(state.checklistSteps ?? [])].filter(step => step.completed).map(step => step.code));
-  // Compatibility with a server deployed before the complete checklist projection.
-  if (!state.checklistSteps?.length && ['stone_mined', 'coal_mined', 'ore_mined'].every(step => completed.has(step))) completed.add('mine_resources_mined');
+  const completed = new Set([...state.goals.flatMap(goal => goal.steps), ...state.checklistSteps].filter(step => step.completed).map(step => step.code));
   let next = run;
   for (const item of checklistItems) {
     const success = 'steps' in item ? item.steps.every(step => completed.has(step))

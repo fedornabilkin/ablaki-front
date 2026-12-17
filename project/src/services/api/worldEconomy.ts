@@ -2,8 +2,7 @@ import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
 import { creditAmount, creditUnits, investmentAmount } from '@/entities/world/credits';
-import { budgetBranch, type ChildBalances, type GrantTarget } from '@/entities/world/budgetTree';
-import { totalAmount } from './worldFinanceReport';
+import { budgetBranch, type GrantTarget } from '@/entities/world/budgetTree';
 const invalid = (): never => { throw new Error('invalid-economy-response'); };
 const text = (value: unknown, max = 255) => typeof value === 'string' && value.length <= max ? value : invalid();
 const boolean = (value: unknown) => typeof value === 'boolean' ? value : invalid();
@@ -20,16 +19,8 @@ function collectionRule(value: unknown) {
   if (rule.status === 'published' && (rule.rate_bps === null || (!source && (rule.due_seconds === null || !rule.loss)))) invalid();
   return rule;
 }
-export type { ChildBalances, GrantTarget } from '@/entities/world/budgetTree';
+export type { ChildBalances } from '@/entities/world/budgetTree';
 export type CollectionLevel = number | 'first_two' | 'all';
-
-function childBalances(value: unknown): ChildBalances {
-  const row = record(value);
-  const budget = totalAmount(row.budget), available = totalAmount(row.available);
-  if (creditUnits(available) > creditUnits(budget) || !Array.isArray(row.levels) || !row.levels.length || row.levels.length > 32) return invalid();
-  const levels = row.levels.map((depth, index) => integer(depth, index + 1, index + 1));
-  return { budget, available, levels };
-}
 
 export function collectionLevel(value: unknown): CollectionLevel {
   return value === 'all' || value === 'first_two' ? value : integer(value, 1, 32);
@@ -41,16 +32,13 @@ export async function previewBudgetCollection(node: number, level: CollectionLev
   const terms = quote.terms;
   if (terms.node_id !== node || terms.level !== level || terms.currency !== 'Cr' || terms.amount === '0.0000') invalid();
   if (quote.expires_at <= quote.server_time || !quote.expected_revisions[`node:${node}`]) invalid();
-  // Legacy quotes only carried the parent revision. A detailed quote must identify the same destination account.
-  if (terms.destination_id !== undefined || terms.plan_hash !== undefined) {
-    if (!quote.expected_revisions[`account:${integer(terms.destination_id, 1)}`]
-      || typeof terms.plan_hash !== 'string' || !/^[a-f0-9]{64}$/.test(terms.plan_hash)) invalid();
-  }
+  if (!quote.expected_revisions[`account:${integer(terms.destination_id, 1)}`]
+    || typeof terms.plan_hash !== 'string' || !/^[a-f0-9]{64}$/.test(terms.plan_hash)) invalid();
   return { quote, input, amount: creditAmount(terms.amount), count: integer(terms.count, 1) };
 }
 
-export async function loadNodeEconomy(node: number, page: number, includeTargets = false) {
-  const r = record((await readApi(url(node, 'economy'), { params: includeTargets ? { page, include: 'grant_targets' } : { page } })).data), entries = record(r.entries), meta = record(entries._meta);
+export async function loadNodeEconomy(node: number, page: number, includeTree = false) {
+  const r = record((await readApi(url(node, 'economy'), { params: includeTree ? { page, include: 'budget_tree' } : { page } })).data), entries = record(r.entries), meta = record(entries._meta);
   if (r.currency !== 'Cr' || !Array.isArray(entries.items) || entries.items.length > 50) invalid();
   const b = r.balances === null ? null : record(r.balances), owner = boolean(r.can_view_finances);
   const rule = collectionRule(r.collection_rule), collect = boolean(r.collect_available), pay = boolean(r.can_pay), catchingUp = boolean(r.treasury_catching_up);
@@ -60,20 +48,22 @@ export async function loadNodeEconomy(node: number, page: number, includeTargets
   if (integer(meta.pageCount) !== Math.ceil(total / pageSize) || new Set(items.map(i => i.id)).size !== items.length || id(r.node_id) !== node) invalid();
   const child = r.child_policy == null ? null : record(r.child_policy);
   const childPolicy = child ? { rate: integer(child.rate_bps, 0, 10000), configured: boolean(child.configured_here), world: boolean(child.world) } : null;
-  const canGrant = owner && boolean(r.can_grant);
-  const rawTargets = canGrant ? r.grant_targets ?? [] : [];
-  if (!Array.isArray(rawTargets)) return invalid();
-  const seen = new Set([node]);
-  const targets: GrantTarget[] = rawTargets.map((raw: unknown) => {
-    const t = record(raw), target = id(t.id);
-    if (seen.has(target)) return invalid();
-    seen.add(target);
-    return { id: target, name: text(t.name), parent_id: t.parent_id === null ? null : id(t.parent_id) };
-  });
   const balances = b ? { budget: creditAmount(b.budget), reserved: creditAmount(b.reserved), available: creditAmount(b.available), treasury: creditAmount(b.treasury) } : null;
-  const branch = owner && balances && r.budget_tree != null ? budgetBranch(r.budget_tree, node, balances) : null;
-  const children = branch ? branch.children : owner && r.child_balances != null ? childBalances(r.child_balances) : null;
-  return { targets, branch, children, unified: r.unified_budget === true, childPolicy, treasury_enabled: r.treasury_enabled === undefined ? true : boolean(r.treasury_enabled), node_id: node, balances,
+  const canGrant = boolean(r.can_grant);
+  if (!owner && canGrant) invalid();
+  const branch = includeTree && balances && r.budget_tree !== null ? budgetBranch(r.budget_tree, node, balances) : null;
+  const external = includeTree ? r.other_recipients : [];
+  if (!Array.isArray(external) || (!canGrant && (external.length || branch?.hasRecipients))
+    || (includeTree && !branch && (canGrant || r.budget_tree !== null || external.length))) return invalid();
+  const seen = new Set<number>();
+  const others: GrantTarget[] = external.map(value => {
+    const target = record(value), key = id(target.id);
+    if (seen.has(key) || branch?.totals.has(key)) return invalid();
+    seen.add(key);
+    return { id: key, name: text(target.name) };
+  });
+  return { others, branch, children: branch?.children ?? null, unified: boolean(r.unified_budget), childPolicy,
+    treasury_enabled: boolean(r.treasury_enabled), node_id: node, balances,
     can_invest: boolean(r.can_invest), can_grant: canGrant, wallet_ready: boolean(r.wallet_ready), can_collect: collect, can_pay: pay, catching_up: catchingUp, rule, entries: { items, total, pageSize, currentPage } };
 }
 export async function loadObligations(node: number, page: number) {

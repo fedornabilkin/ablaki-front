@@ -6,7 +6,8 @@ import { parseEconomyHistory } from '../src/services/api/worldEconomyHistory';
 import { checklistItems, checklistKey, checklistStatus, emptyChecklist, emptyEntry, observeChecklist, parseChecklist, readChecklist, saveChecklist } from '../src/entities/world/checklist';
 
 const mvp = () => ({ enabled: true, server_time: 100, feedback_path: '/forum/read/80',
-  health: { hp: 85, max_hp: 100, revision: 1, foods: [{ code: 'world-cooked-carrot', name: 'Печёная морковь', restore_hp: 4, quantity: 2 }] },
+  health: { ...health(), hp: 85, revision: 1 }, starter_funding: null, personal_credit_cr: '0.0000',
+  can_fund_goals: false, second_milestone_day: null, checklist_steps: [],
   goals: [{ code: 'day-1', claimed: false, funded: true, can_claim: false, credits_cr: '50.0000', steps: [{ code: 'city_joined', completed: true, quantity: 1, required: 1 }] }],
   quotas: [{ kind: 'extraction_daily', maximum: 20, remaining: 19, restores_at: 86400 }] });
 
@@ -83,8 +84,8 @@ describe('persistent world acceptance checklist', () => {
 
 describe('closed-test server contracts', () => {
   it('shows the accepted settlement payout instead of the default profile rate', () => {
-    expect(parseMvp({...mvp(), target_start_credit_cr: '250.0000', starter_funding: {amount_cr: '80.0000'}}).targetStartCredits).toBe('80.0000');
-    expect(parseMvp({...mvp(), target_start_credit_cr: '250.0000', starter_funding: null}).targetStartCredits).toBeNull();
+    expect(parseMvp({...mvp(), starter_funding: {amount_cr: '80.0000'}}).targetStartCredits).toBe('80.0000');
+    expect(parseMvp({...mvp(), starter_funding: null}).targetStartCredits).toBeNull();
   });
   it('keeps health revision, funded goals and exact reward credits', () => {
     expect(parseMvp(mvp())).toMatchObject({ feedback: '/forum', health: { hp: 85, revision: 1, foods: [{ restore: 4, quantity: 2 }] }, goals: [{ credits: '50.0000', funded: true, canClaim: false }] });
@@ -99,7 +100,7 @@ describe('closed-test server contracts', () => {
     expect(parseMvp({ ...mvp(), enabled: false, goals: [], quotas: [null] })).toMatchObject({ enabled: false, goals: [], quotas: [] });
   });
   it('accepts exact personal funds and safe action links while rejecting external navigation', () => {
-    const data = { ...mvp(), personal_credit_cr: '250.0000', target_start_credit_cr: '250.0000', second_milestone_day: 5 };
+    const data = { ...mvp(), personal_credit_cr: '250.0000', second_milestone_day: 5 };
     data.goals[0].steps[0] = { ...data.goals[0].steps[0], action_href: '/world/nodes/12' } as any;
     expect(parseMvp(data)).toMatchObject({ personalCredits: '250.0000', secondMilestoneDay: 5, goals: [{ steps: [{ href: '/world/nodes/12' }] }] });
     for (const action_href of ['https://foreign.invalid/', '//foreign.invalid/', '/world/nodes/0', '/world/nodes/12?token=secret']) {
@@ -170,7 +171,7 @@ const kitchen = () => ({ node_id: 12, meal: { timezone: 'Europe/Moscow', current
 
 describe('food and meal contracts', () => {
   it('keeps dish-specific limits and full-health nutrition available', () => {
-    const data = parseMvp({ enabled: true, feedback_path: '/forum', server_time: 150, health: health(), can_fund_goals: true,
+    const data = parseMvp({ ...mvp(), feedback_path: '/forum', server_time: 150, health: health(), can_fund_goals: true,
       goals: [{ code: 'day-1', claimed: false, funded: false, can_claim: false, credits_cr: '50.0000', steps: [], funding_settlement_id: 5, blocked_reason: 'Нужен резерв' }], quotas: [] });
     expect(data.health).toMatchObject({ canEat: true, foods: [{ restore: 4, kitchenRestore: 15, repeatLimit: 2, repeatRemaining: 1, repeatSeconds: 21600, canEat: true }] });
     expect(data.goals[0]).toMatchObject({ canClaim: false, blockedReason: 'Нужен резерв', fundingSettlement: 5 });

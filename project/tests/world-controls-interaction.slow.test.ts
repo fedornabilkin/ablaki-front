@@ -84,7 +84,7 @@ vi.mock('../src/services/api/worldGarden', () => ({ loadGarden: mocks.garden, pr
 vi.mock('../src/services/api/worldEquipmentExpansion', () => ({ loadEquipmentExpansion: mocks.equipment, previewEquipmentExpansion: mocks.equipmentPreview }));
 vi.mock('../src/services/api/worldCultivation', () => ({ loadCultivation: mocks.cultivation, loadCrops: mocks.crops, previewCultivation: mocks.cultivationPreview }));
 vi.mock('../src/services/api/worldCampsite', () => ({ loadCampsiteSupplies: mocks.supplies, previewCampsiteSupplies: mocks.suppliesPreview }));
-vi.mock('../src/services/api/world', async (original) => ({ ...await original<typeof import('../src/services/api/world')>(), loadWorldChildren: mocks.children, loadWorldNavigation: mocks.navigation, loadWorldOnboarding: mocks.onboarding, loadExplorer: mocks.explorer, previewProfession: async () => quote, previewMapCells: mocks.mapPreview, worldError: () => 'Ошибка запроса' }));
+vi.mock('../src/services/api/world', async (original) => ({ ...await original<typeof import('../src/services/api/world')>(), loadWorldChildren: mocks.children, loadWorldPath: mocks.navigation, loadWorldOnboarding: mocks.onboarding, loadExplorer: mocks.explorer, previewProfession: async () => quote, previewMapCells: mocks.mapPreview, worldError: () => 'Ошибка запроса' }));
 
 clientView(WorldMiningPanel, 'components/pages/world/WorldMiningPanel.vue');
 clientView(WorldHeroGather, 'components/pages/world/WorldHeroGather.vue');
@@ -130,7 +130,7 @@ let apps: { unmount: () => void }[] = [];
 function mount(component: any, props?: () => Record<string, unknown>) { const result = mountView(component, props); apps.push(result.app); return result; }
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.navigation.mockResolvedValue({breadcrumbs: [],node: {name: 'Объект', id: 1,label: 'Home'}});
+  mocks.navigation.mockResolvedValue([{name: 'Объект', id: 1,label: 'Home'}]);
   mocks.startFunding = null; mocks.activeBuild.mockResolvedValue(null); mocks.progression.mockResolvedValue({craft: [], professions: []});
   mocks.housing.mockResolvedValue({supported: false, active: false, writable: false, place: null, lodging: null, current: null, nightsEnabled: true});
   mocks.budget.mockResolvedValue({ available: '0.0000', reserved: '0.0000' });
@@ -259,7 +259,7 @@ describe('world acceptance checklist modal', () => {
     const values = new Map<string,string>();
     const storage = {getItem: (key: string) => values.get(key) ?? null, setItem: (key: string,value: string) => values.set(key,value)};
     vi.stubGlobal('window', {localStorage: storage, addEventListener: vi.fn(), removeEventListener: vi.fn()});
-    const snapshot = reactive({state: {enabled: true, worldInstance: '1:100', starterPaid: false, goals: []} as any, loading: false, error: ''});
+    const snapshot = reactive({state: {enabled: true, worldInstance: '1:100', starterPaid: false, goals: [], checklistSteps: []} as any, loading: false, error: ''});
     const owner = ref(1), session = ref(1), refresh = vi.fn();
     const view = mount(WorldChecklist, () => ({owner: owner.value, session: session.value, snapshot, onRefresh: refresh}));
     const open = async () => {findView(view.root,n => n.tag === 'button' && n.props['aria-label'] === 'Чеклист проверки MVP')!.props.onClick(); await flushView();};
@@ -587,7 +587,7 @@ describe('direct storage controls', () => {
     const view = await mountStorage();
     const bed = {...storage(3).storage, kind: 'placement', name: 'Грядка · Размещение', node_id: 3};
     mocks.storageList.mockResolvedValue([storage(1).storage, storage(2).storage, bed]);
-    mocks.navigation.mockResolvedValue({breadcrumbs: [{...node, id: 8, label: 'Мир Аблаки'}], node: {...node, id: 3, label: 'Грядка'}});
+    mocks.navigation.mockResolvedValue([{...node, id: 8, label: 'Мир Аблаки'}, {...node, id: 3, label: 'Грядка'}]);
     view.session.value++; await flushView();
     expect(mocks.navigation).not.toHaveBeenCalled();
     const trigger = () => findView(view.root, n => n.tag === 'button' && viewText(n) === 'Грядка')!.parent!;
@@ -1550,14 +1550,14 @@ describe('settlement reserve follow-up controls', () => {
     expect(viewText(view.root)).not.toContain('7.1234');
   });
   it('keeps the hierarchy visible with an empty parent and disables collection only where nothing is free', async () => {
-    const raw = { id: 4, name: 'Стоянка', budget: '0.0000', available: '0.0000', children: [
-      { id: 5, name: 'Дом', budget: '3.0000', available: '0.0000', children: [
-        { id: 6, name: 'Огород', budget: '1.0001', available: '1.0001', children: [] },
+    const raw = { id: 4, name: 'Стоянка', can_receive: false, budget: '0.0000', available: '0.0000', children: [
+      { id: 5, name: 'Дом', can_receive: false, budget: '3.0000', available: '0.0000', children: [
+        { id: 6, name: 'Огород', can_receive: false, budget: '1.0001', available: '1.0001', children: [] },
       ] },
     ] };
     const branch = budgetBranch(raw, 4, raw);
     mocks.nodeEconomy.mockResolvedValue({ unified: true, balances: { ...raw, reserved: '0.0000' }, branch, children: branch.children,
-      targets: [], can_invest: true, can_grant: false, wallet_ready: true });
+      others: [], can_invest: true, can_grant: false, wallet_ready: true });
     const view = mount(WorldEconomyPanel, () => ({ nodeId: 4, session: 1, revision: 1, command: mocks.runner }));
     await flushView();
     const left = findView(view.root, n => String(n.props.class).includes('finance-summary'))!;
@@ -1571,30 +1571,31 @@ describe('settlement reserve follow-up controls', () => {
     expect(findView(right, n => n.props.title === 'Выбрать: Дом')).toBeUndefined();
   });
   it('clears a transfer draft when the selected recipient loses eligibility', async () => {
-    const targets = ref([{ id: 2, parent_id: null, name: 'Дом' }, { id: 3, parent_id: null, name: 'Огород' }]);
-    const view = mount(WorldBudgetGrant, () => ({ nodeId: 1, targets: targets.value, session: 1, command: mocks.runner }));
+    const raw = { id: 1, name: 'Город', can_receive: false, budget: '12.0000', available: '12.0000', children: [] };
+    const branch = budgetBranch(raw, 1, raw);
+    const others = ref([{ id: 2, name: 'Дом' }, { id: 3, name: 'Огород' }]);
+    const view = mount(WorldBudgetGrant, () => ({ nodeId: 1, branch, others: others.value, session: 1, command: mocks.runner }));
     await flushView();
     const choose = (name: string) => findView(view.root, n => n.tag === 'button' && viewText(n) === name)!.props.onClick();
     const amount = () => findView(view.root, n => n.tag === 'input' && n.props.type === 'number')!;
     choose('Дом'); await flushView();
     amount().props.onInput({ target: { value: '12' } }); await flushView();
-    targets.value = targets.value.slice(1); await flushView();
+    others.value = others.value.slice(1); await flushView();
     choose('Огород'); await flushView();
     expect(amount().props.value).toBe('');
     findView(view.root, n => n.tag === 'form')!.props.onSubmit({ preventDefault() {} });
     expect(mocks.runner.submitTransfer).not.toHaveBeenCalled();
   });
   it('selects a nested recipient and sends only the selected object with whole credits', async () => {
-    const targets = [{ id: 2, parent_id: null, name: 'Стоянка' }, { id: 3, parent_id: 2, name: 'Огород' }];
-    const raw = { id: 1, name: 'Город', budget: '20.0000', available: '20.0000', children: [
-      { ...targets[0], budget: '1.0000', available: '1.0000', children: [
-        { ...targets[1], budget: '2.0001', available: '0.0000', children: [] },
+    const raw = { id: 1, name: 'Город', can_receive: false, budget: '20.0000', available: '20.0000', children: [
+      { id: 2, name: 'Стоянка', can_receive: false, budget: '1.0000', available: '1.0000', children: [
+        { id: 3, name: 'Огород', can_receive: true, budget: '2.0001', available: '0.0000', children: [] },
       ] },
     ] };
     const branch = budgetBranch(raw, 1, raw);
     const paid = vi.fn();
     mocks.runner.submitTransfer.mockResolvedValue({ changed_node_ids: [1, 3] });
-    const view = mount(WorldBudgetGrant, () => ({ nodeId: 1, targets, branch, session: 1, command: mocks.runner, onPaid: paid }));
+    const view = mount(WorldBudgetGrant, () => ({ nodeId: 1, others: [], branch, session: 1, command: mocks.runner, onPaid: paid }));
     await flushView();
     const button = (label: string) => findView(view.root, n => n.tag === 'button' && n.props['aria-label'] === label);
     expect(viewText(view.root)).not.toContain('Огород');

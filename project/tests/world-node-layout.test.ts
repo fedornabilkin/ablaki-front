@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { apiClient } from '../src/services/httpClient';
 import { useWorldStore } from '../src/store/world';
 import { nodeFeatures, tabForHash, tabsForNode } from '../src/entities/world/nodeLayout';
-import { isWorldCommandPath, parseWorldCommandResult, parseWorldMap, parseWorldNode, parseWorldScreen, parseWorldTreeScreen } from '../src/services/api/world';
+import { isWorldCommandPath, parseWorldCommandResult, loadWorldPath, parseWorldNode, parseWorldScreen } from '../src/services/api/world';
 import { loadNights } from '../src/services/api/worldNights';
 import { treeNode } from '../src/entities/world/tree';
 import type { WorldTreeNode } from '../src/entities/world/types';
@@ -39,34 +39,27 @@ it('visits loaded containers and leaves uniformly, supports pruning and rejects 
   leaf.children = [root]; const index = new Map<number, WorldTreeNode>();
   expect(() => mergeWorldTree(index, root)).toThrow('Invalid world tree'); expect(index.size).toBe(0);
 });
-function screen(id = 10) {
-  const current = { ...node('BUILDING'), id };
-  return { contract_version: 1, server_time: 1, capabilities, navigation: { node: current, parent_id: current.parent_id, breadcrumbs: [current], siblings: { items: [], _meta: { totalCount: 0, pageCount: 0, currentPage: 1, perPage: 20 } } }, map: { node_id: id, items: [], cells: [], can_expand: true } };
-}
-
-it('accepts a complete screen and rejects partial or mismatched maps', () => {
-  expect(parseWorldScreen(screen(), 10).navigation?.node.id).toBe(10);
-  expect(() => parseWorldScreen(screen(), 11)).toThrow('invalid-world-response');
-  expect(() => parseWorldScreen({ ...screen(), map: { ...screen().map, node_id: 11 } }, 10)).toThrow();
-  expect(() => parseWorldScreen({ ...screen(), map: null }, 10)).toThrow();
-  expect(() => parseWorldScreen({ ...screen(), navigation: null }, 10)).toThrow();
-  expect(() => parseWorldScreen({ ...screen(), capabilities: { ...capabilities, world_read: false } }, 10)).toThrow();
-  expect(parseWorldScreen({ ...screen(), navigation: null, map: null }, null).navigation).toBeNull();
+it('requires a complete tree and the selected map', () => {
+  const page = nestedScreen();
+  expect(() => parseWorldScreen({ ...page, tree_version: 1 }, 10)).toThrow('invalid-world-response');
+  expect(() => parseWorldScreen({ ...page, capabilities: { ...capabilities, world_read: false } }, 10)).toThrow();
+  delete page.world.children[0].map!.cells;
+  expect(() => parseWorldScreen(page, 10)).toThrow();
 });
 
 it('loads each world screen with one HTTP call and refreshes it after changes', async () => {
   setActivePinia(createPinia());
-  const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: screen() });
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: nestedScreen() });
   const store = useWorldStore(); store.setSession(1);
   await store.load(null);
   expect(get).toHaveBeenCalledTimes(1);
-  expect(get.mock.calls[0][1]?.params).toEqual({ view: 'home', include: 'tree' });
+  expect(get.mock.calls[0][0]).toMatch(/v1\/world$/);
   expect(store.node?.id).toBe(10); expect(store.map?.node_id).toBe(10);
   store.invalidate([10]);
-  get.mockResolvedValueOnce({ data: { ...screen(), navigation: { ...screen().navigation, node: { ...screen().navigation.node, revision: 2 } } } });
+  get.mockResolvedValueOnce({ data: nestedScreen(10, 2) });
   await store.load(10);
   expect(get).toHaveBeenCalledTimes(2);
-  expect(get.mock.calls[1][1]?.params).toEqual({ include: 'tree' });
+  expect(get.mock.calls[1][0]).toMatch(/nodes\/10\/navigation$/);
   expect(store.node?.revision).toBe(2);
 });
 
@@ -76,23 +69,23 @@ it('ignores a late page response after another node or account is selected', asy
   const get = vi.spyOn(apiClient, 'get').mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const store = useWorldStore(); store.setSession(1);
   const previous = store.load(10);
-  get.mockResolvedValueOnce({ data: screen(11) });
-  await store.load(11); resolve({ data: screen(10) }); await previous;
+  get.mockResolvedValueOnce({ data: nestedScreen(11) });
+  await store.load(11); resolve({ data: nestedScreen(10) }); await previous;
   expect(store.node?.id).toBe(11);
   get.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const oldAccount = store.load(11); store.setSession(2);
-  resolve({ data: screen(11) }); await oldAccount;
+  resolve({ data: nestedScreen(11) }); await oldAccount;
   expect(store.node).toBeNull(); expect(store.map).toBeNull(); expect(store.capabilities).toBeNull();
 });
 
 it('clears prior page data when the server returns a failure or an empty world', async () => {
   setActivePinia(createPinia());
-  const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: screen() });
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: nestedScreen() });
   const store = useWorldStore(); await store.load(10);
   get.mockRejectedValueOnce(new Error('server failure'));
   await store.load(11);
   expect(store.node).toBeNull(); expect(store.map).toBeNull(); expect(store.error).not.toBe('');
-  get.mockResolvedValueOnce({ data: { ...screen(), navigation: null, map: null } });
+  get.mockResolvedValueOnce({ data: { ...nestedScreen(), world: null, focus_id: null } });
   await store.load(null); expect(store.node).toBeNull(); expect(store.error).toBe('');
 });
 function node(type: WorldNode['type'], details: WorldNode['details'] = {}, storage = true): WorldNode {
@@ -216,13 +209,17 @@ it('preserves absolute coordinates and polygon vertices in the node contract', (
   expect(() => parseWorldNode({ ...value, footprint: [{ x: 1.5, y: 7 }] })).toThrow('invalid-world-response');
 });
 
-it('accepts both paginated legacy maps and maps with unlockable cells', () => {
-  const child = node('REGION');
-  const oldMap = parseWorldMap({ items: [child], _meta: { totalCount: 1, pageCount: 1, currentPage: 1, perPage: 20 } }, 1);
-  expect(oldMap).toMatchObject({ items: [child], total: 1 });
-  const newMap = parseWorldMap({ node_id: 1, items: [child], cells: [{ x: -3, y: 7, state: 'open' }], can_expand: true }, 1);
-  expect(newMap).toMatchObject({ node_id: 1, items: [child], cells: [{ x: -3, y: 7, state: 'open' }], can_expand: true });
-  expect(() => parseWorldMap({ node_id: 2, items: [], cells: [], can_expand: false }, 1)).toThrow('invalid-world-response');
+it('uses the screen path once, including the selected node', async () => {
+  const path = nestedScreen();
+  path.world.children.pop();
+  const focus = path.world.children[0];
+  focus.children = []; focus.children_loaded = false;
+  delete focus.map!.cells;
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: path });
+  expect((await loadWorldPath(10)).map(node => node.id)).toEqual([1, 10]);
+  expect(get.mock.calls[0][1]?.params).toEqual({ view: 'path' });
+  expect(() => parseWorldScreen(path, 10)).toThrow();
+  expect(get).toHaveBeenCalledTimes(1);
 });
 
 it('keeps cultivation on the map without a separate tab', () => {
@@ -255,14 +252,14 @@ it('parses crop expiry and missed watering without accepting invalid states', ()
 
 it('keeps the current screen mounted during a command refresh', async () => {
   setActivePinia(createPinia());
-  const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: screen() });
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: nestedScreen() });
   const store = useWorldStore(); await store.load(10);
   const before = store.node, map = store.map;
   let resolve!: (value: unknown) => void;
   get.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   store.invalidate([10], true); const refreshing = store.load(10, true);
   expect(store.node).toBe(before); expect(store.map).toBe(map); expect(store.loading).toBe(true);
-  resolve({ data: { ...screen(), navigation: { ...screen().navigation, node: { ...screen().navigation.node, revision: 2 } } } });
+  resolve({ data: nestedScreen(10, 2) });
   await refreshing;
   expect(store.node?.revision).toBe(2); expect(store.loading).toBe(false);
 });
@@ -272,42 +269,42 @@ function branch(id: number, parent: number | null, children: WorldTreeNode[] = [
     map: { x: 0, y: 0, width: 3, height: 3 }, has_finances: true, details: { condition: 60, max_condition: 100, repair_active: false } }));
   return { ...result, children, children_loaded: loaded };
 }
-function nestedScreen(focus = 10) {
+function nestedScreen(focus = 10, revision = 1) {
   const world = branch(1, null, [branch(10, 1, [branch(20, 10)]), branch(11, 1)], false);
-  const selected = focus === 10 ? world.children[0] : world;
+  const selected = focus === 1 ? world : world.children.find(node => node.id === focus)!;
+  selected.revision = revision;
   Object.assign(selected.map!, { cells: [{ x: 0, y: 0, state: 'open' }], equipment_cells: [], can_expand: true });
   if (focus === 1) world.children_loaded = true;
-  return { contract_version: 1, tree_version: 1, server_time: 100, capabilities, focus_id: focus, world };
+  return { contract_version: 1, tree_version: 2, server_time: 100, capabilities, focus_id: focus, world };
 }
 
 it('validates a nested world and shares map and breadcrumb object references', () => {
-  const parsed = parseWorldTreeScreen(nestedScreen(), 10);
+  const parsed = parseWorldScreen(nestedScreen(), 10);
   const focused = parsed.world!.children[0];
   expect(parsed.navigation!.node).toBe(focused);
   expect(parsed.navigation!.breadcrumbs[0]).toBe(parsed.world);
   expect(parsed.map!.items).toBe(focused.children);
-  expect(focused.geo.coordinates).toBe(focused.coordinates);
-  expect(focused.state.details).toBe(focused.details);
+  expect(focused.details.condition).toBe(60);
   const mismatch = nestedScreen(); mismatch.world.children[0].parent_id = 11;
-  expect(() => parseWorldTreeScreen(mismatch, 10)).toThrow();
+  expect(() => parseWorldScreen(mismatch, 10)).toThrow();
   const duplicate = nestedScreen(); duplicate.world.children[1].id = 10;
-  expect(() => parseWorldTreeScreen(duplicate, 10)).toThrow();
+  expect(() => parseWorldScreen(duplicate, 10)).toThrow();
   const truncated = nestedScreen(); truncated.world.children[0].children_loaded = false;
-  expect(() => parseWorldTreeScreen(truncated, 10)).toThrow();
-  expect(() => parseWorldTreeScreen(nestedScreen(), 11)).toThrow();
+  expect(() => parseWorldScreen(truncated, 10)).toThrow();
+  expect(() => parseWorldScreen(nestedScreen(), 11)).toThrow();
 });
 
 it('updates nested fields reactively without replacing world, nodes or children arrays', async () => {
   setActivePinia(createPinia());
   const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: nestedScreen() });
   const store = useWorldStore(); store.setSession(1); await store.load(10);
-  const root = store.world!, focus = store.node!, child = focus.children[0], children = focus.children, details = focus.state.details, map = store.map;
-  let condition = 0; const stop = watchEffect(() => { condition = focus.state.details.condition as number; });
-  const update = nestedScreen(); update.world.children[0].state.revision = 2;
-  update.world.children[0].state.details.condition = 75; update.world.children[0].construction.condition = 75;
+  const root = store.world!, focus = store.node!, child = focus.children[0], children = focus.children, details = focus.details, map = store.map;
+  let condition = 0; const stop = watchEffect(() => { condition = focus.details.condition as number; });
+  const update = nestedScreen(); update.world.children[0].revision = 2;
+  update.world.children[0].details.condition = 75;
   get.mockResolvedValueOnce({ data: update }); await store.load(10, true); await nextTick();
   expect(store.world).toBe(root); expect(store.node).toBe(focus); expect(store.node!.children).toBe(children);
-  expect(store.node!.children[0]).toBe(child); expect(focus.state.details).toBe(details); expect(store.map).toBe(map);
+  expect(store.node!.children[0]).toBe(child); expect(focus.details).toBe(details); expect(store.map).toBe(map);
   expect(condition).toBe(75); expect(focus.details.condition).toBe(75); stop();
 });
 
@@ -319,19 +316,19 @@ it('preserves visited descendants on partial ancestor snapshots and removes conf
   get.mockResolvedValueOnce({ data: ancestor }); await store.load(1);
   expect(store.world!.children[0]).toBe(focus); expect(focus.children[0]).toBe(child);
   const deletion = nestedScreen(); deletion.world.children[0].children = []; deletion.world.children[0].child_count = 0;
-  deletion.world.children[0].state.revision = 2;
+  deletion.world.children[0].revision = 2;
   get.mockResolvedValueOnce({ data: deletion }); await store.load(10);
   expect(focus.children).toEqual([]); expect(store.map!.items).toBe(focus.children);
   get.mockResolvedValueOnce({ data: nestedScreen() }); await store.load(10);
   expect(focus.children).toEqual([]);
-  const restored = nestedScreen(); restored.world.children[0].state.revision = 3;
+  const restored = nestedScreen(); restored.world.children[0].revision = 3;
   get.mockResolvedValueOnce({ data: restored }); await store.load(10);
   expect(focus.children[0]).not.toBe(child);
 });
 
 it('does not roll a newer node revision back and clears private trees with the session', async () => {
   setActivePinia(createPinia());
-  const newer = nestedScreen(); newer.world.children[0].state.revision = 3;
+  const newer = nestedScreen(); newer.world.children[0].revision = 3;
   const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: newer });
   const store = useWorldStore(); store.setSession(1); await store.load(10);
   get.mockResolvedValueOnce({ data: nestedScreen() }); await store.load(10);
@@ -345,9 +342,9 @@ it('reparents a known child without leaving it in a partially loaded old parent'
   const store = useWorldStore(); await store.load(10); const moved = store.node!.children[0];
   const update = nestedScreen(1), oldParent = update.world.children[0], newParent = update.world.children[1];
   oldParent.children = []; oldParent.child_count = 0; oldParent.children_loaded = false;
-  oldParent.state.revision = 2;
-  newParent.children = [branch(20, 11)]; newParent.child_count = 1; newParent.state.revision = 2;
-  newParent.children[0].state.revision = 2;
+  oldParent.revision = 2;
+  newParent.children = [branch(20, 11)]; newParent.child_count = 1; newParent.revision = 2;
+  newParent.children[0].revision = 2;
   get.mockResolvedValueOnce({ data: update }); await store.load(1);
   expect(store.world!.children[0].children).toEqual([]);
   expect(store.world!.children[1].children[0]).toBe(moved);

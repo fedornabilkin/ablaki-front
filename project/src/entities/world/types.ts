@@ -21,17 +21,12 @@ export interface MapExploration { allowed: boolean; level: number; max_level_per
 export interface PlacedWorldItem { x: number; y: number; item_id?: number; lodging?: boolean; name?: string; icon?: string; description?: string; quantity?: number; characteristics?: { label: string; value: string }[]; inventory_id?: number | null; storage_id?: number | null }
 export interface WorldMapData { equipment_cells?: PlacedWorldItem[]; exploration?: MapExploration; pricing?: import('./mapSelection').MapPricing; bounds?: MapBounds; node_id: number; items: WorldNode[]; cells: { x: number; y: number; state: 'discovered' | 'open' }[]; can_expand: boolean }
 export interface WorldCapabilities { schema_ready: boolean; contract_version: number; world_read: boolean; world_write: boolean; storage_v2: boolean; economy_tick: boolean }
-export interface WorldRoot { home_node_id?: number | null; contract_version: number; server_time: number; capabilities: WorldCapabilities; world: WorldNode | null; regions: WorldPage }
 export interface WorldNavigation { node: WorldNode; breadcrumbs: WorldNode[]; parent_id: number | null; siblings: WorldPage }
 export interface WorldTreeNode extends WorldNode {
   map?: MapBounds & Partial<Omit<WorldMapData, 'items' | 'node_id' | 'bounds'>>;
   children: WorldTreeNode[]; children_loaded: boolean;
-  geo: Pick<WorldNode, 'coordinates' | 'footprint'>;
-  state: Pick<WorldNode, 'status' | 'visibility' | 'revision' | 'portable' | 'details' | 'permissions' | 'actions'>;
-  construction: { condition: number | null; max_condition: number | null; repair_active: boolean };
-  owner: WorldOwnership;
 }
-export interface WorldScreen { contract_version: number; server_time: number; capabilities: WorldCapabilities; navigation: WorldNavigation | null; map: WorldMapData | null; world?: WorldTreeNode | null }
+export interface WorldScreen { contract_version: number; server_time: number; capabilities: WorldCapabilities; navigation: WorldNavigation | null; map: WorldMapData | null; world: WorldTreeNode | null }
 export interface WorldQuote { quote_id: string; expires_at: number; expected_revisions: Record<string, number>; terms: Record<string, unknown>; server_time: number }
 export interface CraftResult { output: { name: string; quantity: number }; materials: { name: string; quantity: number }[]; price: string; experience: number }
 export interface WorldCommandResult { operation_id: string; request_key: string; contract_version: number; server_time: number; changed_node_ids: number[]; changed_storage_ids?: number[]; node?: WorldNode; amount?: string; count?: number; wallet_after?: string; currency?: 'Cr'; building_id?: number; room_id?: number; project_id?: number; finish_at?: number; return_node_id?: number; craft_result?: CraftResult }

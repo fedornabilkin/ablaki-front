@@ -1,10 +1,11 @@
+import { treeNode } from '@/entities/world/tree';
 import { checkCommandReceipt } from './worldCommandReceipt';
 import { isAxiosError } from 'axios';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { creditAmount, creditUnits, investmentAmount } from '@/entities/world/credits';
 import type { WorldCapabilities, WorldScreen, WorldTreeNode } from '@/entities/world/types';
-import { nodeTypes, type NodeType, type WorldNode, type WorldPage, type WorldMapData, type WorldRoot, type WorldNavigation, type WorldQuote, type WorldCommandResult, type WorldOnboarding } from '@/entities/world/types';
+import { nodeTypes, type NodeType, type WorldNode, type WorldPage, type WorldMapData, type WorldQuote, type WorldCommandResult, type WorldOnboarding } from '@/entities/world/types';
 
 const invalid = (): never => { throw new Error('invalid-world-response'); };
 export const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : invalid();
@@ -51,74 +52,43 @@ export function parseWorldPage(value: unknown): WorldPage {
   if (pageCount !== Math.ceil(total / pageSize) || items.length > pageSize || items.length > total) invalid();
   return { items, total, pageSize, currentPage, pageCount };
 }
-export function parseWorldRoot(value: unknown): WorldRoot {
-  const row = record(value);
-  if (row.contract_version !== 1) invalid();
-  return { home_node_id: row.home_node_id === undefined ? null : nullableId(row.home_node_id), contract_version: 1, server_time: integer(row.server_time), world: row.world === null ? null : parseWorldNode(row.world), regions: parseWorldPage(row.regions),
-    capabilities: parseCapabilities(row.capabilities) };
-}
 function parseCapabilities(value: unknown): WorldCapabilities {
   const flags = record(value);
   if (flags.contract_version !== 1) invalid();
   return { contract_version: 1, schema_ready: boolean(flags.schema_ready), world_read: boolean(flags.world_read), world_write: boolean(flags.world_write), storage_v2: boolean(flags.storage_v2), economy_tick: boolean(flags.economy_tick) };
 }
-export function parseWorldScreen(value: unknown, requestedId: number | null): WorldScreen {
-  const row = record(value);
-  if (row.contract_version !== 1) invalid();
-  if ('tree_version' in row) return parseWorldTreeScreen(row, requestedId);
-  const capabilities = parseCapabilities(row.capabilities);
-  const navigation = row.navigation === null ? null : parseWorldNavigation(row.navigation);
-  const map = row.map === null ? null : parseWorldMap(row.map, navigation?.node.id ?? invalid());
-  if ((navigation === null) !== (map === null) || (map && !('node_id' in map)) || (!capabilities.world_read && navigation)) invalid();
-  if (navigation && requestedId !== null && navigation.node.id !== integer(requestedId, 1)) invalid();
-  return { contract_version: 1, server_time: integer(row.server_time), capabilities, navigation, map: map as WorldScreen['map'] };
-}
-export function parseWorldTreeScreen(value: unknown, requestedId: number | null): WorldScreen {
+export function parseWorldScreen(value: unknown, requestedId: number | null, pathOnly = false): WorldScreen {
   const row = record(value), capabilities = parseCapabilities(row.capabilities);
-  if (row.contract_version !== 1 || row.tree_version !== 1) invalid();
+  if (row.contract_version !== 1 || row.tree_version !== 2) invalid();
   const focus = nullableId(row.focus_id), server_time = integer(row.server_time);
   if (row.world === null) {
     if (focus !== null) invalid();
     return { contract_version: 1, server_time, capabilities, world: null, navigation: null, map: null };
   }
   if (!capabilities.world_read || focus === null || requestedId !== null && focus !== requestedId) invalid();
-  const seen = new Set<number>(), byId = new Map<number, WorldTreeNode>(), rawMaps = new Map<number, Record<string, unknown>>();
+  const byId = new Map<number, WorldTreeNode>();
+  let focusMap: Record<string, unknown> | undefined;
   function parse(value: unknown, parent: WorldTreeNode | null, depth: number): WorldTreeNode {
-    if (depth > 32 || seen.size >= 10000) invalid();
-    const r = record(value), geo = record(r.geo), state = record(r.state), owner = record(r.owner), construction = record(r.construction);
-    const parsed = parseWorldNode({ ...r, ...geo, ...state, owned_by_me: owner.owned_by_me, has_finances: owner.has_finances });
-    if (seen.has(parsed.id) || parent && (parsed.parent_id !== parent.id || parsed.root_id !== parent.root_id)) invalid();
+    if (depth > 32 || byId.size >= 10000) invalid();
+    const r = record(value), parsed = parseWorldNode(r);
+    if (byId.has(parsed.id) || parent && (parsed.parent_id !== parent.id || parsed.root_id !== parent.root_id)) invalid();
     if (!parent && (parsed.parent_id !== null || parsed.root_id !== parsed.id)) invalid();
-    seen.add(parsed.id);
-    const condition = construction.condition === null ? null : integer(construction.condition);
-    const maximum = construction.max_condition === null ? null : integer(construction.max_condition);
-    const repair = boolean(construction.repair_active);
-    if (condition !== (parsed.details.condition ?? null) || maximum !== (parsed.details.max_condition ?? null) || repair !== (parsed.details.repair_active ?? false)) invalid();
-    const node: WorldTreeNode = { ...parsed, children: [], children_loaded: boolean(r.children_loaded),
-      geo: { coordinates: parsed.coordinates, footprint: parsed.footprint },
-      state: { status: parsed.status, visibility: parsed.visibility, revision: parsed.revision, portable: parsed.portable, details: parsed.details, permissions: parsed.permissions, actions: parsed.actions },
-      construction: { condition, max_condition: maximum, repair_active: repair }, owner: parsed.owner! };
-    byId.set(node.id, node); rawMaps.set(node.id, record(r.map));
+    const node = treeNode(parsed);
+    node.children_loaded = boolean(r.children_loaded);
+    byId.set(node.id, node);
+    if (!node.map) invalid();
+    if (node.id === focus) focusMap = record(r.map);
     node.children = list(r.children, child => parse(child, node, depth + 1), 10000);
     if (node.children.length > node.child_count || node.children_loaded && node.children.length !== node.child_count) invalid();
     return node;
   }
   const world = parse(row.world, null, 0), selected = byId.get(focus) ?? invalid();
-  if (!selected.children_loaded) invalid();
-  const parsedMap = parseWorldMap({ ...rawMaps.get(focus), bounds: selected.map, node_id: focus, items: selected.children }, focus);
-  if (!('node_id' in parsedMap)) invalid();
-  // Reuse the same objects for map, breadcrumbs and the nested world.
-  parsedMap.items = selected.children;
-  Object.assign(selected.map!, { cells: parsedMap.cells, equipment_cells: parsedMap.equipment_cells, can_expand: parsedMap.can_expand, exploration: parsedMap.exploration, pricing: parsedMap.pricing });
+  const parsedMap = pathOnly ? null : selected.children_loaded && focusMap ? parseFocusMap(focusMap, selected) : invalid();
   const breadcrumbs: WorldTreeNode[] = []; let ancestor: WorldTreeNode | undefined = selected;
   while (ancestor) { breadcrumbs.unshift(ancestor); ancestor = ancestor.parent_id === null ? undefined : byId.get(ancestor.parent_id); }
   const siblings = selected.parent_id === null ? [] : byId.get(selected.parent_id)?.children ?? [];
   return { contract_version: 1, server_time, capabilities, world, map: parsedMap, navigation: { node: selected, breadcrumbs, parent_id: selected.parent_id,
     siblings: { items: siblings, total: siblings.length, pageSize: Math.max(20, siblings.length), currentPage: 1, pageCount: siblings.length ? 1 : 0 } } };
-}
-export function parseWorldNavigation(value: unknown): WorldNavigation {
-  const row = record(value);
-  return { node: parseWorldNode(row.node), parent_id: nullableId(row.parent_id), breadcrumbs: list(row.breadcrumbs, parseWorldNode, 33), siblings: parseWorldPage(row.siblings) };
 }
 export function parseRevisions(value: unknown): Record<string, number> {
   const result: Record<string, number> = {}, row = record(value);
@@ -156,12 +126,11 @@ export function parseWorldCommandResult(value: unknown): WorldCommandResult {
     changed_node_ids: list(row.changed_node_ids, value => integer(value, 1), 10000), ...(row.changed_storage_ids === undefined ? {} : { changed_storage_ids: list(row.changed_storage_ids, value => integer(value, 1), 10000) }), ...(row.node === undefined ? {} : { node: parseWorldNode(row.node) }) };
 }
 const url = (path: string) => config.makeApiUrl(`v1/world${path}`);
-export async function loadWorldScreen(id: number | null): Promise<WorldScreen> {
+export async function loadWorldScreen(id: number | null, pathOnly = false): Promise<WorldScreen> {
   const path = id === null ? '' : `/nodes/${integer(id, 1)}/navigation`;
-  const params = id === null ? { view: 'home', include: 'tree' } : { include: 'tree' };
-  return parseWorldScreen((await readApi(url(path), { params })).data, id);
+  const response = await readApi(url(path), pathOnly ? { params: { view: 'path' } } : {});
+  return parseWorldScreen(response.data, id, pathOnly);
 }
-export async function loadWorld(params: Record<string, unknown> = {}) { return parseWorldRoot((await readApi(url(''), { params: { ...params, envelope: 1 } })).data); }
 export async function loadCitySquare(id?: number) {
   const response = await readApi(url('/square'), { params: id === undefined ? {} : { id: integer(id, 1) } });
   const row = record(response.data), square = integer(row.id, 1);
@@ -172,16 +141,14 @@ export async function loadCasinoNode(): Promise<number> {
   const response = await readApi(url('/casino'));
   return integer(record(response.data).node_id, 1);
 }
-export async function loadWorldNavigation(id: number) { return parseWorldNavigation((await readApi(url(`/nodes/${integer(id, 1)}/navigation`))).data); }
+export async function loadWorldPath(id: number | null) {
+  return (await loadWorldScreen(id, true)).navigation?.breadcrumbs ?? invalid();
+}
 export async function loadWorldChildren(id: number, params: Record<string, unknown>) { return parseWorldPage((await readApi(url(`/nodes/${integer(id, 1)}/children`), { params: { ...params, envelope: 1 } })).data); }
-export function parseWorldMap(value: unknown, id: number): WorldMapData | WorldPage {
-  const row = record(value), nodeId = integer(id, 1);
-  // Older servers return the paginated children contract from /map.
-  if ('_meta' in row) return parseWorldPage(row);
-  if (integer(row.node_id, 1) !== nodeId) invalid();
+function parseFocusMap(row: Record<string, unknown>, node: WorldTreeNode): WorldMapData {
   const exploration = row.exploration === undefined ? undefined : (() => { const e = record(row.exploration); return { allowed: boolean(e.allowed), level: integer(e.level, 0, 100), max_level_per_node: integer(e.max_level_per_node, 3, 3), elixir_quantity: integer(e.elixir_quantity), reason: String(e.reason ?? '') }; })();
   const pricing = row.pricing === undefined ? undefined : (() => { const p = record(row.pricing); if (p.currency !== 'Cr' || p.curve !== undefined && p.curve !== 'rings') invalid(); return { paid_cells: integer(p.paid_cells), base_price: creditAmount(p.base_price), next_price: creditAmount(p.next_price), ...(p.curve === 'rings' ? { curve: 'rings' as const } : {}), ...(p.outer_ring_multiplier === undefined ? {} : {outer_ring_multiplier: integer(p.outer_ring_multiplier, 1, 100)}), bulk_minimum: integer(p.bulk_minimum, 1, 100), discount_bps: integer(p.discount_bps, 0, 10000), max_quantity: integer(p.max_quantity, 1, 100), currency: 'Cr' as const }; })();
-  return { exploration, pricing, ...(row.bounds === undefined ? {} : { bounds: parseMapBounds(row.bounds) }), node_id: nodeId, items: list(row.items, parseWorldNode, Number.MAX_SAFE_INTEGER), can_expand: boolean(row.can_expand),
+  const details = { exploration, pricing, can_expand: boolean(row.can_expand),
     ...(row.equipment_cells === undefined ? {} : { equipment_cells: list(row.equipment_cells, value => {
       const cell = record(value), point = { x: integer(cell.x, -1000000, 1000000), y: integer(cell.y, -1000000, 1000000) };
       if (cell.item_id === undefined) return point;
@@ -189,19 +156,9 @@ export function parseWorldMap(value: unknown, id: number): WorldMapData | WorldP
     }, 10000) }),
     cells: list(row.cells, value => { const cell = record(value); if (!['discovered', 'open'].includes(String(cell.state))) invalid();
       return { x: integer(cell.x, -1000000, 1000000), y: integer(cell.y, -1000000, 1000000), state: cell.state as 'discovered' | 'open' }; }, Number.MAX_SAFE_INTEGER) };
-}
-export async function loadWorldMap(id: number): Promise<WorldMapData> {
-  const nodeId = integer(id, 1);
-  const mapped = parseWorldMap((await readApi(url(`/nodes/${nodeId}/map`))).data, nodeId);
-  if ('node_id' in mapped) return mapped;
-  const items = [...mapped.items];
-  for (let page = 2; page <= mapped.pageCount; page++) {
-    const next = await loadWorldChildren(nodeId, { page, 'per-page': mapped.pageSize });
-    if (next.currentPage !== page || next.total !== mapped.total) invalid();
-    items.push(...next.items);
-  }
-  if (items.length !== mapped.total) invalid();
-  return { node_id: nodeId, items, cells: [], can_expand: false };
+  const bounds = node.map ?? invalid();
+  Object.assign(bounds, details);
+  return { ...details, bounds, node_id: node.id, items: node.children };
 }
 export async function loadExplorer() {
   const data = record((await readApi(url('/professions'), { params: { q: 'explorer' } })).data);

@@ -3,7 +3,7 @@ import { reactive, ref, shallowRef } from 'vue';
 import { isAxiosError } from 'axios';
 import { isClosedTestError, loadWorldScreen, worldError } from '@/services/api/world';
 import type { WorldCapabilities, WorldNode, WorldPage, WorldMapData, WorldTreeNode } from '@/entities/world/types';
-import { mergeWorldTree, screenTree } from '@/entities/world/tree';
+import { mergeWorldTree } from '@/entities/world/tree';
 
 const emptyPage = (): WorldPage => ({ items: [], total: 0, pageSize: 20, currentPage: 1, pageCount: 0 });
 export const useWorldStore = defineStore('server-world', () => {
@@ -26,7 +26,7 @@ export const useWorldStore = defineStore('server-world', () => {
       const screen = await loadWorldScreen(id);
       if (current !== request) return;
       capabilities.value = screen.capabilities;
-      const incoming = screenTree(screen);
+      const incoming = screen.world;
       if (!incoming || !screen.navigation) { nodes.clear(); world.value = null; node.value = null; breadcrumbs.value = []; map.value = null; siblings.value = emptyPage(); return; }
       if (world.value && world.value.id !== incoming.id) nodes.clear();
       world.value = mergeWorldTree(nodes, incoming);

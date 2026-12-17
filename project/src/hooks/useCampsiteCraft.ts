@@ -1,5 +1,5 @@
+import { startState } from '@/services/api/simpleWorld';
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
-import { loadWorldHome } from '@/services/api/worldHome';
 import { useStore } from 'vuex';
 import type { WorldNode } from '@/entities/world/types';
 
@@ -10,7 +10,7 @@ export function useCampsiteCraft(session: Ref<number>, node?: Ref<WorldNode | nu
   watch([session, owner], async () => {
     const current = ++generation; home.value = null;
     if (!owner.value) return;
-    try { const value = await loadWorldHome(owner.value, session.value); if (current === generation) home.value = value?.id ?? null; }
+    try { const value = await startState(); if (current === generation) home.value = value?.id ?? null; }
     catch { /* The home page can still guide the player through joining the world. */ }
   }, { immediate: true });
   onScopeDispose(() => { generation++; });

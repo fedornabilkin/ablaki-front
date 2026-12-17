@@ -1,28 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { BudgetRowsVisitor, recipientTree, type BudgetBranch, type GrantTarget } from '@/entities/world/budgetTree';
+import { BudgetRowsVisitor, type BudgetBranch, type GrantTarget } from '@/entities/world/budgetTree';
 import WorldCredits from './WorldCredits.vue';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import WorldTransferForm from './WorldTransferForm.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 
-const props = defineProps<{ nodeId: number; session: number; targets: GrantTarget[]; branch?: BudgetBranch | null; command: WorldCommandRunner }>();
+const props = defineProps<{ nodeId: number; session: number; others: GrantTarget[]; branch: BudgetBranch; command: WorldCommandRunner }>();
 const selected = ref<number | null>(null), expanded = ref(new Set<number>());
 const emit = defineEmits<{ paid: [receipt: { amount: string; recipient: string }]; refresh: [] }>();
 const formKey = ref(0);
 const { busy, pending } = props.command;
-const eligible = computed(() => new Map(props.targets.map(target => [target.id, target])));
-const root = computed(() => props.branch?.root ?? recipientTree(props.nodeId, props.targets));
-const rows = computed(() => root.value.accept(new BudgetRowsVisitor(expanded.value, props.branch?.totals)));
-const others = computed(() => {
-  const totals = props.branch?.totals;
-  return totals ? props.targets.filter(target => !totals.has(target.id)) : [];
-});
-const recipient = computed(() => {
-  const id = selected.value;
-  if (id === null || !(rows.value.some(row => row.id === id) || others.value.some(target => target.id === id))) return;
-  return eligible.value.get(id);
-});
+const rows = computed(() => props.branch.root.accept(new BudgetRowsVisitor(expanded.value, props.branch.totals)));
+const hasRecipients = computed(() => props.branch.hasRecipients || props.others.length > 0);
+const recipient = computed(() => rows.value.find(row => row.canReceive && row.id === selected.value)
+  ?? props.others.find(target => target.id === selected.value));
 watch([() => props.nodeId, () => props.session], () => { selected.value = null; expanded.value = new Set(); formKey.value++; }, { flush: 'sync' });
 watch(recipient, value => { if (!value) selected.value = null; }, { flush: 'sync' });
 watch(selected, () => { formKey.value++; }, { flush: 'sync' });
@@ -40,24 +32,24 @@ async function transfer(value: { amount: string; purpose: string }) {
 <template lang="pug">
 section.world-budget-grant#budget-grant(aria-label="Передать кредиты")
   world-section-heading(title="Дочерние объекты" icon="exchange-alt" level="h3")
-  p(v-if="branch && rows.length") Баланс каждой ветви включает все вложенные объекты.
+  p(v-if="rows.length") Баланс каждой ветви включает все вложенные объекты.
   ul.grant-tree(v-if="rows.length" aria-label="Иерархия объектов")
     li(v-for="row in rows" :key="row.id" :style="{ paddingInlineStart: `min(${row.depth * .85}rem, 24%)` }")
       button.branch-toggle(v-if="row.branch" type="button" :aria-expanded="expanded.has(row.id)" :disabled="busy || !!pending" :title="expanded.has(row.id) ? 'Свернуть' : 'Раскрыть'" :aria-label="`${expanded.has(row.id) ? 'Свернуть' : 'Раскрыть'}: ${row.name}`" @click="toggle(row.id)")
         font-awesome-icon(icon="chevron-right" aria-hidden="true")
       span.branch-space(v-else aria-hidden="true")
       .branch-details
-        button.target(v-if="eligible.has(row.id)" type="button" :aria-pressed="selected === row.id" :disabled="busy || !!pending" :title="`Выбрать: ${row.name}`" @click="selected = row.id") {{ row.name }}
+        button.target(v-if="row.canReceive" type="button" :aria-pressed="selected === row.id" :disabled="busy || !!pending" :title="`Выбрать: ${row.name}`" @click="selected = row.id") {{ row.name }}
         span.target(v-else) {{ row.name }}
-        world-credits(v-if="row.total" :value="row.total" exact)
+        world-credits(:value="row.total" exact)
   template(v-if="others.length")
     p Другие получатели вне этой ветви
     ul.grant-tree
       li(v-for="target in others" :key="target.id")
         button.target(type="button" :aria-pressed="selected === target.id" :disabled="busy || !!pending" @click="selected = target.id") {{ target.name }}
   p(v-if="!rows.length && !others.length") Нет объектов для перевода.
-  p(v-if="targets.length") {{ recipient ? `Из бюджета объекта в «${recipient.name}»` : 'Выберите получателя для перевода из бюджета объекта.' }}
-  world-transfer-form(v-if="targets.length" :key="formKey" :label="recipient ? `Передать кредиты: ${recipient.name}` : 'Выберите получателя'" icon="arrow-right" :disabled="!recipient || busy || !!pending" @transfer="transfer")
+  p(v-if="hasRecipients") {{ recipient ? `Из бюджета объекта в «${recipient.name}»` : 'Выберите получателя для перевода из бюджета объекта.' }}
+  world-transfer-form(v-if="hasRecipients" :key="formKey" :label="recipient ? `Передать кредиты: ${recipient.name}` : 'Выберите получателя'" icon="arrow-right" :disabled="!recipient || busy || !!pending" @transfer="transfer")
 </template>
 <style scoped>
 .world-budget-grant { display: grid; gap: .55rem; min-width: 0; }
