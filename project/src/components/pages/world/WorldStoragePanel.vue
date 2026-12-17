@@ -10,7 +10,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { NAlert, NButton, NInputNumber, NSelect, NSkeleton } from 'naive-ui';
 import { loadStorageContents, loadStorageList, previewTransfer, type StorageHeader, type StorageView } from '@/services/api/worldStorage';
 import { optimisticTransfer, storageTransfer, type StorageMapContext } from '@/entities/world/storageInteraction';
-import { loadWorldMap, loadWorldNavigation, loadWorldScreen, worldError } from '@/services/api/world';
+import { loadWorldPath, loadWorldScreen, worldError } from '@/services/api/world';
 import type { WorldNode, WorldMapData } from '@/entities/world/types';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import WorldChestRepair from './WorldChestRepair.vue';
@@ -40,9 +40,8 @@ async function loadStoragePath(header: StorageHeader) {
   const current = pathEpoch;
   pathLoading.value = [...pathLoading.value, id]; pathErrors.value = pathErrors.value.filter(value => value !== id);
   try {
-    const result = await loadWorldNavigation(id);
+    const path = await loadWorldPath(id);
     if (current !== pathEpoch || disposed) return;
-    const path = [...result.breadcrumbs, result.node].filter((node, index, all) => all.findIndex(other => other.id === node.id) === index);
     storagePaths.value = { ...storagePaths.value, [id]: path };
   } catch {
     if (current === pathEpoch && !disposed) pathErrors.value = [...pathErrors.value, id];
@@ -66,16 +65,16 @@ function link(id: number) { return { path: `/world/storage/${id}`, query: props.
 async function readView(id: number) {
   const header = headers.value.find(row => row.id === id);
   const provided = header?.node_id === props.map?.node_id && props.node?.map ? { map: props.map!, bounds: props.node.map } : null;
-  const mapRequest = header?.kind === 'placement' && header.node_id !== null && !provided ? loadWorldMap(header.node_id) : Promise.resolve(null);
+  const mapRequest = header?.kind === 'placement' && header.node_id !== null && !provided ? loadWorldScreen(header.node_id) : Promise.resolve(null);
   const [result, mapped] = await Promise.all([loadStorageContents(id), mapRequest]);
   let context: StorageMapContext | null = null;
   if (result.storage.kind === 'placement' && result.storage.node_id !== null) {
-    if (provided) context = provided;
-    else if (mapped?.bounds) context = { map: mapped, bounds: mapped.bounds };
+    const nodeId = result.storage.node_id;
+    if (provided?.map.node_id === nodeId) context = provided;
     else {
-      const screen = await loadWorldScreen(result.storage.node_id);
-      if (!screen.map || !screen.navigation?.node.map) throw new Error('missing-placement-map');
-      context = { map: screen.map, bounds: screen.navigation.node.map };
+      const map = mapped?.map?.node_id === nodeId ? mapped.map : (await loadWorldScreen(nodeId)).map;
+      if (!map?.bounds) throw new Error('missing-placement-map');
+      context = { map, bounds: map.bounds };
     }
   }
   return { view: result, context };

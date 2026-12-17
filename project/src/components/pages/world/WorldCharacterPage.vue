@@ -5,7 +5,7 @@ import { useStore } from 'vuex';
 import { NAlert, NButton, NSelect, NSpin } from 'naive-ui';
 import { milestoneLabels, type MvpState } from '@/services/api/worldMvp';
 import { loadCharacterOverview, type parseProgression } from '@/services/api/worldCharacter';
-import { loadWorldNavigation, loadWorldOnboarding, worldError } from '@/services/api/world';
+import { loadWorldPath, loadWorldOnboarding, worldError } from '@/services/api/world';
 import { objects, type Build, type SimpleNode } from '@/services/api/simpleWorld';
 import { loadStorageList, loadStorageContents, type StorageHeader, type StorageView } from '@/services/api/worldStorage';
 import { loadHousing } from '@/services/api/worldHousing';
@@ -20,7 +20,7 @@ const name = computed(() => auth.getters['auth/user']?.username ?? auth.getters[
 const mvp = shallowRef<MvpState | null>(null), membership = shallowRef<Awaited<ReturnType<typeof loadWorldOnboarding>> | null>(null);
 const progression = shallowRef<ReturnType<typeof parseProgression> | null>(null);
 const housing = shallowRef<Awaited<ReturnType<typeof loadHousing>> | null>(null), nights = shallowRef<Awaited<ReturnType<typeof loadNights>> | null>(null);
-const residence = shallowRef<Awaited<ReturnType<typeof loadWorldNavigation>> | null>(null);
+const residence = shallowRef<Awaited<ReturnType<typeof loadWorldPath>> | null>(null);
 const work = shallowRef<Build | null>(null), property = shallowRef<SimpleNode[]>([]), storages = shallowRef<StorageHeader[]>([]), contents = shallowRef<StorageView | null>(null);
 const selectedStorage = ref<number | null>(null), loading = ref(false), storageLoading = ref(false), propertyLoading = ref(false);
 const errors = ref<string[]>([]), storageError = ref(''), propertyError = ref(''), total = ref(0), pageSize = ref(20);
@@ -51,7 +51,7 @@ async function load() {
   if (current !== generation) return;
   await Promise.allSettled([
     accept('Хранилища', loadStorageList(home.value), value => {storages.value = value; selectedStorage.value = value.find(s => s.kind === 'backpack')?.id ?? value[0]?.id ?? null;}),
-    ...(home.value ? [accept('Место жительства', loadWorldNavigation(home.value), value => {residence.value = value;}), accept('Ночлег', loadHousing(home.value), value => {housing.value = value;}), accept('Ночи', loadNights(home.value, 1, '', 5), value => {nights.value = value;})] : []),
+    ...(home.value ? [accept('Место жительства', loadWorldPath(home.value), value => {residence.value = value;}), accept('Ночлег', loadHousing(home.value), value => {housing.value = value;}), accept('Ночи', loadNights(home.value, 1, '', 5), value => {nights.value = value;})] : []),
   ]);
   if (current === generation) loading.value = false;
 }
@@ -89,7 +89,7 @@ main.container.character-page
       h2 Заселение и ночлег
       p {{ membership.joined ? 'В мире с ' + date(membership.joined_at) : 'Вы ещё не вступили в мир' }}
       nav.character-residence(v-if="residence" aria-label="Место жительства")
-        router-link(v-for="place in [...residence.breadcrumbs, residence.node]" :key="place.id" :to="`/world/nodes/${place.id}`") {{ place.label }}
+        router-link(v-for="place in residence" :key="place.id" :to="`/world/nodes/${place.id}`") {{ place.label }}
       p(v-if="mvp") Личный баланс: #[world-credits(:value="mvp.personalCredits ?? '0'")]
       p(v-if="mvp?.targetStartCredits") Стартовые средства: #[world-credits(:value="mvp.targetStartCredits")] · {{ mvp.starterPaid ? 'получены' : 'ещё не получены' }}
       router-link(v-if="housing?.current" :to="`/world/nodes/${housing.current.node_id}`") Ночлег: {{ housing.current.node_name || (housing.current.kind === 'house' ? 'дом' : 'шалаш') }}

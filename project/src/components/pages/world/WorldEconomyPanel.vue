@@ -31,7 +31,7 @@ const reportOpen = ref(route.hash === '#finance-report');
 const operation = ref(operationForHash());
 const operations = computed<WorldAction[]>(() => [
   ...(state.value?.unified ? [] : [{ id: 'treasury', label: 'Доходы и выплаты', icon: 'coins', hint: 'Сбор доходов и оплата обязательств объекта.' }]),
-  ...(state.value?.branch?.children || state.value?.can_grant ? [{ id: 'grant', label: 'Передать', icon: 'exchange-alt', hint: 'Передача бюджета дочернему объекту.' }] : []),
+  ...(state.value?.branch && (state.value.branch.children || state.value.can_grant) ? [{ id: 'grant', label: 'Передать', icon: 'exchange-alt', hint: 'Передача бюджета дочернему объекту.' }] : []),
   ...(state.value?.balances && (state.value.unified ? state.value.childPolicy : props.canConfigure) ? [{ id: 'policy', label: 'Правила', icon: 'cog', hint: 'Ставка для дочерних объектов.' }] : []),
 ].map(item => ({ ...item, iconOnly: true, active: item.id === operation.value })));
 watch(operations, items => { if (state.value && !items.some(item => item.id === operation.value)) operation.value = items[0]?.id ?? ''; });
@@ -130,7 +130,7 @@ section.world-economy(aria-label="Финансы объекта")
           world-transfer-form(:key="formKey" label="Пополнить из личного кошелька" icon="plus" :disabled="busy || !!pending" @transfer="invest")
         world-action-bar(v-if="operations.length > 1" label="Финансовые операции" :items="operations" @select="operation = $event")
         world-treasury-panel(v-if="!state.unified" v-show="operation === 'treasury'" :treasury-enabled="state.treasury_enabled" :node-id="nodeId" :session="session" :can-collect="state.can_collect" :can-pay="state.can_pay" :command="command")
-        world-budget-grant(v-if="state.branch?.children || state.can_grant" :branch="state.branch" v-show="operation === 'grant'" :node-id="nodeId" :targets="state.targets" :session="session" :command="command" @refresh="load(true)" @paid="receipt = $event")
+        world-budget-grant(v-if="state.branch && (state.branch.children || state.can_grant)" :branch="state.branch" v-show="operation === 'grant'" :node-id="nodeId" :others="state.others" :session="session" :command="command" @refresh="load(true)" @paid="receipt = $event")
         world-child-policy(v-if="state.unified && state.childPolicy" v-show="operation === 'policy'" :node-id="nodeId" :settings="state.childPolicy" :writable="state.wallet_ready && state.can_invest" :command="command" @changed="load(true)")
         .finance-policy(v-if="!state.unified && canConfigure" v-show="operation === 'policy'")
           slot

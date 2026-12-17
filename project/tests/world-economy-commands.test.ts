@@ -78,37 +78,40 @@ describe('new economy command recovery', () => {
   });
   it('reads exact child totals only for an owner and rejects inconsistent amounts', async () => {
     const balances = { available: '0.0000', budget: '0.0000', reserved: '0.0000', treasury: '0.0000' };
-    const children = { budget: '10.1001', available: '9.0001', levels: [1, 2] };
     const data = {
-      node_id: 5, currency: 'Cr', can_view_finances: true, balances, unified_budget: true, child_balances: children,
+      node_id: 5, currency: 'Cr', can_view_finances: true, balances, unified_budget: true, treasury_enabled: false, other_recipients: [],
       can_invest: true, can_grant: false, wallet_ready: true, collect_available: false, can_pay: false,
       treasury_catching_up: false, collection_rule: null, entries: { items: [], _meta: { totalCount: 0, pageCount: 0, perPage: 50, currentPage: 1 } },
     };
     transport.readApi.mockResolvedValueOnce({ data });
-    expect((await loadNodeEconomy(5, 1, true)).children).toEqual(children);
-    const leaf = { id: 8, name: 'Шахта', budget: '0.0001', available: '0.0000', children: [] };
-    const tree = { id: 5, name: 'Город', ...balances, children: [
-      { id: 7, name: 'Стоянка', budget: '2.0000', available: '1.0000', children: [leaf] },
+    await expect(loadNodeEconomy(5, 1, true)).rejects.toThrow();
+    const leaf = { id: 8, can_receive: false, name: 'Шахта', budget: '0.0001', available: '0.0000', children: [] };
+    const tree = { id: 5, can_receive: false, name: 'Город', ...balances, children: [
+      { id: 7, can_receive: false, name: 'Стоянка', budget: '2.0000', available: '1.0000', children: [leaf] },
     ] };
     transport.readApi.mockResolvedValueOnce({ data: { ...data, budget_tree: tree } });
-    expect((await loadNodeEconomy(5, 1, true)).children).toMatchObject({ budget: '2.0001', available: '1.0000', levels: [1, 2] });
+    expect((await loadNodeEconomy(5, 1, true)).children).toMatchObject({ budget: '2.0001', available: '1.0000', first: '1.0000', firstTwo: '1.0000' });
     transport.readApi.mockResolvedValueOnce({ data: { ...data, budget_tree: { ...tree, children: [...tree.children, leaf] } } });
     await expect(loadNodeEconomy(5, 1, true)).rejects.toThrow();
-    transport.readApi.mockResolvedValueOnce({ data: { ...data, can_view_finances: false, balances: null } });
+    transport.readApi.mockResolvedValueOnce({ data: { ...data, can_view_finances: false, balances: null, budget_tree: null } });
     expect((await loadNodeEconomy(5, 1, true)).children).toBeNull();
-    transport.readApi.mockResolvedValueOnce({ data: { ...data, child_balances: { ...children, available: '11.0000' } } });
+    transport.readApi.mockResolvedValueOnce({ data: { ...data, budget_tree: tree, can_view_finances: false, balances: null } });
     await expect(loadNodeEconomy(5, 1, true)).rejects.toThrow();
-    const external = { id: 9, name: 'Дом', parent_id: null };
+    const external = { id: 9, name: 'Дом' };
     const withTargets = { ...data, balances: { ...balances, budget: '1.0000', available: '1.0000' }, can_grant: true };
     const branch = { ...tree, ...withTargets.balances };
-    for (const targets of [[external, external], [{ ...external, id: 5 }]]) {
-      transport.readApi.mockResolvedValueOnce({ data: { ...withTargets, budget_tree: branch, grant_targets: targets } });
+    transport.readApi.mockResolvedValueOnce({ data: { ...withTargets, budget_tree: branch, other_recipients: [external] } });
+    const parsed = await loadNodeEconomy(5, 1, true);
+    expect(parsed.others).toEqual([external]);
+    expect(parsed.branch?.totals.has(9)).toBe(false);
+    for (const targets of [[external, external], [{ ...external, id: 5 }], [{ ...external, id: 8 }]]) {
+      transport.readApi.mockResolvedValueOnce({ data: { ...withTargets, budget_tree: branch, other_recipients: targets } });
       await expect(loadNodeEconomy(5, 1, true)).rejects.toThrow();
     }
   });
   it('checks the selected level and parent before asking the player to confirm', async () => {
-    const terms = { node_id: 5, level: 2, count: 1, currency: 'Cr', amount: '0.0001' };
-    const data = { quote_id: 'a'.repeat(32), expected_revisions: { 'node:5': 2 }, terms, expires_at: 300, server_time: 1 };
+    const terms = { node_id: 5, level: 2, count: 1, currency: 'Cr', amount: '0.0001', destination_id: 8, plan_hash: 'b'.repeat(64) };
+    const data = { quote_id: 'a'.repeat(32), expected_revisions: { 'node:5': 2, 'account:8': 4 }, terms, expires_at: 300, server_time: 1 };
     transport.apiClient.post.mockResolvedValue({ data });
     expect((await previewBudgetCollection(5, 2)).amount).toBe('0.0001');
     expect(transport.apiClient.post).toHaveBeenCalledWith(expect.stringMatching(/nodes\/5\/budget-collect-preview$/), { level: 2 });

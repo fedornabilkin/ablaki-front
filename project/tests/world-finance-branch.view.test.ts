@@ -35,7 +35,7 @@ it('refreshes a changed free balance and requires a new calculation before colle
   const result = { amount: '1.9999', count: 1, input: { level }, quote: { quote_id: 'b'.repeat(32) } };
   api.preview.mockResolvedValue(result);
   const { root, app } = mountView(WorldBudgetCollection, () => ({ nodeId: 5, writable: true, command,
-    balances: { available: available.value, budget: '3.0000', first: available.value, levels: [1] },
+    balances: { available: available.value, budget: '3.0000', first: available.value, firstTwo: available.value },
     onRefresh: () => { available.value = result.amount; } }));
   const button = (label: string) => findView(root, n => n.tag === 'button' && viewText(n).trim() === label);
   try {
@@ -55,7 +55,7 @@ it.each(['visitor', 'denied'])('preserves branch totals across report pages and 
   route.query = {};
   api.report.mockClear();
   const node = (id: number, name: string, budget: string, children: unknown[] = []) =>
-    ({ id, name, budget, available: id === 3 ? '2.0000' : budget, children });
+    ({ id, name, budget, can_receive: false, available: id === 3 ? '2.0000' : budget, children });
   const tree = node(1, 'Город', '10.0000', [
     node(2, 'Стоянка', '2.0000', [node(3, 'Дом', '3.0000')]),
     node(4, 'Усадьба', '0.0000', [node(5, 'Огород', '4.0000', [node(6, 'Грядка', '0.0001')])]),
@@ -63,7 +63,7 @@ it.each(['visitor', 'denied'])('preserves branch totals across report pages and 
   const branch = budgetBranch(tree, tree.id, tree);
   expect(branch.children).toMatchObject({ first: '2.0000', firstTwo: '8.0000', available: '8.0001', budget: '9.0001' });
   const owner = { unified: true, balances: { ...tree, reserved: '0.0000', treasury: '0.0000' },
-    branch, children: branch.children, targets: [], wallet_ready: true, can_invest: false };
+    branch, children: branch.children, others: [], wallet_ready: true, can_invest: false };
   api.economy.mockResolvedValueOnce(owner);
   api.report.mockImplementation(async (_id, { page }) => ({ flows: [], balances: [], items: [
     { id: page, amount: '1.0000', at: 1, purpose: 'Частная операция ' + page, kind: 'budget_collection', direction: 'incoming' },

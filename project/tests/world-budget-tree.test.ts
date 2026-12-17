@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { budgetBranch, BudgetNode, BudgetRowsVisitor, recipientTree } from '../src/entities/world/budgetTree';
+import { budgetBranch, BudgetNode, BudgetRowsVisitor } from '../src/entities/world/budgetTree';
 
 const object = (id: number, budget: string, available = budget, children: unknown[] = []) => ({
-  id, name: String(id), budget, available, children,
+  id, name: String(id), can_receive: false, budget, available, children,
 });
 
 describe('object budget tree', () => {
@@ -12,7 +12,7 @@ describe('object budget tree', () => {
       object(5, '7.0000', '6.0000'),
     ]);
     const { root, totals, children } = budgetBranch(raw, 1, raw);
-    expect(children).toEqual({ budget: '10.1235', available: '8.1235', first: '6.0000', firstTwo: '6.0001', levels: [1, 2, 3] });
+    expect(children).toEqual({ budget: '10.1235', available: '8.1235', first: '6.0000', firstTwo: '6.0001' });
     expect(totals.get(1)).toBe('130.1235');
     const rows = (expanded: number[]) => root.accept(new BudgetRowsVisitor(new Set(expanded), totals))
       .map(row => [row.id, row.depth, row.total]);
@@ -36,6 +36,6 @@ describe('object budget tree', () => {
     let deep = object(34, '0.0000');
     for (let id = 33; id > 0; id--) deep = object(id, '0.0000', '0.0000', [deep]);
     expect(() => BudgetNode.parse(deep)).toThrow();
-    expect(() => recipientTree(1, [{ id: 2, name: '2', parent_id: 2 }])).toThrow();
+    expect(() => BudgetNode.parse({ ...object(1, '1.0000'), can_receive: true })).toThrow();
   });
 });
