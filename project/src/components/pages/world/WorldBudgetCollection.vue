@@ -31,7 +31,7 @@ function reset() {
 watch([() => props.nodeId, () => props.balances, () => props.writable], reset, { flush: 'sync' });
 onScopeDispose(reset);
 
-async function calculate(level: CollectionLevel) {
+async function calculate(level: CollectionLevel, available: string) {
   if (disabled.value || loading.value) return;
   reset();
   selected.value = level;
@@ -40,8 +40,7 @@ async function calculate(level: CollectionLevel) {
   try {
     const result = await previewBudgetCollection(props.nodeId, level);
     if (current !== generation) return;
-    const available = options.value.find(option => option.value === level)?.amount;
-    if (available !== undefined && result.amount !== available) {
+    if (result.amount !== available) {
       stale.value = true;
       return;
     }
@@ -73,7 +72,7 @@ section.child-balances(aria-label="Балансы дочерних объект�
     world-credits(:value="balances.available" exact)
   strong Собрать
   .collection-controls(role="group" aria-label="Собрать средства с дочерних объектов")
-    n-button(v-for="option in options" :key="option.value" size="small" :type="selected === option.value ? 'primary' : 'default'" :loading="loading && selected === option.value" :disabled="disabled || loading || option.amount === '0.0000'" @click="calculate(option.value)") {{ option.label }}
+    n-button(v-for="option in options" :key="option.value" size="small" :type="selected === option.value ? 'primary' : 'default'" :loading="loading && selected === option.value" :disabled="disabled || loading || option.amount === '0.0000'" @click="calculate(option.value, option.amount)") {{ option.label }}
   small «2 уровня» включает дочерние объекты и их детей.
   n-alert(v-if="error" type="error") {{ error }}
   n-alert(v-if="stale" type="warning")
