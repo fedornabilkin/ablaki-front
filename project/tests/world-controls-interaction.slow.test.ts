@@ -21,7 +21,6 @@ import WorldGardenPanel from '../src/components/pages/world/WorldGardenPanel.vue
 import WorldEquipmentExpansionPanel from '../src/components/pages/world/WorldEquipmentExpansionPanel.vue';
 import WorldCultivationPanel from '../src/components/pages/world/WorldCultivationPanel.vue';
 import WorldCampsiteSupplies from '../src/components/pages/world/WorldCampsiteSupplies.vue';
-import SimpleBudgetPanel from '../src/components/pages/world/SimpleBudgetPanel.vue';
 import SimpleBuildPanel from '../src/components/pages/world/SimpleBuildPanel.vue';
 import WorldMiningPanel from '../src/components/pages/world/WorldMiningPanel.vue';
 import WorldHeroGather from '../src/components/pages/world/WorldHeroGather.vue';
@@ -105,7 +104,6 @@ clientView(WorldObjectPreview, 'components/pages/world/WorldObjectPreview.vue');
 clientView(WorldEquipmentExpansionPanel, 'components/pages/world/WorldEquipmentExpansionPanel.vue');
 clientView(WorldCultivationPanel, 'components/pages/world/WorldCultivationPanel.vue');
 clientView(WorldCampsiteSupplies, 'components/pages/world/WorldCampsiteSupplies.vue');
-clientView(SimpleBudgetPanel, 'components/pages/world/SimpleBudgetPanel.vue');
 clientView(SimpleBuildPanel, 'components/pages/world/SimpleBuildPanel.vue');
 clientView(WorldStartPanel, 'components/pages/world/WorldStartPanel.vue');
 clientView(WorldBuildPalette, 'components/pages/world/WorldBuildPalette.vue');
@@ -498,19 +496,6 @@ describe('restored world core panels', () => {
     expect(mocks.activeBuild.mock.calls.length).toBeGreaterThan(reads);
     expect(viewText(view.root)).toContain(action === 'stop' ? 'Остановить' : 'Строить');
     expect(mocks.runner.submit).not.toHaveBeenCalled();
-  });
-  it('rounds displayed budget balances and refreshes after funding', async () => {
-    mocks.budget.mockResolvedValue({ available: '12.3500', reserved: '0.0000' });
-    const changed = vi.fn();
-    const view = mount(SimpleBudgetPanel, () => ({ nodeId: 1, owner: 1, session: 1, onChanged: changed }));
-    await flushView();
-    expect(findView(view.root, n => n.props['aria-label'] === '12.4 кредитов')).toBeDefined();
-    expect(findView(view.root, n => n.props['aria-label'] === '0 кредитов')).toBeDefined();
-    mocks.runner.submit.mockResolvedValue({});
-    findView(view.root, n => n.tag === 'input')!.props['onUpdate:value']('2.55');
-    findView(view.root, n => n.tag === 'button')!.props.onClick(); await flushView();
-    expect(mocks.runner.submit).toHaveBeenCalledWith('objects/1/budget', { amount: '2.55' });
-    expect(changed).toHaveBeenCalledOnce();
   });
   it('rounds construction payments without changing the underlying amount', async () => {
     mocks.templates.mockResolvedValue([]);
@@ -1517,7 +1502,7 @@ describe('settlement reserve follow-up controls', () => {
     expect(viewText(view.root)).toContain('Зачислено');
   });
   it('shows the owner the descendant balance, resets the quote on level change and collects only after confirmation', async () => {
-    const children = { budget: '7.1234', available: '6.1234', levels: [1, 2] };
+    const children = { budget: '7.1234', available: '6.1234', first: '1.0001', firstTwo: '6.1234' };
     const balances = { available: '0.0000', reserved: '0.0000' };
     mocks.nodeEconomy.mockResolvedValue({ unified: true, balances, children, can_invest: true, wallet_ready: true });
     const quote = { quote_id: 'a'.repeat(32) };
