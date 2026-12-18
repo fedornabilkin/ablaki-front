@@ -21,8 +21,8 @@
 
 ## Связанные планы backend
 
-[Единые представления и деревья в API мира](https://github.com/fedornabilkin/ablaki/blob/7e8205e06cc2f8d2c27f402175034f3185eeb187/docs/plan/2026-12-13-world-api-responses.md) · [Реестр ручек и адаптеров](https://github.com/fedornabilkin/ablaki/blob/7e8205e06cc2f8d2c27f402175034f3185eeb187/docs/reports/2026-12-13-world-api-audit.md)
+[Завершённый план API мира](https://github.com/fedornabilkin/ablaki/blob/5394b66165d08832a58a18b627eb87c7514dc8f1/docs/plan/done/2026-12-13-world-api-responses.md) · [Реестр и результаты проверок](https://github.com/fedornabilkin/ablaki/blob/5394b66165d08832a58a18b627eb87c7514dc8f1/docs/reports/2026-12-13-world-api-audit.md#единый-формат-чтения)
 
-Задачи API ведём в общем плане. На этапе B сверяем общие поля моделей в разных ответах. Перед серверной переработкой в отдельной ветке по C1 и C2 готовим фикстуры старого и нового форматов, адаптеры и проверку восстановления незавершённых команд. Клиент должен работать с прежним сервером при отключённой новой версии.
+17 декабря на тестовом стенде карта, навигация и домашняя страница перешли на дерево версии 2. Для пути используется `view=path`, для финансов владельца — `include=budget_tree`. Обновлять и откатывать фронтенд и сервер нужно вместе. После переключения обновите открытую вкладку. Для незавершённых команд сохраняются исходные ключи повтора.
 
 [Приёмка MVP](https://github.com/fedornabilkin/ablaki/blob/master/docs/plan/2026-10-15-world-closed-test-acceptance.md) · [Живые события](https://github.com/fedornabilkin/ablaki/blob/master/docs/plan/2026-11-19-player-realtime.md) · [Самостоятельная жизнь мира](https://github.com/fedornabilkin/ablaki/blob/master/docs/plan/2026-11-19-autonomous-world.md) · [Время выкладки](https://github.com/fedornabilkin/ablaki/blob/master/docs/plan/2026-10-19-test-deployment-optimization.md)
