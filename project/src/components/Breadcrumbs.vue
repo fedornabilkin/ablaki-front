@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
 import { breadcrumbs } from '@/services/breadcrumbs';
 import { useWorldStore } from '@/store/world';
-import { loadWorldScreen } from '@/services/api/world';
+import { loadWorldPath } from '@/services/api/world';
 import type { WorldNode } from '@/entities/world/types';
 import { workspaceSections, workspaceNode } from '@/entities/world/workspaceNavigation';
 const route = useRoute();
@@ -21,7 +21,7 @@ watch(() => [route.path, route.query.node, auth.state.auth.revision, auth.getter
   const id = workspace ? workspaceNode(route.params.id ?? route.query.node) ?? null : null;
   if (workspace && id === null) return;
   if (id !== null && (!Number.isSafeInteger(id) || id < 1)) return;
-  try { const screen = await loadWorldScreen(id); if (current === generation) navigation.value = screen.navigation?.breadcrumbs ?? []; }
+  try { const path = await loadWorldPath(id); if (current === generation) navigation.value = path; }
   catch { /* The page itself displays loading and access errors. */ }
 }, { immediate: true });
 onScopeDispose(() => { generation++; });

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseMvp } from '../src/services/api/worldMvp';
 
 const response = () => ({ enabled: true, server_time: 100, feedback_path: '/forum',
-  health: { hp: 100, max_hp: 100, revision: 1, foods: [] }, goals: [], quotas: [],
+    can_fund_goals: false, personal_credit_cr: '0.0000', starter_funding: null, second_milestone_day: null, checklist_steps: [],
+  health: { hp: 100, max_hp: 100, revision: 1, can_eat: false, foods: [] }, goals: [], quotas: [],
   development: { version: 1, next_stage: 'home', completed: 0, total: 1,
     stages: [{ code: 'home', title: 'Стоянка', description: 'Сначала заселитесь.', completed: false,
       steps: [{ code: 'city_joined', title: 'Заселиться', completed: false, quantity: 0, required: 1, action_href: '/world' }] }] } });

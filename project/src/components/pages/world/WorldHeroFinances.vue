@@ -4,9 +4,8 @@ import { useRoute } from 'vue-router';
 import { onScopeDispose, ref, watch } from 'vue';
 import type { WorldNode } from '@/entities/world/types';
 import { formatCredits } from '@/entities/world/credits';
-import { budget } from '@/services/api/simpleWorld';
+import { budget, startState } from '@/services/api/simpleWorld';
 import { loadNodeEconomy } from '@/services/api/worldEconomy';
-import { loadWorldHome } from '@/services/api/worldHome';
 const props = defineProps<{ node?: WorldNode; nodeId?: number; owner: number; session: number; revision: number }>();
 const route = useRoute();
 const available = ref<string | null>(null), target = ref<number | null>(null);
@@ -20,7 +19,7 @@ watch(() => [props.node?.id ?? props.nodeId, props.session, props.revision, prop
     target.value = null; available.value = null; return;
   }
   try {
-    const id = props.node?.id ?? props.nodeId ?? (await loadWorldHome(props.owner, props.session))?.id;
+    const id = props.node?.id ?? props.nodeId ?? (await startState())?.id;
     if (!id || current !== generation) return;
     target.value = id;
     const economy = await loadNodeEconomy(id, 1);

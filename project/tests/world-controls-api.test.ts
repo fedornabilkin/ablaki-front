@@ -303,7 +303,8 @@ it('requests the selected object’s user page and accepts only public user fiel
   }
 });
 it('loads economy, progression and active work from one validated character response', async () => {
-  const data = {contract_version: 1, economy: {enabled: true, server_time: 100, feedback_path: '/forum', health: {hp: 100, max_hp: 100, revision: 0, foods: []}, goals: [], quotas: []},
+  const data = {contract_version: 1, economy: {enabled: true, server_time: 100, feedback_path: '/forum',
+    can_fund_goals: false, personal_credit_cr: '0.0000', starter_funding: null, second_milestone_day: null, checklist_steps: [], health: {hp: 100, max_hp: 100, revision: 0, can_eat: false, foods: []}, goals: [], quotas: []},
     character: {progression: {craft: [{name: 'Дерево', level: 2, xp: 150}], professions: []}, construction: {active: null}}};
   const get = vi.spyOn(apiClient, 'get').mockResolvedValue({data});
   expect(await loadCharacterOverview()).toMatchObject({economy: {enabled: true}, progression: {craft: [{name: 'Дерево', level: 2, xp: 150}]}, work: null});
