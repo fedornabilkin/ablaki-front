@@ -10,7 +10,7 @@ defineProps<{ compact: boolean }>();
 const store = useStore();
 const account = computed(() => person(store.getters['auth/user']));
 const wide = computed(() => [account.value.rating, account.value.credit, account.value.balance]
-  .map(formatAccountNumber).join('').length > 12);
+  .map(formatAccountNumber).join('').length > 10);
 const username = computed(() => store.getters['auth/user']?.username ?? '');
 const session = computed(() => store.state.auth.revision);
 </script>
@@ -47,10 +47,13 @@ const session = computed(() => store.state.auth.revision);
   .metric-link :deep(strong) { font-size: .75rem; overflow-wrap: normal; }
 }
 @media (max-width: 30rem) {
+  .account-overview, .identity-metrics { flex: 1; }
   .wide, .wide .identity-metrics { display: contents; }
-  .wide .account-metrics { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; }
-  .metric-link { flex-direction: column; justify-content: center; min-width: min(2.75rem, 28%); gap: .25rem; }
-  .metric-link :deep(strong) { max-width: 100%; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
-  .account-metrics { flex-wrap: nowrap; gap: .5rem; }
+  .account-metrics { flex: 1; flex-wrap: nowrap; gap: .25rem; max-width: 9rem; }
+  .wide .account-metrics { grid-column: 1 / -1; grid-row: 2; max-width: none; }
+  .metric-link { flex: 1 0 auto; flex-direction: column; justify-content: center; gap: .25rem; padding-inline: 0; }
+  .metric-link :deep(strong) { line-height: 1.25; }
+  .wide .metric-link { flex-shrink: 1; min-width: 0; }
+  .wide .metric-link :deep(strong) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
 </style>
