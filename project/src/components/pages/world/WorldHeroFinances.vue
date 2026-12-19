@@ -39,7 +39,7 @@ router-link.hero-finances-trigger(v-if="target" :to="{ path: `/world/nodes/${tar
   font-awesome-icon(v-else icon="coins" aria-hidden="true")
 </template>
 <style scoped>
-.hero-finances-trigger { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 .4rem; border-radius: .5rem; color: var(--text); font-weight: 650; }
+.hero-finances-trigger { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; padding: 0 .5rem; border-radius: var(--control-radius); background: var(--bg-surface-2); color: var(--text); font-weight: 650; }
 .hero-finances-trigger:hover, .hero-finances-trigger:focus-visible { background: var(--primary-soft); }
 .hero-finances-trigger :deep(svg) { color: var(--primary); }
 </style>

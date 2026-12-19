@@ -227,7 +227,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 </script>
 
 <template lang="pug">
-.container.world-page
+.container.world-page(:class="{ 'show-map': mapActive }")
   app-dialog(:show="workDialog" @update:show="closeWorkDialog" title="Работа на стройке" icon="hammer" :closable="!pauseRunner.busy.value" :mask-closable="!pauseRunner.busy.value" :close-on-esc="!pauseRunner.busy.value")
     p {{ workError || 'Чтобы уйти, приостановите работу.' }}
     p(v-if="pauseRunner.error.value" role="alert") {{ pauseRunner.error.value }}
@@ -283,19 +283,18 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     .world-object-tabs
       world-action-bar.world-mode-nav(label="Разделы мира" :items="objectActions")
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
+        .world-map-tools(v-show="mapActive")
+          n-button.world-refresh(size="small" :loading="world.loading" :disabled="world.loading || commandBusy || !!pendingCommand" title="Обновить карту и данные объекта" aria-label="Обновить" @click="changed([world.node.id])")
+            template(#icon)
+              font-awesome-icon(icon="rotate" aria-hidden="true")
+          world-help-hint.map-info(label="Параметры объекта" symbol="i")
+            app-facts(:items="facts")
       square-topics(v-if="squareForum && isHere && mapActive && activeView === 'map'" :square-id="world.node.id")
       section.world-panel.casino-game(v-if="game" :aria-label="casinoGames.find(item => item.id === game)?.label")
         router-view(v-if="atCasino" :key="String(game) + ':' + session")
         world-travel-notice(v-else-if="isCasino" :node-id="world.node.id" :session="session" message="Для игры дойдите до казино.")
         p(v-else role="alert") Игры доступны в казино на стоянке бота.
       section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
-        .world-panel-heading
-          .world-map-tools
-            n-button.world-refresh(size="small" :loading="world.loading" :disabled="world.loading || commandBusy || !!pendingCommand" title="Обновить карту и данные объекта" aria-label="Обновить" @click="changed([world.node.id])")
-              template(#icon)
-                font-awesome-icon(icon="rotate" aria-hidden="true")
-            world-help-hint(label="Параметры объекта" symbol="i")
-              app-facts(:items="facts")
         .world-children
           world-map(:mode="mapMode" :can-build="views.includes('build')" :can-place="views.includes('items')" :presence="presence.counts.value" :location-id="presence.current.value?.node_id" :active="mapActive" :working-node-id="activeWork?.node_id" v-model:selection="mapSelection" :node="world.node" :map="world.map" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command" @changed="changed" @change-mode="changeMode")
             template(#information)
@@ -329,35 +328,40 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 
 <style scoped>
 .work-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
-.world-page { display: grid; gap: 1rem; padding-block: 1rem 3rem; max-width: 1320px; }
+.world-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); padding-block: var(--gutter) 3rem; max-width: 1320px; }
 .world-node-kind { display: none; margin-right: .25rem; }
 @media(min-width: 64rem) { .world-node-kind { display: inline; } }
-.world-object-tabs { min-width: 0; margin-inline: -.75rem; background: var(--bg-base); }
-.world-mode-nav { padding: 0 .75rem .75rem; }
+.world-object-tabs { min-width: 0; background: var(--bg-base); }
+.world-mode-nav { padding-bottom: var(--gutter); }
 .world-panel, .world-tab-panel { min-width: 0; }
-.casino-game { display: grid; gap: 1rem; padding-inline: .75rem; }
-.world-tab-panel { padding: 0; }
-.world-workspace-links { padding-inline: .75rem; }
-.world-map-panel > .world-panel-heading { padding: .25rem .75rem .65rem; }
-.world-tab-panel { display: grid; gap: 1rem; }
-.world-panel-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; }
-.world-map-tools { display: flex; align-items: center; gap: .25rem; margin-left: auto; }
-.world-refresh { min-width: 2.75rem; min-height: 2.75rem; padding-inline: .6rem; }
+.casino-game { display: grid; gap: var(--gutter); }
+.world-tab-panel { display: grid; gap: var(--gutter); }
+.world-map-tools { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
+.world-mode-nav :deep(.map-info) { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--control-radius); }
+.world-mode-nav :deep(.map-info:hover) { color: var(--primary); }
+.world-refresh { background: var(--bg-surface); min-width: 2.75rem; min-height: 2.75rem; padding-inline: .6rem; }
 .world-refresh :deep(.n-button__icon) { margin-right: 0; }
-.world-children { display: grid; gap: 1rem; }
-.world-content-grid { display: grid; gap: 1rem; min-width: 0; align-items: start; }
+.world-children { display: grid; gap: var(--gutter); }
+.world-content-grid { display: grid; gap: var(--gutter); min-width: 0; align-items: start; }
 .world-content-grid > * { min-width: 0; }
-.world-content-card { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--bg-surface); }
+.world-content-card { min-width: 0; padding: var(--panel-inset); border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--bg-surface); }
 .world-storage-card { border: 0; padding: 0; }
 .world-inline-links { display: grid; gap: .75rem; }
 .world-inline-links .world-manufacturing-action { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; padding: .65rem .9rem; border-radius: .5rem; background: var(--primary); color: var(--primary-contrast, #171717); font-weight: 650; }
+@media(max-width: 26.99rem) {
+  .world-mode-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+  .world-map-tools { display: contents; }
+  .world-mode-nav :deep(.next-goal-button), .world-mode-nav :deep(.map-info) { width: 100%; }
+}
 @media(min-width: 48rem) {
-  .world-object-tabs { margin-inline: 0; }
-  .world-mode-nav { padding-inline: 0; }
-  .world-map-panel > .world-panel-heading { padding-inline: 0; }
-  .world-workspace-links, .casino-game { padding-inline: 0; }
   .world-content-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); }
   .world-storage-card { grid-column: 1 / -1; }
   .world-inline-links { display: flex; flex-wrap: wrap; align-items: center; }
+}
+@media (min-width: 75rem) {
+  [data-design=columns] .world-page.show-map { grid-template-columns: minmax(0, 3fr) minmax(19rem, 1fr); align-items: start; }
+  [data-design=columns] .show-map > * { grid-column: 1 / -1; }
+  [data-design=columns] .show-map > .world-object-tabs { grid-column: 1; }
+  [data-design=columns] .show-map > .world-activity { grid-column: 2; }
 }
 </style>

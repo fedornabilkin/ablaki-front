@@ -11,7 +11,7 @@ const opened = ref(false);
 <template lang="pug">
 app-popover(trigger="click" placement="bottom-end" @update:show="value => { if (value) opened = true; }")
   template(#trigger)
-    n-button(size="small" circle :theme-overrides="worldNeutralButtonTheme" aria-label="Персонаж: здоровье и прокачка" title="Персонаж")
+    n-button(size="small" :theme-overrides="worldNeutralButtonTheme" aria-label="Персонаж: здоровье и прокачка" title="Персонаж")
       template(#icon)
         font-awesome-icon(icon="user" aria-hidden="true")
   world-character-progress(v-if="opened" :health="health" :health-error="healthError" :session="session")

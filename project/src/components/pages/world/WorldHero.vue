@@ -21,10 +21,10 @@ header.world-hero-surface
     slot(name="actions")
 </template>
 <style scoped>
-.world-hero-surface { display: grid; gap: .65rem; padding: .875rem .75rem; margin-inline: -.75rem; border-block: 1px solid var(--border); background: linear-gradient(110deg, var(--bg-surface) 50%, var(--primary-soft)), var(--bg-surface); }
+.world-hero-surface { display: grid; gap: .75rem; padding: var(--panel-inset); border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--bg-surface); }
 .world-hero-surface__identity { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-.world-hero-surface__icon { display: grid; place-items: center; flex: 0 0 2.75rem; height: 2.75rem; border-radius: .65rem; border: 1px solid color-mix(in srgb, var(--primary) 60%, var(--border)); background: var(--primary-soft); color: var(--primary); font-size: 1.4rem; }
-.world-hero-surface__title { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.world-hero-surface__icon { display: grid; place-items: center; flex: 0 0 2.75rem; height: 2.75rem; border-radius: var(--control-radius); border: 1px solid color-mix(in srgb, var(--primary) 60%, var(--border)); background: var(--primary-soft); color: var(--primary); font-size: 1.4rem; }
+.world-hero-surface__title { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .world-hero-surface__heading { min-width: 0; }
 h1 { margin: 0; font-size: clamp(1.25rem, 2.2vw, 1.75rem); line-height: 1.25; overflow-wrap: anywhere; }
 .world-hero-surface__meta { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; margin-top: .2rem; color: var(--text-muted); font-size: .75rem; }
@@ -33,12 +33,19 @@ h1 { margin: 0; font-size: clamp(1.25rem, 2.2vw, 1.75rem); line-height: 1.25; ov
 .world-hero-surface__parent > span { min-width: 0; overflow-wrap: anywhere; }
 .world-hero-surface__parent:hover { color: var(--primary-hover); }
 .world-hero-surface__description { margin: 0; color: var(--text-muted); font-size: .875rem; line-height: 1.55; }
-.world-hero-surface__actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; min-width: 0; }
-@media(min-width: 48rem) {
-  .world-hero-surface { margin-inline: 0; border: 1px solid var(--border); border-radius: .7rem; padding: 1rem; }
+.world-hero-surface__actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; min-width: 0; }
+[data-design=panorama] .world-hero-surface {
+  background: linear-gradient(100deg, var(--bg-surface) 18%, #1c1c1c99 65%, #1c1c1ce6 94%), url('@/assets/valley.svg') center 53% / cover, var(--bg-surface);
+}
+[data-design=columns] .world-hero-surface { border-inline-start: .25rem solid var(--primary); }
+[data-design=compact] h1 { font-size: 1.25rem; }
+[data-design=compact] .world-hero-surface__heading { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+[data-design=compact] .world-hero-surface__meta { margin: 0; }
+@media (max-width: 47.99rem) {
+  [data-design=panorama] .world-hero-surface { background-position: 70% center; }
 }
 @media(min-width: 64rem) {
-  .world-hero-surface { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem 1.25rem; padding: 1rem 1.1rem; }
+  .world-hero-surface { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 1rem; }
   .world-hero-surface__description { grid-column: 1; }
   .world-hero-surface__actions { grid-column: 2; grid-row: 1 / 3; justify-content: flex-end; }
 }

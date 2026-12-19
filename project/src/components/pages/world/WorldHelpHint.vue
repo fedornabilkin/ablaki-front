@@ -8,7 +8,7 @@ const emit = defineEmits<{ open: [] }>();
 <template lang="pug">
 app-popover(trigger="click" placement="bottom" @update:show="value => { if (value) emit('open'); }")
   template(#trigger)
-    button.world-help-hint(v-bind="$attrs" type="button" :aria-label="label")
+    button.world-help-hint(v-bind="$attrs" type="button" :aria-label="label" :title="label")
       font-awesome-icon(icon="question-circle" aria-hidden="true")
   slot
 </template>

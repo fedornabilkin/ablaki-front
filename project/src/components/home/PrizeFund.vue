@@ -19,11 +19,15 @@ const canClaim = computed(() => available.data.value.items.some(item => item.id 
 const credits = formatCredits;
 </script>
 <template lang="pug">
-n-card(title="Призовой фонд")
+n-card.prize-fund
+  template(#header)
+    h2.section-title
+      font-awesome-icon(icon="trophy" aria-hidden="true")
+      | Призовой фонд
   template(#header-extra)
     app-popover(trigger="click" :width="300")
       template(#trigger)
-        n-button(quaternary circle aria-label="Как рассчитывается призовой фонд")
+        n-button(quaternary aria-label="Как рассчитывается призовой фонд")
           font-awesome-icon(icon="question-circle" aria-hidden="true")
       p Фонд на сегодня — кредитные комиссии за вчера, на завтра — комиссии за сегодня. Сутки считаются по московскому времени.
       p Доля зависит от вашего рейтинга относительно суммы положительных рейтингов и округляется вверх. Завтрашний фонд меняется в течение дня.
@@ -49,8 +53,10 @@ n-card(title="Призовой фонд")
       router-link(:to="{ path: '/users/login', query: { redirect: '/' } }") Войдите, чтобы увидеть свою долю.
 </template>
 <style scoped>
-.fund-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.fund-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding-block: 1rem .5rem; }
+.fund-day + .fund-day { border-left: 1px solid var(--border); padding-left: .75rem; }
+.fund-day h3 { font-size: .875rem; font-weight: 500; color: var(--text-muted); }
 .fund-day { min-width: 0; overflow-wrap: anywhere; }
-.fund-day :deep(button) { max-width: 100%; height: auto; min-height: 2rem; white-space: normal; }
+.fund-day :deep(button) { max-width: 100%; height: auto; min-height: 2.75rem; white-space: normal; }
 .fund-amount { display: block; color: var(--primary); font-size: clamp(1rem, 3vw, 1.6rem); margin-bottom: .5rem; font-variant-numeric: tabular-nums; }
 </style>

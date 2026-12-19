@@ -5,7 +5,7 @@ export const navigation = [
   { to: '/exchange', title: 'Биржа', icon: 'exchange-alt' },
   { to: '/balance', title: 'История', icon: 'calendar-days', account: true },
   { to: '/transfer', title: 'Переводы', icon: 'arrow-right', account: true },
-  { to: '/users/referrals', title: 'Рефералы', icon: 'users', account: true },
+  { to: '/users/referrals', title: 'Рефералы', icon: 'link', account: true },
 ];
 
 /** Match path segments, preferring a more specific section (e.g. referrals over members). */

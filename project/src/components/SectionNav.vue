@@ -30,8 +30,8 @@ nav.section-nav(ref="navigation" :aria-label="label" :class="{ connected, compac
     span {{ item.label }}
 </template>
 <style scoped>
-.section-nav { display: flex; flex-wrap: wrap; gap: .35rem; min-width: 0; }
-.section-link { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.75rem; padding: .55rem .75rem; border: 1px solid var(--border); border-radius: .55rem; color: var(--text-muted); font-weight: 600; }
+.section-nav { display: flex; flex-wrap: wrap; gap: .5rem; min-width: 0; }
+.section-link { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--border); border-radius: var(--control-radius); color: var(--text-muted); font-weight: 600; }
 .section-link > svg { flex: 0 0 1em; }
 .section-link:hover, .section-link.active { color: var(--primary); background: var(--primary-soft); border-color: var(--primary); }
 .compact { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }

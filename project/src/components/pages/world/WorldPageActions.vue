@@ -36,6 +36,6 @@ function changed() {
 </template>
 <style scoped>
 .world-page-actions { display: flex; align-items: center; flex-wrap: wrap; flex: 1 1 auto; gap: .5rem .75rem; min-width: 0; }
-.character-tools-actions { display: flex; align-items: center; gap: .6rem; flex-shrink: 0; margin-left: auto; }
+.character-tools-actions { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; margin-left: auto; }
 @media(min-width: 64rem) { .world-page-actions { flex: 0 1 auto; } }
 </style>
