@@ -7,6 +7,14 @@ html {
   --panel-radius: .75rem;
   --control-radius: .5rem;
   --row-inset: .75rem;
+  --mobile-nav-height: 0px;
+  scroll-padding-bottom: var(--mobile-nav-height);
+}
+@media (max-width: 63.99rem) {
+  html { --mobile-nav-height: calc(3.5rem + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 21.99rem) {
+  html { --mobile-nav-height: calc(3rem + env(safe-area-inset-bottom, 0px)); }
 }
 html[data-design=compact] {
   --gutter: .75rem;
@@ -25,7 +33,7 @@ html[data-design=columns] {
   html[data-design=compact] { --gutter: .5rem; }
 }
 body { margin: 0; background: var(--bg-base); color: var(--text); font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
-#app { min-height: 100vh; }
+#app { min-height: 100vh; padding-bottom: var(--mobile-nav-height); }
 #content { min-height: calc(100vh - 10rem); }
 a { color: var(--primary); text-decoration: none; }
 a:hover { color: var(--primary-hover); }

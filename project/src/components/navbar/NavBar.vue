@@ -9,7 +9,6 @@ import { navigation, activeNavigation } from '@/config/navigation';
 import HeaderAccount from './HeaderAccount.vue';
 import DailyRewards from './DailyRewards.vue';
 import OnlineUsers from './OnlineUsers.vue';
-import DesignSwitcher from './DesignSwitcher.vue';
 const store = useStore();
 const route = useRoute();
 const user = computed(() => store.getters['auth/user']);
@@ -25,6 +24,9 @@ function closeMenu() {
   menuOpen.value = false;
   menuToggle.value?.focus();
 }
+function dismissOutside(event: Event) {
+  if (menuOpen.value && !header.value?.contains(event.target as Node)) menuOpen.value = false;
+}
 const compact = ref(false);
 const header = ref<HTMLElement>();
 let headerObserver: ResizeObserver | undefined;
@@ -35,21 +37,27 @@ function updateCompact() {
 }
 onMounted(() => {
   updateCompact(); window.addEventListener('scroll', updateCompact, { passive: true });
+  document.addEventListener('pointerdown', dismissOutside);
+  document.addEventListener('focusin', dismissOutside);
   const measure = () => document.documentElement.style.setProperty('--site-header-height', `${header.value?.getBoundingClientRect().height || 0}px`);
   measure(); headerObserver = new ResizeObserver(measure);
   if (header.value) headerObserver.observe(header.value);
 });
-onScopeDispose(() => { window.removeEventListener('scroll', updateCompact); headerObserver?.disconnect(); });
+onScopeDispose(() => {
+  window.removeEventListener('scroll', updateCompact);
+  document.removeEventListener('pointerdown', dismissOutside);
+  document.removeEventListener('focusin', dismissOutside);
+  headerObserver?.disconnect();
+});
 const loginTarget = computed(() => route.path === '/users/login' ? route.fullPath : { path: '/users/login', query: { redirect: route.fullPath } });
 </script>
 <template lang="pug">
-header.site-header(ref="header" :class="{ compact, 'world-section': worldSection, 'menu-open': menuOpen }" @keydown.esc="closeMenu")
+header.site-header(ref="header" :class="{ compact, 'world-section': worldSection, 'menu-open': menuOpen, 'signed-in': user }" @keydown.esc="closeMenu")
   .container.navbar
-    router-link.brand(to="/" aria-label="Ablakin — главная")
+    router-link.brand(to="/" aria-label="Ablakin — главная" @click="menuOpen = false")
       img.brand-logo(src="/ablakin-fire-logo.png" alt="" width="40" height="40" decoding="async")
       span.brand-name(v-show="!compact") ablakin
-    .nav-account
-      design-switcher
+    .nav-account(@click="menuOpen = false")
       header-account(v-if="user" :compact="compact")
       .guest-actions(v-else-if="guest")
         router-link.nav-item(to="/users/registration" aria-label="Регистрация" title="Регистрация")
@@ -64,7 +72,7 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
       online-users
       daily-rewards(v-if="user")
     nav.desktop-nav(aria-label="Основная навигация")
-      router-link.nav-item(v-for="link in links" :key="link.to" :to="link.to" :class="{'account-link': link.account, 'section-active': activeSection === link.to}" :aria-current="activeSection === link.to ? 'page' : undefined" :aria-label="link.title" :title="link.title")
+      router-link.nav-item(v-for="link in links" :key="link.to" :to="link.to" :class="{'account-link': link.account, 'section-active': activeSection === link.to}" :aria-current="activeSection === link.to ? 'page' : undefined" :aria-label="link.title" :title="link.title" @click="menuOpen = false")
         font-awesome-icon(:icon="link.icon" aria-hidden="true")
         span.nav-label {{ link.title }}
       router-link.nav-item.nav-logout(v-if="user" to="/users/logout" aria-label="Выйти" title="Выйти")
@@ -72,9 +80,6 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
         span.nav-label Выйти
     a.nav-item.telegram-channel(href="https://t.me/+L6PZEybLah8xYWQy" target="_blank" rel="noopener noreferrer" title="Канал Ablakin в Telegram" aria-label="Канал Ablakin в Telegram")
       font-awesome-icon(:icon="faTelegram" aria-hidden="true")
-    router-link.menu-profile(v-if="user" to="/users/profile")
-      font-awesome-icon(icon="user" aria-hidden="true")
-      span {{ user.username }}
 </template>
 <style scoped lang="scss">
 .site-header { position: sticky; top: 0; z-index: 50; background: var(--bg-surface); border-bottom: 1px solid var(--border); }
@@ -95,19 +100,31 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
 .nav-label { display: none; }
 .desktop-nav .nav-item { justify-content: center; min-width: 2.75rem; border-radius: var(--control-radius); padding-inline: .5rem; white-space: nowrap; font-size: .875rem; }
 .desktop-nav svg { width: 1rem; flex-shrink: 0; font-size: 1rem; }
-.desktop-nav .nav-item:nth-of-type(n+6), .desktop-nav .nav-logout { display: none; }
 .desktop-nav .section-active { color: var(--primary); background: var(--primary-soft); }
 .nav-account { min-width: 0; flex: 1; justify-content: flex-end; margin-left: auto; }
 .guest-actions { justify-content: flex-end; }
 .guest-actions .nav-item { color: var(--text); }
 .nav-toggle { display: inline-grid; place-items: center; flex: 0 0 2.75rem; width: 2.75rem; height: 2.75rem; padding: 0; border: 1px solid transparent; border-radius: .5rem; color: var(--text-muted); background: transparent; cursor: pointer; }
 .nav-toggle:hover, .nav-toggle[aria-expanded='true'] { color: var(--primary); background: var(--primary-soft); }
-.menu-profile { display: none; min-width: 0; min-height: 2.75rem; align-items: center; gap: .5rem; font-size: .8125rem; overflow-wrap: anywhere; }
 .menu-open .desktop-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); width: 100%; }
 .menu-open .desktop-nav .nav-item { display: flex; justify-content: flex-start; padding-inline: .25rem; white-space: normal; }
 .menu-open .nav-label { display: inline; }
 .menu-open .header-utilities { display: flex; order: 2; margin-right: auto; }
-.menu-open .menu-profile { display: inline-flex; order: 3; }
+@media (max-width: 63.99rem) {
+  .navbar { min-height: 3.5rem; }
+  .compact .navbar { min-height: 2.75rem; padding-block: 0; }
+  .compact .brand-logo { width: 1.5rem; height: 1.5rem; }
+  .site-header:not(.menu-open) .header-nav { display: none; }
+  .menu-open .header-nav {
+    position: absolute; inset: 100% 0 auto; width: 100%; max-width: none;
+    max-height: calc(100dvh - var(--site-header-height, 3.5rem) - var(--mobile-nav-height));
+    overflow-y: auto; overscroll-behavior: contain; padding: .5rem .75rem;
+    background: var(--bg-surface); border-bottom: 1px solid var(--border);
+    box-shadow: 0 .75rem 1rem #0005;
+  }
+  .menu-open .header-utilities { order: 0; }
+  .menu-open .desktop-nav { order: -1; }
+}
 @media (max-width: 47.99rem) {
   .brand { font-size: 1rem; gap: .25rem; flex-shrink: 0; }
   .brand-logo { width: 2rem; height: 2rem; }
@@ -115,9 +132,8 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
   .navbar, .nav-account, .guest-actions { gap: .25rem; }
   .guest-actions .nav-item { padding: .5rem; justify-content: center; min-width: 2.75rem; }
   .guest-actions .nav-item span { display: none; }
-  .compact .navbar { flex-wrap: nowrap; }
-  .compact .navbar > .nav-account { flex-basis: auto; }
 }
+@media (max-width: 21.99rem) { .signed-in .brand { display: none; } }
 @media (min-width: 64rem) {
   .navbar { min-height: 3.75rem; }
   .brand-logo { width: 2.5rem; height: 2.5rem; }
@@ -125,7 +141,6 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
   .header-utilities { display: flex; }
   .desktop-nav { flex-wrap: wrap; gap: .25rem; }
   .site-header:not(.menu-open) .nav-logout span { display: none; }
-  .desktop-nav .nav-item:nth-of-type(n+6), .desktop-nav .nav-logout { display: inline-flex; }
   .site-header:not(.compact):not(.menu-open) .nav-toggle { display: none; }
   [data-design=columns] .site-header:not(.menu-open) .desktop-nav {
     flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
@@ -147,12 +162,5 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
 @media (min-width: 64rem) and (max-width: 74.99rem) {
   .site-header:not(.menu-open) .desktop-nav .nav-item { font-size: .8125rem; gap: .25rem; }
   [data-design=compact] .site-header:not(.menu-open) .nav-label { display: none; }
-}
-@media (max-width: 30rem) {
-  .navbar:has(.account-overview.wide) {
-    display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 2.75rem);
-    .nav-account { display: contents; }
-    .brand-name { display: inline; }
-  }
 }
 </style>
