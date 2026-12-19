@@ -13,7 +13,7 @@ defineProps<{ pageTitle: string; extraLinks?: { link: string; title: string; ico
     slot
 </template>
 <style scoped lang="scss">
-.page-header { position: relative; margin-top: 1.25rem; padding: 1.125rem 1.25rem; background: var(--bg-surface); border: 1px solid var(--border); border-radius: .5rem; }
+.page-header { position: relative; margin-top: var(--gutter); padding: var(--panel-inset); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--panel-radius); }
 .page-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
 h1 { margin: 0; padding-right: 2.5rem; font-size: clamp(1.5rem, 4vw, 2rem); }
 .tab-links { display: flex; flex-wrap: wrap; gap: .375rem; }

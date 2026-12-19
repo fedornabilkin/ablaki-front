@@ -233,7 +233,7 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
       world-action-bar.recipe-shortcuts(v-if="relatedActions.length && !busy && !pending && !loading" label="Связанные рецепты" :items="relatedActions")
 </template>
 <style scoped>
-.workspace { display: grid; gap: 1rem; max-width: 1320px; padding-block: 1rem 3rem; }
+.workspace { display: grid; gap: var(--gutter); max-width: 1320px; padding-block: var(--gutter) 3rem; }
 .workspace.workspace-embedded { padding-block: 0; }
 .workspace-navigation { min-width: 0; padding: .25rem; border-bottom: 1px solid var(--border); }
 .workspace-layout { display: grid; gap: .75rem; align-items: start; min-width: 0; }

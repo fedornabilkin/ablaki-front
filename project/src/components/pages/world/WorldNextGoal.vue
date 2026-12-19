@@ -27,7 +27,7 @@ app-popover(trigger="click" placement="bottom-end")
     p(v-else) Цели появятся после входа в мир.
 </template>
 <style scoped>
-.next-goal-button { display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 1px solid var(--border); border-radius: .5rem; color: var(--primary); background: var(--bg-surface); cursor: pointer; }
+.next-goal-button { display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 1px solid var(--border); border-radius: var(--control-radius); color: var(--primary); background: var(--bg-surface); cursor: pointer; }
 .next-goal-button:hover { background: var(--primary-soft); }
 .next-goal-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .next-goal { display: grid; gap: .6rem; max-width: 18rem; font-size: .875rem; }.next-goal p { margin: 0; }.next-goal-progress { color: var(--text-muted); }

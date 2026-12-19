@@ -210,10 +210,11 @@ app-dialog(icon="cube" v-model:show="showItem" :title="rawItem?.name" :style="{w
 </template>
 <style scoped lang="scss">
 .recipe-filters { margin-top: .75rem; }
-.workshop:not(.map-mode) { max-width: 1320px; margin-inline: auto; padding: 1.5rem 12px 3rem; gap: 1.25rem; }
-.workshop .workshop-controls { width: 100%; display: grid; gap: 1rem; }
+.workshop:not(.map-mode) { max-width: 1320px; margin-inline: auto; width: calc(100% - 1.5rem); padding: var(--gutter) 0 3rem; gap: var(--gutter); }
+@media (min-width: 48rem) { .workshop:not(.map-mode) { width: calc(100% - 2rem); } }
+.workshop .workshop-controls { width: 100%; display: grid; gap: var(--gutter); }
 .workspace-navigation { display: flex; align-items: start; justify-content: space-between; gap: .75rem; min-width: 0; padding: .25rem; border-bottom: 1px solid var(--border); }
-.workshop:not(.map-mode) .workshop-main { padding: 1.25rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--bg-surface); }
+.workshop:not(.map-mode) .workshop-main { padding: var(--panel-inset); border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--bg-surface); }
 .workshop.map-mode { max-width: none; margin-inline: 0; }
 .workshop.map-mode .workshop-controls { width: min(960px, calc(100% - var(--recipe-width) - 36px)); }
 .workshop .skill-icon, .workshop .item-heading svg { color: var(--text-muted); }
@@ -221,11 +222,11 @@ app-dialog(icon="cube" v-model:show="showItem" :title="rawItem?.name" :style="{w
 .list-recipe > a:last-child { display: inline-flex; align-self: start; margin-top: auto; min-height: 2.75rem; align-items: center; padding: .45rem .65rem; border: 1px solid var(--border); border-radius: .4rem; }
 .list-recipe > a:last-child:hover { border-color: var(--primary); background: var(--primary-soft); }
 .history-table { margin-top: 1.25rem; }
-@media(max-width: 760px) { .workshop.map-mode .workshop-controls { width: 100%; }.workshop:not(.map-mode) .workshop-main { padding: 1rem; }.workshop .item-grid { gap: .65rem; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media(max-width: 760px) { .workshop.map-mode .workshop-controls { width: 100%; }.workshop .item-grid { gap: .65rem; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .workshop:has(.workshop-main > .workshop-content), .workshop:has(.workshop-main > .craft-inventory) { max-width: 1320px; margin-inline: auto; }
 .workshop:not(:has(.skills)) .workshop-main { grid-column: 1 / 4; }
 .workshop-intro > a { grid-column: 1 / -1; }
-.workshop .workshop-intro { grid-template-columns: minmax(0, 1fr); border-radius: .8rem; }
+.workshop .workshop-intro { grid-template-columns: minmax(0, 1fr); border-radius: var(--panel-radius); }
 .workshop { --sidebar-width: 180px; --recipe-width: 340px; position: relative; width: 100%; padding: 0 12px 12px; box-sizing: border-box; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--recipe-width); gap: 12px; align-items: start; }
 .workshop.map-mode { height: var(--map-height); min-height: 360px; overflow: hidden; display: block; }
 .map-stage { position: absolute; inset: 0; }

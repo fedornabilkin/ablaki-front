@@ -31,6 +31,6 @@ const { error, pending, busy } = command;
   world-storage-panel(v-else :revision="revision" :node-id="nodeId" :storage-id="storageId" :session="session" :writable="true" :command="command")
 </template>
 <style scoped>
-.world-storage-page { display: grid; gap: 1rem; padding-block: 1rem 3rem; max-width: 1320px; }
+.world-storage-page { display: grid; gap: var(--gutter); padding-block: var(--gutter) 3rem; max-width: 1320px; }
 @media(max-width: 47.99rem) { .world-storage-page > :deep(.world-storage) { margin-inline: -.75rem; } }
 </style>

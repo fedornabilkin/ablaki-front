@@ -297,16 +297,20 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
         rect(:width="width" :height="height" :fill="`url(#world-grid-${node.id})`")
         g(v-for="cell in gridCells" :key="key(cell)" :transform="`translate(${position(cell).x},${position(cell).y})`" class="map-cell")
           rect(:width="size" :height="size" :class="visibleState(cell) === 'closed' ? 'map-fog' : `map-${visibleState(cell)}`" :fill="visibleState(cell) === 'closed' ? `url(#world-fog-${node.id})` : undefined")
-          g(v-if="state(cell) === 'discovered' && !occupied(cell)" :transform="`translate(${size - 45}, 2)`")
-            font-awesome-icon(icon="coins" :x="0" :y="4" :width="10" :height="10" aria-hidden="true")
-            text(x="40" y="13" text-anchor="end" class="map-price") {{ cellPrice(cell) }}
-          font-awesome-icon(v-if="canExploreCell(cell)" icon="compass" :x="size / 2 - 10" y="12" width="20" height="20" aria-label="Можно исследовать")
-          text(v-if="!occupied(cell)" :x="size / 2" y="49" text-anchor="middle" class="map-cell-status") {{ state(cell) === 'open' ? 'Свободно' : state(cell) === 'discovered' ? 'К покупке' : '' }}
-          text(v-if="!occupied(cell)" x="6" :y="size - 7" class="map-coordinate") {{ cell.x }}, {{ cell.y }}
+          template(v-if="!occupied(cell)")
+            title Ячейка {{ cell.x }}, {{ cell.y }}{{ state(cell) === 'open' ? ' · Свободно' : '' }}
+            path.map-free(v-if="state(cell) === 'open'" :transform="`translate(${size / 2} ${size / 2})`" d="M-5 0H5 M0 -5V5")
+            template(v-else-if="state(cell) === 'discovered'")
+              g(:transform="`translate(${size - 45}, 2)`")
+                font-awesome-icon(icon="coins" :x="0" :y="4" :width="10" :height="10" aria-hidden="true")
+                text(x="40" y="13" text-anchor="end" class="map-price") {{ cellPrice(cell) }}
+              text(:x="size / 2" y="49" text-anchor="middle" class="map-cell-status") К покупке
+            font-awesome-icon(v-else-if="canExploreCell(cell)" icon="compass" :x="size / 2 - 10" y="12" width="20" height="20" aria-label="Можно исследовать")
+            text(x="6" :y="size - 7" class="map-coordinate") {{ cell.x }}, {{ cell.y }}
+          title(v-else) Ячейка {{ cell.x }}, {{ cell.y }}
           rect.map-equipment-surface(v-if="equipment(cell)" x="3" y="3" :width="size - 6" :height="size - 6" rx="6")
           font-awesome-icon.map-equipment-icon(v-if="equipment(cell)" :icon="equipment(cell)?.icon || 'cube'" x="32" y="16" width="24" height="24" aria-hidden="true")
           text(v-if="equipment(cell)" :x="size / 2" y="57" text-anchor="middle" class="map-object-label map-equipment-label") {{ (equipment(cell)?.name || 'Предмет').slice(0, 12) }}
-          title Ячейка {{ cell.x }}, {{ cell.y }}
         rect(v-for="cell in selected" :key="`selected-${key(cell)}`" :x="position(cell).x + 2" :y="position(cell).y + 2" :width="size - 4" :height="size - 4" class="map-selected")
         polygon(v-for="child in nodes.filter(n => n.footprint)" :key="`shape-${child.id}`" :points="polygon(child)" class="map-footprint" :class="{ locked: lockedBed(child) }" @click.stop="selectNode(child, $event)" @dblclick.stop="openNode(child)")
         g(v-for="child in nodes" :key="child.id" :transform="`translate(${position(child.coordinates).x},${position(child.coordinates).y})`" class="map-object" :class="{ owned: child.owned_by_me, campsite: myCampsite(child), locked: lockedBed(child), active: selected.some(p => occupiesCell(child, p)) }" role="button" tabindex="0" :aria-label="`${nodeLabels[child.type]}: ${child.label}${myCampsite(child) ? '. Ваша стоянка' : ''}${lockedBed(child) ? '. Закрыта' : statuses[child.status] ? '. ' + statuses[child.status] : ''}`" @click.stop="selectNode(child, $event)" @dblclick.stop="openNode(child)" @keydown.enter.stop="openNode(child)" @keydown.space.prevent.stop="selectNode(child)" @dragover.prevent @drop.prevent.stop="dropSeed($event, child)")
@@ -395,15 +399,15 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .map-cultivation { padding-top: .75rem; border-top: 1px solid var(--border); }.map-predecessor-notice { font-size: .8rem; color: var(--text-muted); }
 .world-map-owner { grid-row: 1; justify-self: start; font-size: .8125rem; }
 .world-map-window { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); }.map-opening-indicator { position: absolute; z-index: 2; top: .65rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; padding: .6rem .9rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); color: var(--text); box-shadow: 0 4px 16px #0003; white-space: nowrap; pointer-events: none; }
-.map-cell-information :deep(.map-selection-help) { position: absolute; right: 0; top: 0; }.map-cell-information:has(.map-selection-help) { padding-right: 1.8rem; }
-.world-map-layout { display: grid; gap: .75rem; align-items: start; min-width: 0; }
-.world-map-side { display: grid; gap: .75rem; min-width: 0; }
-.world-map-catalog { min-width: 0; padding: .85rem; border-block: 1px solid var(--border); background: var(--bg-surface); }
+.map-cell-information :deep(.map-selection-help) { position: absolute; right: 0; top: 0; }.map-cell-information:has(.map-selection-help) { padding-right: 2.75rem; min-height: 2.75rem; align-items: center; }
+.world-map-layout { display: grid; gap: var(--gutter); align-items: start; min-width: 0; }
+.world-map-side { display: grid; gap: var(--gutter); min-width: 0; }
+.world-map-catalog { min-width: 0; padding: var(--panel-inset); border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--bg-surface); }
 .map-cell-actions { display: grid; gap: .75rem; min-width: 0; }
 .map-cell-actions h4 { margin: 0; }
 .world-map-main { min-width: 0; display: grid; gap: .65rem; }
-.world-map-window { height: auto; aspect-ratio: 1; max-height: 32rem; padding: .5rem; border-block: 1px solid var(--border); background: linear-gradient(145deg, var(--bg-base), var(--bg-surface)); overflow: hidden; }
-.world-map-shortcuts { padding-inline: .75rem; }
+.world-map-window { height: auto; aspect-ratio: 1; max-height: 32rem; padding: .5rem; border: 1px solid var(--border); border-radius: var(--panel-radius); background: linear-gradient(145deg, var(--bg-base), var(--bg-surface)); overflow: hidden; }
+
 .world-map-board { grid-row: 2; min-height: 0; display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; user-select: none; }
 .world-map-board:focus, .map-object:focus { outline: none; }
 .world-map-board:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
@@ -423,7 +427,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .map-grid { fill: none; stroke: var(--border); stroke-width: 1; }
 .map-fog-stripe { stroke: var(--text-muted); stroke-opacity: .06; stroke-width: 3; }
 .map-coordinate { fill: var(--text-muted); font-size: 10px; }
-.map-cell { pointer-events: none; }
+.map-free { stroke: var(--primary); stroke-opacity: .45; stroke-width: 1.5; }
 .map-open { fill: color-mix(in srgb, var(--primary) 9%, var(--bg-surface)); stroke: color-mix(in srgb, var(--primary) 20%, var(--border)); }
 .map-discovered { fill: var(--bg-surface); stroke: var(--border); }
 .map-price { fill: var(--primary); font-size: 12px; font-weight: 700; }
@@ -445,7 +449,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .map-equipment-label { fill: white; }
 .world-map-hint { margin: .55rem 0; color: var(--text-muted); font-size: .8rem; }
 .world-map-inspector { font-size: .875rem; position: relative; }
-@media(max-width: 47.99rem) { .world-map-inspector { border-inline: 0; border-radius: 0; } }
+
 .map-cell-actions > .n-button { justify-self: start; max-width: 100%; }
 .map-cell-information { position: relative; display: grid; gap: .75rem; min-width: 0; }
 .world-inspector-close:hover { background: var(--primary-soft); color: var(--primary-hover); }
@@ -463,9 +467,8 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .map-object.campsite > rect { fill: #1d4336; stroke: #8bd2ae; stroke-width: 3; }
 .map-object.campsite { color: #b8f0d1; }.map-home-label { fill: #b8f0d1; font-size: 10px; font-weight: 700; }
 @media(min-width: 48rem) {
-  .world-map-layout { grid-template-columns: minmax(0, 1.65fr) minmax(18rem, 1fr); gap: 1rem; }
-  .world-map-window { height: clamp(22rem, 56vh, 34rem); aspect-ratio: auto; border: 1px solid var(--border); border-radius: .65rem; }
-  .world-map-inspector, .world-map-catalog { border: 1px solid var(--border); border-radius: .65rem; }
-  .world-map-shortcuts { padding-inline: 0; }
+  .world-map-layout { grid-template-columns: minmax(0, 1.65fr) minmax(18rem, 1fr); }
+  .world-map-window { height: clamp(22rem, 56vh, 34rem); aspect-ratio: auto; }
+  [data-design=compact] .world-map-layout { grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr); }
 }
 </style>

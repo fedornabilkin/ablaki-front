@@ -31,16 +31,18 @@ const items = computed(() => {
   if (section) return [{ title: 'Мир', to: '/world' }, { title: 'Мастерская', to: '/world/workspace' }, { title: section.title }];
   const nodes = nodePage.value && (route.params.id === undefined || Number(route.params.id) === world.node?.id) ? world.breadcrumbs : navigation.value;
   const path = nodes.map((node, index) => ({ title: node.label, to: nodePage.value && index === nodes.length - 1 ? undefined : `/world/nodes/${node.id}` }));
-  if (!nodePage.value) path.push({ title: ({ workspace: 'Изготовление', storage: 'Хранилище', recovery: 'Восстановление вещей', equipment: 'Оборудование' } as Record<string, string>)[route.path.split('/')[2]] ?? 'Объект', to: undefined });
+  if (!nodePage.value) path.push({ title: ({ workspace: 'Изготовление', storage: 'Хранилище', character: 'Персонаж', recovery: 'Восстановление вещей', equipment: 'Оборудование' } as Record<string, string>)[route.path.split('/')[2]] ?? 'Объект', to: undefined });
   return path;
 });
 </script>
 <template lang="pug">
-nav.breadcrumbs.container(v-if="items.length" :class="{ 'breadcrumbs--world': worldSection }" aria-label="Хлебные крошки")
+nav.breadcrumbs.container(v-if="items.length > 1" :class="{ 'breadcrumbs--world': worldSection }" aria-label="Хлебные крошки")
   ol
     li(v-for="(item, index) in items" :key="index")
       font-awesome-icon.separator(v-if="index" icon="chevron-right" aria-hidden="true")
-      router-link(v-if="item.to" :to="item.to" :title="item.title") {{ item.title }}
+      router-link(v-if="item.to" :to="item.to" :title="item.title" :aria-label="item.title")
+        font-awesome-icon(v-if="item.to === '/'" icon="house" aria-hidden="true")
+        template(v-else) {{ item.title }}
       span(v-else aria-current="page") {{ item.title }}
 </template>
 <style scoped>

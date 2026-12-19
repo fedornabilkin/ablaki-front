@@ -9,5 +9,11 @@ n-button.action-button(:aria-label="label" :title="label")
   span.action-label {{ label }}
 </template>
 <style scoped>
-@media (max-width: 47.99rem) { .action-label { display: none; } .action-button :deep(.n-button__icon) { margin: 0; } }
+@mixin icon-only {
+  .action-label { display: none; }
+  .action-button { min-width: 2.75rem; padding-inline: .5rem; }
+  .action-button :deep(.n-button__icon) { margin: 0; }
+}
+@media (max-width: 47.99rem) { @include icon-only; }
+[data-design=compact] { @include icon-only; }
 </style>

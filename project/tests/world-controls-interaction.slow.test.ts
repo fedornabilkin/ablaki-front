@@ -891,6 +891,15 @@ describe('map controls', () => {
     selection.value = []; await flushView(); response.resolve({ payment: { total: '10.0000' }, quote }); await flushView();
     expect(mocks.runner.submit).not.toHaveBeenCalled();
   });
+  it('marks empty open cells with a symbol and keeps the coordinates and state in the hint', async () => {
+    const view = mount(WorldMap, () => ({ node, session: 1, writable: true, command: mocks.runner, selection: [],
+      map: { node_id: 1, items: [], cells: [{ x: 1, y: 0, state: 'open' }, { x: 0, y: 1, state: 'discovered' }], can_expand: false } }));
+    await flushView();
+    expect(findView(view.root, n => n.tag === 'path' && n.props.class === 'map-free')).toBeDefined();
+    expect(findView(view.root, n => n.tag === 'title' && viewText(n).includes('Ячейка 1, 0 · Свободно'))).toBeDefined();
+    expect(findView(view.root, n => n.tag === 'text' && viewText(n).includes('Свободно'))).toBeUndefined();
+    expect(findView(view.root, n => n.tag === 'text' && viewText(n).includes('К покупке'))).toBeDefined();
+  });
   it('researches a batch and requires enough elixirs for every cell above the current level', async () => {
     const elixirs = ref(1), selection = [{ x: 1, y: 1 }, { x: 2, y: 0 }, { x: -2, y: 0 }];
     mocks.mapPreview.mockResolvedValue({ ...quote, terms: { price: '0.0000', elixir_quantity: 2 } });

@@ -3,6 +3,7 @@ import { h, ref } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { useNotificationInbox } from '../src/store/notificationInbox';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
+import DesignSwitcher from '../src/components/navbar/DesignSwitcher.vue';
 import NavBar from '../src/components/navbar/NavBar.vue';
 import OnlineUsers from '../src/components/navbar/OnlineUsers.vue';
 import DailyRewards from '../src/components/navbar/DailyRewards.vue';
@@ -31,6 +32,7 @@ vi.mock('../src/hooks/useDailyRewards', () => ({ useDailyRewards: () => ({ avail
 vi.mock('../src/services/worldSocket', () => ({ subscribeSocket: mocks.subscribe }));
 vi.mock('../src/services/api/portal', () => ({ onlineUsers: mocks.users, errorText: () => 'Ошибка' }));
 vi.mock('../src/services/api/header', async importOriginal => ({ ...await importOriginal<typeof import('../src/services/api/header')>(), onlineCount: mocks.count, heartbeat: mocks.heartbeat }));
+clientView(DesignSwitcher, 'components/navbar/DesignSwitcher.vue');
 clientView(NavBar, 'components/navbar/NavBar.vue');
 clientView(OnlineUsers, 'components/navbar/OnlineUsers.vue');
 clientView(DailyRewards, 'components/navbar/DailyRewards.vue');
@@ -168,4 +170,23 @@ it('clears the socket count on disconnect and performs no periodic online HTTP r
   expect(mocks.heartbeat).not.toHaveBeenCalled();
   subscription[2]({ count: 2, windowSeconds: 300 }); await flushView();
   expect(viewText(view.root)).toContain('2');
+});
+
+it('switches among three designs in the header without navigating or remounting the app', async () => {
+  const setItem = vi.fn();
+  vi.stubGlobal('localStorage', { setItem });
+  const view = mountView(NavBar); app = view.app;
+  const trigger = () => findView(view.root, n => n.props['aria-label'] === 'Дизайн')!;
+  const option = (name: string) => findView(view.root, n => n.tag === 'button' && viewText(n).includes(name))!;
+  for (const [name, id] of [['Компактный', 'compact'], ['Колонки', 'columns'], ['Панорама', 'panorama']]) {
+    expect(trigger().props['aria-expanded']).toBe(false);
+    trigger().props.onClick(); await flushView();
+    expect(option(name).props['aria-pressed']).toBe(false);
+    option(name).props.onClick(); await flushView();
+    expect(setItem).toHaveBeenLastCalledWith('ablakin.design', id);
+    expect(trigger().props['aria-expanded']).toBe(false);
+    trigger().props.onClick(); await flushView();
+    expect(option(name).props['aria-pressed']).toBe(true);
+    option(name).props.onClick(); await flushView();
+  }
 });
