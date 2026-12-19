@@ -171,13 +171,27 @@ else
 fi
 
 publish_release() {
-  source_dir="$1"
+  local source_dir="$1" file name
+  local -a filters=('--exclude=.well-known/')
+  # Publish lazy chunks before index.html can point at them. Protect exactly
+  # the previous bundle on activation, without changing either release on disk.
+  if [[ -d "$source_dir/assets" ]]; then
+    rsync --archive --checksum --delay-updates "$source_dir/assets" "$web_root/" || return 1
+  fi
+  if [[ "$source_dir" = "$release" && -n "${previous_sha:-}" ]]; then
+    for file in "$previous_release"/assets/*; do
+      name=${file##*/}
+      if [[ -f "$file" && ! -L "$file" && "$name" =~ ^[A-Za-z0-9._-]+\.(js|css)$ ]]; then
+        filters+=("--filter=protect /assets/$name")
+      fi
+    done
+  fi
   rsync \
     --archive \
     --checksum \
     --delete-after \
     --delay-updates \
-    --exclude='.well-known/' \
+    "${filters[@]}" \
     "$source_dir/" \
     "$web_root/"
 }

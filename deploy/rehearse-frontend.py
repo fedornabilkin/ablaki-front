@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise the actual activation script with a loopback web root and a missing public JS file."""
+"""Exercise rollback and lazy loading across consecutive releases on loopback."""
 import hashlib
+import http.client
 import http.server
 import os
 from pathlib import Path
@@ -46,6 +47,7 @@ def rehearsal():
                 (src/'assets').mkdir(parents=True)
                 (src/'index.html').write_text(f'<script type="module" src="/assets/{asset}.js"></script>')
                 (src/'assets'/f'{asset}.js').write_text(f'console.log("{asset}")')
+                (src/'assets'/f'world-{asset}.css').write_text(f'/* {asset} */')
                 (src/'deploy-version.txt').write_text(sha+'\n')
                 # SHA markers have identical length. Reproduce same-second timestamps too.
                 for file in [src/'index.html', src/'deploy-version.txt']:
@@ -73,6 +75,24 @@ def rehearsal():
             if (web/'assets/broken.js').exists() or (web/'assets/good.js').read_text() != 'console.log("good")':
                 raise RuntimeError('Restored asset content differs')
             print(f'PASS isolated test-host rollback in {time.monotonic()-start:.2f}s; previous version and assets restored')
+
+            # A tab opened on the prior release may visit the map for the first time after activation.
+            second = activate('c'*40, 'second', old)
+            if second.returncode:
+                raise RuntimeError(second.stderr)
+            for path, content in [('good.js', b'console.log("good")'), ('world-good.css', b'/* good */')]:
+                client = http.client.HTTPConnection('127.0.0.1', site.server_port, timeout=5)
+                client.request('GET', '/assets/'+path)
+                response = client.getresponse()
+                if response.status != 200 or response.read() != content:
+                    raise RuntimeError('Previously opened tab lost '+path)
+                client.close()
+            third = activate('d'*40, 'third', 'c'*40)
+            if third.returncode:
+                raise RuntimeError(third.stderr)
+            if (web/'assets/good.js').exists() or (web/'assets/world-good.css').exists() or not (web/'assets/second.js').is_file():
+                raise RuntimeError('Expected only current and previous bundles in the public directory')
+            print('PASS previous lazy bundles remain available for one release')
         finally:
             site.shutdown()
             site.server_close()
