@@ -1,8 +1,8 @@
 import { ref } from 'vue';
 
 export const designs = [
-  { id: 'panorama', name: 'Панорама', detail: 'Пейзаж и просторные карточки' },
   { id: 'compact', name: 'Компактный', detail: 'Иконки и плотные списки' },
+  { id: 'panorama', name: 'Панорама', detail: 'Пейзаж и просторные карточки' },
   { id: 'columns', name: 'Колонки', detail: 'Боковая лента на широком экране' },
 ] as const;
 export type Design = typeof designs[number]['id'];

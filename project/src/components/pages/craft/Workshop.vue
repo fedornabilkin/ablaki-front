@@ -228,7 +228,7 @@ app-dialog(icon="cube" v-model:show="showItem" :title="rawItem?.name" :style="{w
 .workshop-intro > a { grid-column: 1 / -1; }
 .workshop .workshop-intro { grid-template-columns: minmax(0, 1fr); border-radius: var(--panel-radius); }
 .workshop { --sidebar-width: 180px; --recipe-width: 340px; position: relative; width: 100%; padding: 0 12px 12px; box-sizing: border-box; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--recipe-width); gap: 12px; align-items: start; }
-.workshop.map-mode { height: var(--map-height); min-height: 360px; overflow: hidden; display: block; }
+.workshop.map-mode { height: calc(var(--map-height) - var(--mobile-nav-height)); min-height: 360px; overflow: hidden; display: block; }
 .map-stage { position: absolute; inset: 0; }
 .skill-numbers { display: flex; gap: .3rem; }
 .workshop-controls { grid-column: 1 / 4; grid-row: 1; min-width: 0; width: min(960px, 100%); }

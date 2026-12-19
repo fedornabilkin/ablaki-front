@@ -42,10 +42,6 @@ small { color: var(--text-muted); margin-top: .25rem; font-size: .8125rem; line-
 .panorama span:nth-child(2) { grid-column: 1 / -1; background: linear-gradient(110deg, var(--border), var(--primary)); }
 .columns span:nth-child(3) { grid-row: span 2; background: var(--primary); }
 .compact { grid-template-columns: 1fr; grid-template-rows: 4px repeat(3, 1fr); }
-@media (max-width: 47.99rem) {
-  .design-trigger { padding: 0; }
-  .design-trigger span { display: none; }
-}
 @media (max-width: 23rem) {
   .preview { width: 3rem; height: 2.5rem; }
   .choice { padding: .5rem; gap: .5rem; }

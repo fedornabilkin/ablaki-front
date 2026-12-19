@@ -141,6 +141,20 @@ it('opens the website-specific Telegram invite in a separate tab', async () => {
   expect(channel?.children[0].props.icon.iconName).toBe('telegram');
 });
 
+it('can open the collapsed navigation after scrolling and closes it on section selection', async () => {
+  window.scrollY = 300;
+  const view = mountView(NavBar); app = view.app; await flushView();
+  const toggle = findView(view.root, n => n.props['aria-controls'] === 'site-navigation')!;
+  const menu = findView(view.root, n => n.props.id === 'site-navigation')!;
+  expect(toggle.props['aria-expanded']).toBe(false);
+  toggle.props.onClick(); await flushView();
+  expect(toggle.props['aria-expanded']).toBe(true);
+  expect(menu.style.display).toBe('');
+  findView(menu, n => n.props.to === '/world')!.props.onClick(); await flushView();
+  expect(toggle.props['aria-expanded']).toBe(false);
+  expect(menu.style.display).toBe('none');
+});
+
 it('keeps online and bonus mounted through compact-header scroll changes and opens online without navigation', async () => {
   const view = mountView(NavBar); app = view.app; await flushView();
   const online = () => findView(view.root, node => node.tag === 'button' && node.props.title === 'Пользователи онлайн')!;
@@ -148,6 +162,7 @@ it('keeps online and bonus mounted through compact-header scroll changes and ope
   const firstOnline = online(), firstBonus = bonus(); expect(firstBonus).toBeDefined();
   const menu = findView(view.root, node => node.props.id === 'site-navigation')!;
   expect(menu).toBeDefined();
+  expect(findView(view.root, n => n.props['aria-label'] === 'Дизайн')).toBeUndefined();
   expect(firstOnline.props.href).toBeUndefined(); expect(viewText(firstOnline)).toContain('5');
   const scroll = () => vi.mocked(window.addEventListener).mock.calls.filter(call => call[0] === 'scroll').forEach(call => (call[1] as () => void)());
   for (const y of [300, 0, 400, 0]) { window.scrollY = y; scroll(); await flushView(); expect(findView(view.root, node => node.props.id === 'site-navigation')).toBe(menu); expect(menu.style.display).toBe(y ? 'none' : ''); }
@@ -172,13 +187,13 @@ it('clears the socket count on disconnect and performs no periodic online HTTP r
   expect(viewText(view.root)).toContain('2');
 });
 
-it('switches among three designs in the header without navigating or remounting the app', async () => {
+it('switches among three designs without navigating or remounting the app', async () => {
   const setItem = vi.fn();
   vi.stubGlobal('localStorage', { setItem });
-  const view = mountView(NavBar); app = view.app;
+  const view = mountView(DesignSwitcher); app = view.app;
   const trigger = () => findView(view.root, n => n.props['aria-label'] === 'Дизайн')!;
   const option = (name: string) => findView(view.root, n => n.tag === 'button' && viewText(n).includes(name))!;
-  for (const [name, id] of [['Компактный', 'compact'], ['Колонки', 'columns'], ['Панорама', 'panorama']]) {
+  for (const [name, id] of [['Колонки', 'columns'], ['Панорама', 'panorama'], ['Компактный', 'compact']]) {
     expect(trigger().props['aria-expanded']).toBe(false);
     trigger().props.onClick(); await flushView();
     expect(option(name).props['aria-pressed']).toBe(false);

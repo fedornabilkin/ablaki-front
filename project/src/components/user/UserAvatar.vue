@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { NAvatar } from 'naive-ui';
 import { field, person, type RecordData } from '@/services/api/portal';
 import { formatAccountNumber } from '@/services/api/header';
-const props = withDefaults(defineProps<{ user: RecordData; online?: boolean; size?: number; showRating?: boolean }>(), { online: undefined, size: 44, showRating: true });
+const props = withDefaults(defineProps<{ user: RecordData; online?: boolean; size?: number; showRating?: boolean; pictureOnly?: boolean }>(), { online: undefined, size: 44, showRating: true });
 const username = computed(() => field(props.user.username));
 const online = computed(() => props.online ?? props.user.is_online === true);
 const avatar = computed(() => {
@@ -16,7 +16,7 @@ const avatar = computed(() => {
   .avatar-picture
     n-avatar(round :size="size" :src="avatar" :img-props="{ alt: '' }") {{ username.slice(0, 1).toLocaleUpperCase('ru') }}
     span.presence-dot(v-if="online" role="img" aria-label="В сети" title="В сети")
-  .user-details
+  .user-details(v-if="!pictureOnly")
     router-link.user-login(:to="'/wall/' + encodeURIComponent(username)") {{ username }}
     span.user-rating(v-if="showRating" :aria-label="'Рейтинг: ' + formatAccountNumber(person(user).rating)" title="Рейтинг")
       font-awesome-icon(icon="star" aria-hidden="true")
