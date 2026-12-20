@@ -1,6 +1,11 @@
 import type { WorldCapabilities, WorldNode } from './types';
 
 export type NodeTab = 'map' | 'workshop' | 'finance';
+export type WorldView = NodeTab | 'build' | 'items' | 'craft';
+
+export function mapToolbarViews(views: readonly WorldView[]) {
+  return views.filter(view => view !== 'finance' && view !== 'craft');
+}
 
 export interface NodeFeatureSet {
   storage: boolean;

@@ -5,7 +5,7 @@ import { watchEffect, nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { apiClient } from '../src/services/httpClient';
 import { useWorldStore } from '../src/store/world';
-import { nodeFeatures, tabForHash, tabsForNode } from '../src/entities/world/nodeLayout';
+import { mapToolbarViews, nodeFeatures, tabForHash, tabsForNode } from '../src/entities/world/nodeLayout';
 import { isWorldCommandPath, parseWorldCommandResult, loadWorldPath, parseWorldNode, parseWorldScreen } from '../src/services/api/world';
 import { loadNights } from '../src/services/api/worldNights';
 import { treeNode } from '../src/entities/world/tree';
@@ -97,6 +97,7 @@ it('uses the same navigation for every world node and adds campsite gameplay tab
   const campsite = { ...node('PLOT', { plot_kind: 'campsite' }), extensions: ['nights'] };
   const campTabs = tabsForNode(campsite, nodeFeatures(campsite, capabilities));
   expect(campTabs).toEqual(['map', 'workshop', 'finance']);
+  expect(mapToolbarViews(['map', 'build', 'items', 'craft', 'workshop', 'finance'])).toEqual(['map', 'build', 'items', 'workshop']);
   expect(tabForHash('#shelter', campTabs)).toBe('map');
   expect(tabForHash('#nights', campTabs)).toBe('map');
   expect(tabForHash('#garden', campTabs)).toBe('map');
