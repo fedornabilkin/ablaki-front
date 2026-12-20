@@ -83,7 +83,7 @@ it('pans only with the active pointer, swallows drag clicks, then allows a fresh
   app.unmount();
 });
 
-it('draws one visible sprite per known cell and never invents scenery, even on an empty map', async () => {
+it('keeps continuous soil under real landmarks and when the map is empty', async () => {
   const camp = parseWorldNode({ id: 21, parent_id: 1, root_id: 1, type: 'PLOT', status: 'active', visibility: 'public',
     child_count: 0, name: 'У ручья', revision: 1, coordinates: { x: 0, y: 1 }, details: { plot_kind: 'campsite' },
     actions: [], permissions: { manage: false, administer: false, storage: false } });
@@ -101,14 +101,16 @@ it('draws one visible sprite per known cell and never invents scenery, even on a
     return found;
   };
   expect(items('button')).toHaveLength(2);
-  expect(items('image')).toHaveLength(1);
+  expect(items('pattern')).toHaveLength(1);
+  expect(items('image')).toHaveLength(2); // soil texture and one known landmark
   expect(viewText(root)).toContain('У ручья');
   expect(viewText(root)).toContain('Неизвестный участок');
   expect(viewText(root)).not.toContain('Закрытый архив');
   markers.clear();
   await flushView();
   expect(items('button')).toHaveLength(0);
-  expect(items('image')).toHaveLength(0);
-  expect(items('use')).toHaveLength(0);
+  expect(items('image')).toHaveLength(1);
+  expect(items('rect')).toHaveLength(1);
+  expect(findView(root, n => n.props.id === 'soil-patch')).toBeDefined();
   app.unmount();
 });
