@@ -5,9 +5,10 @@ import MobileNav from '@/components/navbar/MobileNav.vue';
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
 import NaiveApiRegistrar from '@/components/NaiveApiRegistrar.vue';
 import { themeOverrides } from '@/theme/tokens';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import RequestState from '@/components/RequestState.vue';
 const route = useRoute();
+const showDemos = useRouter().hasRoute('node-demo');
 </script>
 <template lang="pug">
 n-config-provider(:theme="darkTheme" :theme-overrides="themeOverrides" :locale="ruRU" :date-locale="dateRuRU")
@@ -23,11 +24,18 @@ n-config-provider(:theme="darkTheme" :theme-overrides="themeOverrides" :locale="
             .container.page(v-if="!route.matched.length")
               request-state(:loading="true" error="")
             router-view(v-else)
-          footer.site-footer.container Ablakin — каждый день!
-          mobile-nav
+          footer.site-footer.container
+            span Ablakin — каждый день!
+            router-link.demo-link(v-if="showDemos" :to="route.meta.nodeDemo ? '/' : '/demo'")
+              font-awesome-icon(:icon="route.meta.nodeDemo ? 'arrow-left' : 'map'" aria-hidden="true")
+              | {{ route.meta.nodeDemo ? 'На сайт' : 'Демо' }}
+          mobile-nav(v-if="!route.meta.nodeDemo")
 </template>
 <style scoped>
 #content { scroll-margin-top: 13rem; }
+.site-footer { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center; }
+.demo-link { display: inline-flex; gap: .5rem; align-items: center; min-height: 2.75rem; padding: 0 .875rem; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--bg-surface); font-weight: 650; }
+.demo-link:hover { background: var(--primary-soft); }
 </style>
 <style>
 .n-modal { align-self: flex-start !important; margin: 3.5rem auto 1.5rem !important; max-height: calc(100dvh - 5rem); transform-origin: center top !important; }

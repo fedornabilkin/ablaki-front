@@ -11,7 +11,18 @@ vi.mock('../src/components/pages/user/NotificationSettings.vue', () => ({ defaul
 vi.mock('../src/components/pages/user/Notifications.vue', () => ({ default: { name: 'Notifications' } }));
 const router = createRouter({ history: createMemoryHistory(), routes });
 describe('portal route access', () => {
-  it('uses the not-found page for old exchange links and the demo', () => {
+  it('opens only the three public node demos in the test build', () => {
+    expect(router.resolve('/demo').matched[0].redirect).toBe('/demo/settlement');
+    for (const variant of ['settlement', 'workshop', 'islands']) {
+      const route = router.resolve('/demo/' + variant);
+      expect(route.name).toBe('node-demo');
+      expect(route.meta.nodeDemo).toBe(true);
+      expect(route.meta.requiresAuth).toBeUndefined();
+      expect(route.params.variant).toBe(variant);
+    }
+    expect(router.resolve('/demo/unknown').name).toBe('not-found');
+  });
+  it('uses the not-found page for old exchange links and the old city demo', () => {
     for (const url of ['/exchange', '/exchange/my', '/exchange/history?page=2', '/exchange/shop', '/city/demo']) {
       expect(router.resolve(url).name).toBe('not-found');
     }
