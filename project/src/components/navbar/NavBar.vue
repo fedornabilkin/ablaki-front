@@ -49,7 +49,10 @@ onScopeDispose(() => {
   document.removeEventListener('focusin', dismissOutside);
   headerObserver?.disconnect();
 });
-const loginTarget = computed(() => route.path === '/users/login' ? route.fullPath : { path: '/users/login', query: { redirect: route.fullPath } });
+const loginTarget = computed(() => {
+  if (route.name === 'not-found') return '/users/login';
+  return route.path === '/users/login' ? route.fullPath : { path: '/users/login', query: { redirect: route.fullPath } };
+});
 </script>
 <template lang="pug">
 header.site-header(ref="header" :class="{ compact, 'world-section': worldSection, 'menu-open': menuOpen, 'signed-in': user }" @keydown.esc="closeMenu")
@@ -140,30 +143,21 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
 @media (min-width: 64rem) {
   .navbar { min-height: 3.75rem; }
   .brand-logo { width: 2.5rem; height: 2.5rem; }
-  .nav-label { display: inline; }
   .header-utilities { display: flex; }
   .desktop-nav { flex-wrap: wrap; gap: .25rem; }
-  .site-header:not(.menu-open) .nav-logout span { display: none; }
   .site-header:not(.compact):not(.menu-open) .nav-toggle { display: none; }
-  [data-design=columns] .site-header:not(.menu-open) .desktop-nav {
-    flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-    .nav-item { flex-direction: column; gap: .25rem; font-size: .8125rem; padding: .5rem .25rem; }
-    .nav-logout span { display: inline; }
-  }
 }
 @media (min-width: 75rem) {
-  [data-design=compact] .site-header:not(.compact):not(.menu-open) {
+  .site-header:not(.compact):not(.menu-open) {
     display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center;
     column-gap: .75rem; padding: .5rem max(1rem, (100% - 73.75rem) / 2);
     &.world-section { padding-inline: max(1rem, (100% - 82.5rem) / 2); }
     .navbar { display: contents; }
     .nav-account { grid-column: 3; grid-row: 1; max-width: 100%; }
     .header-nav { grid-column: 2; grid-row: 1; padding: 0; border: 0; width: auto; }
-    .nav-label { display: none; }
   }
 }
 @media (min-width: 64rem) and (max-width: 74.99rem) {
   .site-header:not(.menu-open) .desktop-nav .nav-item { font-size: .8125rem; gap: .25rem; }
-  [data-design=compact] .site-header:not(.menu-open) .nav-label { display: none; }
 }
 </style>

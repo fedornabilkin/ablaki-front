@@ -14,14 +14,12 @@
     n-button(v-if="checkAvailableBonusEvery()" text @click="addBonus()")
       template(#icon)
         font-awesome-icon.text-warning.jello-horizontal(icon='fa fa-coins')
-    router-link(to='/exchange')
-      n-button(text)
-        app-popover(kind="tooltip" trigger="manual" :show='creditsTooltipAnimation' placement='bottom')
-          template(#trigger)
-            div
-              font-awesome-icon(icon="coins" aria-hidden="true")
-              span {{ roundCredits(user.person.credit) }}
-          | {{ creditsTooltipContent }}
+    app-popover(kind="tooltip" trigger="manual" :show='creditsTooltipAnimation' placement='bottom')
+      template(#trigger)
+        span
+          font-awesome-icon(icon="coins" aria-hidden="true")
+          span {{ roundCredits(user.person.credit) }}
+      | {{ creditsTooltipContent }}
     n-divider(vertical)
 
     n-button(v-if="checkAvailableRatingEvery()" text @click="addRating()")

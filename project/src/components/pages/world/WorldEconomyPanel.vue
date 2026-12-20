@@ -33,7 +33,7 @@ const operations = computed<WorldAction[]>(() => [
   ...(state.value?.unified ? [] : [{ id: 'treasury', label: 'Доходы и выплаты', icon: 'coins', hint: 'Сбор доходов и оплата обязательств объекта.' }]),
   ...(state.value?.branch && (state.value.branch.children || state.value.can_grant) ? [{ id: 'grant', label: 'Передать', icon: 'exchange-alt', hint: 'Передача бюджета дочернему объекту.' }] : []),
   ...(state.value?.balances && (state.value.unified ? state.value.childPolicy : props.canConfigure) ? [{ id: 'policy', label: 'Правила', icon: 'cog', hint: 'Ставка для дочерних объектов.' }] : []),
-].map(item => ({ ...item, iconOnly: true, active: item.id === operation.value })));
+].map(item => ({ ...item, active: item.id === operation.value })));
 watch(operations, items => { if (state.value && !items.some(item => item.id === operation.value)) operation.value = items[0]?.id ?? ''; });
 watch(() => route.hash, hash => { if (hash === '#budget-grant') operation.value = 'grant'; if (hash === '#finance-report') reportOpen.value = true; });
 const { busy, pending } = props.command;

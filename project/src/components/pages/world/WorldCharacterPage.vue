@@ -174,7 +174,6 @@ main.container.character-page
 .character-property-list small { color: var(--text-muted); }
 @media(max-width: 650px) { .character-grid { grid-template-columns: 1fr; } }
 @media(min-width: 64rem) {
-  [data-design=compact] .character-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  [data-design=columns] .character-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .character-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>

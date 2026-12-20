@@ -108,9 +108,8 @@ ol > li { display: grid; grid-template-columns: 1.125rem minmax(0, 1fr); align-i
 ol > li + li { border-top: 1px solid var(--border); }
 ol > li.is-new { background-color: var(--primary-soft); }
 .is-new .event-time { color: var(--primary); }
-.event-story { min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: .9375rem; line-height: 1.5; }
+.event-story { min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: .875rem; line-height: 1.5; }
 .event-time { text-align: center; color: var(--text-muted); cursor: help; font-size: .8125rem; }
-[data-design=compact] .event-story { font-size: .875rem; }
 .world-activity > :is(.n-button, .n-alert, .n-spin) { margin-block: .5rem; }
 @media (prefers-reduced-motion: reduce) { ol > li { transition: none; } }
 p { margin: .75rem 0; }

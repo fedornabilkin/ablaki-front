@@ -223,7 +223,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 </script>
 
 <template lang="pug">
-.container.world-page(:class="{ 'show-map': mapActive }")
+.container.world-page
   app-dialog(:show="workDialog" @update:show="closeWorkDialog" title="Работа на стройке" icon="hammer" :closable="!pauseRunner.busy.value" :mask-closable="!pauseRunner.busy.value" :close-on-esc="!pauseRunner.busy.value")
     p {{ workError || 'Чтобы уйти, приостановите работу.' }}
     p(v-if="pauseRunner.error.value" role="alert") {{ pauseRunner.error.value }}
@@ -353,11 +353,5 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   .world-content-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); }
   .world-storage-card { grid-column: 1 / -1; }
   .world-inline-links { display: flex; flex-wrap: wrap; align-items: center; }
-}
-@media (min-width: 75rem) {
-  [data-design=columns] .world-page.show-map { grid-template-columns: minmax(0, 3fr) minmax(19rem, 1fr); align-items: start; }
-  [data-design=columns] .show-map > * { grid-column: 1 / -1; }
-  [data-design=columns] .show-map > .world-object-tabs { grid-column: 1; }
-  [data-design=columns] .show-map > .world-activity { grid-column: 2; }
 }
 </style>

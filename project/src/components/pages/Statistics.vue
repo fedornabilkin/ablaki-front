@@ -23,7 +23,6 @@ const cards = computed(() => {
     { title: 'Участники', chart: stats.charts?.users, chartLabel: 'Регистрации', rows: [{ label: 'Регистрации', stats: stats.users }, { label: 'Посетили', stats: { total: null, today: stats.visitorsToday, yesterday: null } }] },
     { title: 'Общение', chart: stats.charts?.forum, chartLabel: 'Темы и сообщения', rows: [{ label: 'Темы', stats: stats.forum.themes }, { label: 'Сообщения', stats: stats.forum.comments }, { label: 'Передано кредитов', stats: stats.forum.credits }] },
     { title: 'Передача кредитов', chart: stats.charts?.transfers, chartLabel: 'Передачи', rows: [{ label: 'Передачи', stats: stats.transfers }] },
-    { title: 'Биржа', chart: stats.charts?.exchange, chartLabel: 'Сделки', rows: [{ label: 'Сделки', stats: stats.exchange }] },
   ];
 });
 </script>

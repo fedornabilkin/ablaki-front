@@ -4,7 +4,6 @@ const statistics = { to: '/statistic', title: 'Статистика', icon: 'tro
 
 export const navigation: { to: string; title: string; icon: string; account?: boolean }[] = [
   world, users, statistics,
-  { to: '/exchange', title: 'Биржа', icon: 'exchange-alt' },
   { to: '/balance', title: 'История', icon: 'calendar-days', account: true },
   { to: '/transfer', title: 'Переводы', icon: 'arrow-right', account: true },
   { to: '/users/referrals', title: 'Рефералы', icon: 'link', account: true },

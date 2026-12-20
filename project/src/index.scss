@@ -2,11 +2,11 @@
 * { box-sizing: border-box; }
 html {
   color-scheme: dark;
-  --gutter: 1rem;
-  --panel-inset: 1.25rem;
-  --panel-radius: .75rem;
-  --control-radius: .5rem;
-  --row-inset: .75rem;
+  --gutter: .75rem;
+  --panel-inset: .75rem;
+  --panel-radius: .5rem;
+  --control-radius: .375rem;
+  --row-inset: .5rem;
   --mobile-nav-height: 0px;
   scroll-padding-bottom: var(--mobile-nav-height);
 }
@@ -16,21 +16,8 @@ html {
 @media (max-width: 21.99rem) {
   html { --mobile-nav-height: calc(3rem + env(safe-area-inset-bottom, 0px)); }
 }
-html[data-design=compact] {
-  --gutter: .75rem;
-  --panel-inset: .75rem;
-  --panel-radius: .5rem;
-  --control-radius: .375rem;
-  --row-inset: .5rem;
-}
-html[data-design=columns] {
-  --panel-inset: 1rem;
-  --panel-radius: .5rem;
-  --control-radius: .375rem;
-}
 @media (max-width: 47.99rem) {
-  html, html[data-design=columns] { --gutter: .75rem; --panel-inset: .75rem; }
-  html[data-design=compact] { --gutter: .5rem; }
+  html { --gutter: .5rem; }
 }
 body { margin: 0; background: var(--bg-base); color: var(--text); font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
 #app { min-height: 100vh; padding-bottom: var(--mobile-nav-height); }
@@ -72,7 +59,6 @@ p { margin: 0 0 .75rem; }
 .section-title > svg { width: 1.125rem; flex: none; color: var(--primary); }
 .icon-link { display: inline-grid; place-items: center; width: 2.75rem; min-height: 2.75rem; border-radius: var(--control-radius); color: var(--text-muted); }
 .icon-link:hover { background: var(--primary-soft); color: var(--primary); }
-[data-design=columns] :is(.page-heading, .section-title) { border-inline-start: .1875rem solid var(--primary); padding-left: .75rem; }
 // Existing exchange/auth templates use these layout utilities.
 .row { display: flex; flex-wrap: wrap; gap: 1rem; }
 .row > [class*='col-'] { min-width: 0; width: 100%; }

@@ -3,7 +3,6 @@ import {createPinia} from 'pinia';
 
 import './index.scss';
 import {applyThemeTokens} from './theme/tokens';
-import { currentDesign } from './theme/design';
 import App from './App.vue';
 import {router} from './router';
 import {store} from './store/store';
@@ -15,7 +14,6 @@ import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome'
 const _ = new IconManager()
 
 applyThemeTokens();
-watch(currentDesign, id => { document.documentElement.dataset.design = id; }, { immediate: true, flush: 'sync' });
 const app = createApp(App);
 
 configureApiSession(() => store.getters['auth/token'], () => {
