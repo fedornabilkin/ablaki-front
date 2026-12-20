@@ -82,9 +82,9 @@ request-state(v-if="loading || error" :loading="loading" :error="error" @retry="
 .demo-grid.live(v-else-if="nav")
   .stage
     section.pane.board
-      pan-map(ref="pan" :label="'Карта · ' + nav.node.label" :min-span="3 * spacing" :area="map.area" :focus="focus" v-slot="{ view }")
+      pan-map(ref="pan" :label="'Карта · ' + nav.node.label" :min-span="5 * spacing" :area="map.area" :focus="focus" v-slot="{ view }")
         settlement-scene(:markers="map.markers" :view="view" :selected="chosen?.id" @choose="choose")
-        .empty(v-if="!chosen") На этом уровне нет видимых объектов
+      .empty.note(v-if="!chosen") На этом уровне нет видимых объектов
       .line.locate(v-if="chosen")
         button.sq(aria-label="Предыдущий объект" :disabled="map.entries.length < 2" @click="step(-1)")
           font-awesome-icon(icon="arrow-left" aria-hidden="true")
@@ -134,7 +134,7 @@ mobile-nav
 .world-heading > .line:last-child { flex: none; }
 .world-heading h1, .inspector h2, .inspector .note, .action { overflow-wrap: anywhere; min-width: 0; }
 .world-heading .note { font-size: .75rem; }
-.empty { position: absolute; inset: 44% 10% auto; text-align: center; padding: .8rem; border-radius: var(--control-radius); color: #ffefd7; background: #141313e6; pointer-events: none; }
+.empty { text-align: center; padding: .8rem; }
 .locate { padding: .375rem; }
 .locate button.center { border: 0; flex: 1; background: transparent; }
 .center svg, .places svg, .drag-hint svg { color: var(--primary); }

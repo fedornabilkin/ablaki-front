@@ -25,7 +25,7 @@ describe('settlement projection', () => {
     expect(homeSettlement(parseWorldScreen({ ...data, focus_id: 3 }, null))).toBeNull();
     expect(homeSettlement(parseWorldScreen({ ...data, focus_id: 1 }, null))).toBeNull();
   });
-  it('preserves Cartesian distances and groups coincident sites without losing owners or ids', () => {
+  it('projects both world axes onto diagonals and groups coincident sites without changing world coordinates', () => {
     const result = settlementMap([node(2, -3, 5), { ...node(3, 0, 4), owned_by_me: true },
       { ...node(4, -3, 5), is_here: true }, { ...node(5, 1, 1), status: 'archived' }]);
     expect(result.entries.map(e => e.node.id)).toEqual([2, 3, 4]);
@@ -33,8 +33,9 @@ describe('settlement projection', () => {
     expect(result.markers.size).toBe(2);
     const [left, right] = result.markers.values();
     expect(left.nodes.map(n => n.id)).toEqual([2, 4]);
-    expect(right.x - left.x).toBe(spacing * 3);
-    expect(right.y - left.y).toBe(rowHeight);
+    expect(right.x - left.x).toBe(spacing * 2);
+    expect(right.y - left.y).toBe(rowHeight * 4);
+    expect(result.entries[0].node.coordinates).toEqual({ x: -3, y: 5 });
     expect(visibleMarkers(result.markers, { x: left.x - 100, y: left.y, width: 200, height: 140 })).toEqual([left]);
   });
   it('works on empty and sparse levels without enumerating empty cells', () => {
@@ -42,18 +43,25 @@ describe('settlement projection', () => {
     const result = settlementMap([node(2, -1000000, 0), node(3, 1000000, 0)]);
     expect(result.markers.size).toBe(2);
     expect(result.entries[1].marker.x - result.entries[0].marker.x).toBe(2000000 * spacing);
-    expect(limitView(result.area, { x: -120, y: 9999, width: 490, height: 350 })).toMatchObject({ x: 0, y: result.area.height - 350 });
+    expect(limitView(result.area, { x: -120, y: result.area.height, width: 490, height: 350 })).toMatchObject({ x: 0, y: result.area.height - 350 });
   });
-  it('only paints cells from the server and merges them with their occupants', () => {
+  it('uses unoccupied cells only for camera bounds, leaving the soil bare', () => {
     const result = settlementMap([node(2, 0, 0)], [
-      { x: 0, y: 0, state: 'open' }, { x: 3, y: 1, state: 'discovered' },
+      { x: 0, y: 0, state: 'open' }, { x: 20, y: 1, state: 'discovered' },
     ]);
-    const visible = visibleMarkers(result.markers, { x: 0, y: 0, ...result.area });
-    expect(visible).toMatchObject([
-      { nodes: [], discovered: true },
-      { nodes: [{ id: 2 }], discovered: false },
-    ]);
-    expect(visible[0].x - visible[1].x).toBe(3 * spacing);
+    expect(result.area.width).toBeGreaterThan(21 * spacing);
+    expect(result.markers.size).toBe(1);
+    const marker = result.first!.marker;
+    expect(visibleMarkers(result.markers, { x: marker.x, y: marker.y + rowHeight - 1, width: 10, height: 10 })).toEqual([marker]);
+    expect(visibleMarkers(result.markers, { x: marker.x, y: marker.y + rowHeight + 1, width: 10, height: 10 })).toEqual([]);
+  });
+  it('matches player plots by their server resource, even with custom labels', () => {
+    for (const resource of ['forest', 'meadow', 'stone', 'sand', 'clay', 'water']) {
+      const plot = parseWorldNode({ ...node(3, 0, 0), type: 'PLOT', label: 'Лесной участок', extensions: ['mining'],
+        details: { plot_kind: null, resource_kind: resource === 'water' ? 'water-source' : resource + '-plot' } });
+      expect(landmark(plot)).toBe(resource);
+    }
+    expect(landmark({ ...node(4, 0, 0), type: 'PLOT', label: 'Лесной участок', extensions: ['mining'] })).toBeNull();
   });
   it('distinguishes public resource sites even when they share the mining extension', () => {
     for (const resource of ['forest', 'stone', 'water']) {

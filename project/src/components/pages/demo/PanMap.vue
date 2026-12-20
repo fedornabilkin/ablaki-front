@@ -94,10 +94,10 @@ function arrows(e: KeyboardEvent) {
   slot(:view="view")
 </template>
 <style scoped>
-.pan-map { position: relative; overflow: clip; isolation: isolate; aspect-ratio: 156/136; width: 100%; max-height: 27rem; background: #100e0e; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.pan-map { position: relative; overflow: clip; isolation: isolate; aspect-ratio: 1.08; width: 100%; max-height: 27rem; background: #493426; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .pan-map:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .pan-map.dragging, .pan-map.dragging :deep(*) { cursor: grabbing; }
 .pan-map :deep(button > *), .pan-map :deep(svg) { pointer-events: none; }
-@media (min-width: 60rem) { .pan-map { max-height: none; height: 25.5rem; } }
+@media (min-width: 60rem) { .pan-map { max-height: none; height: 30rem; } }
 @media (max-height: 31rem) { .pan-map { height: 56svh; } }
 </style>

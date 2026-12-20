@@ -54,7 +54,7 @@ export function landmark(node: WorldNode): Landmark | null {
   if (node.type === 'BED') return 'garden';
   if (node.type === 'ROOM') return 'room';
   if (node.type === 'PLOT') {
-    const kind = node.details.plot_kind;
+    const kind = node.details.resource_kind ?? node.details.plot_kind;
     if (kind === 'campsite') return 'camp';
     if (kind === 'square' || kind === 'dump' || kind === 'garden') return kind;
     if (kind === 'forest-plot') return 'forest';
@@ -81,35 +81,35 @@ export function landmark(node: WorldNode): Landmark | null {
   return null;
 }
 
-export const spacing = 156, rowHeight = 136;
-export type Marker = MapPoint & { nodes: WorldNode[]; discovered: boolean };
+// Half-steps of the diamond projection. Keep the world coordinates on the nodes.
+export const spacing = 116, rowHeight = 70;
+export type Marker = MapPoint & { nodes: WorldNode[] };
+function project({ x, y }: MapPoint): MapPoint {
+  return { x: x + y, y: y - x };
+}
 export function settlementMap(items: WorldNode[], ground: WorldMapData['cells'] = []) {
   // The world API has already projected the selected branch into map.items.
   // Leave two cells around the outermost buildings for moving the camera.
   const nodes = items.filter(node => node.status !== 'archived');
-  const { x, y } = nodes[0]?.coordinates ?? ground[0] ?? { x: 0, y: 0 };
+  const { x, y } = project(nodes[0]?.coordinates ?? ground[0] ?? { x: 0, y: 0 });
   let left = x, right = x, top = y, bottom = y;
   function include(p: MapPoint) {
     left = Math.min(left, p.x); right = Math.max(right, p.x);
     top = Math.max(top, p.y); bottom = Math.min(bottom, p.y);
   }
-  for (const cell of ground) include(cell);
-  for (const node of nodes) include(node.coordinates);
+  // Explored cells extend the camera bounds. Bare soil needs no individual markers.
+  for (const cell of ground) include(project(cell));
+  for (const node of nodes) include(project(node.coordinates));
   const span = (range: number, min: number) => Math.max(min, range + 5);
-  const columns = span(right - left, 9), rows = span(top - bottom, 5);
+  const columns = span(right - left, 9), rows = span(top - bottom, 9);
   const area = { width: columns * spacing, height: rows * rowHeight };
   const origin = { minX: left - Math.floor((columns - (right - left)) / 2), maxY: top + Math.floor((rows - (top - bottom)) / 2) };
   const markers = new Map<string, Marker>();
-  function at(point: MapPoint) {
-    const { x, y } = worldToPixel(point, origin, 1);
-    const key = `${x},${y}`;
-    const marker: Marker = markers.get(key) ?? { x: (x + .5) * spacing, y: (y + .5) * rowHeight, nodes: [], discovered: false };
-    markers.set(key, marker);
-    return marker;
-  }
-  for (const cell of ground) at(cell).discovered = cell.state === 'discovered';
   const entries = nodes.map(node => {
-    const marker = at(node.coordinates);
+    const { x, y } = worldToPixel(project(node.coordinates), origin, 1);
+    const key = `${x},${y}`;
+    const marker: Marker = markers.get(key) ?? { x: (x + .5) * spacing, y: (y + .5) * rowHeight, nodes: [] };
+    markers.set(key, marker);
     marker.nodes.push(node);
     return { node, marker, icon: worldMapIcon(node) };
   });
@@ -119,7 +119,8 @@ export function settlementMap(items: WorldNode[], ground: WorldMapData['cells'] 
 
 export function visibleMarkers(markers: Map<string, Marker>, view: View) {
   const visible: Marker[] = [];
-  for (let y = Math.floor(view.y / rowHeight); y < (view.y + view.height) / rowHeight; y++) {
+  // A miniature spans two half-rows. Paint distant objects first.
+  for (let y = Math.floor(view.y / rowHeight - .5); y < (view.y + view.height) / rowHeight + .5; y++) {
     for (let x = Math.floor(view.x / spacing); x < (view.x + view.width) / spacing; x++) {
       const marker = markers.get(`${x},${y}`);
       if (marker) visible.push(marker);

@@ -21,7 +21,7 @@ export function parseWorldNode(value: unknown): WorldNode {
   if (!nodeTypes.includes(row.type as NodeType) || !['public', 'private'].includes(String(row.visibility))) invalid();
   const details: WorldNode['details'] = {};
   for (const [key, entry] of Object.entries(record(row.details))) {
-    if (['building_kind', 'climate', 'settlement_kind', 'plot_kind', 'exposure_class', 'operational_status'].includes(key)) details[key] = entry === null ? null : text(entry, 40);
+    if (['building_kind', 'climate', 'settlement_kind', 'plot_kind', 'resource_kind', 'exposure_class', 'operational_status'].includes(key)) details[key] = entry === null ? null : text(entry, 40);
     else if (key === 'settings_json') details[key] = entry === null ? null : text(entry, 65536);
     else if (key === 'production_enabled' || key === 'repair_active') details[key] = boolean(entry);
     else if (key === 'storage_capacity') details[key] = integer(entry, 0, 100);
