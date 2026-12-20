@@ -1,94 +1,130 @@
+<script lang="ts">
+let nextScene = 0;
+</script>
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { artwork, landmark, rowHeight, spacing, visibleMarkers, type Marker, type View } from '@/entities/demo/settlement';
 import { worldMapIcon } from '@/entities/world/types';
 import buildings from './settlement.webp';
 import resources from './resources.webp';
 import earth from './earth.webp';
 
-const props = defineProps<{ markers: Map<string, Marker>; view: View; selected?: number }>();
+const props = defineProps<{ markers: Map<string, Marker>; view: View; scale: number; selected?: number }>();
 const emit = defineEmits<{ choose: [id: number] }>();
-// Both 4×4 atlases have a two-unit gutter on each side of a 100-unit cell.
-// CSS background positions are relative to the difference in image and box sizes.
-const offset = (index: number) => (index * 100 + 2) * 100 / (400 - 96) + '%';
-function sprite([column, row]: readonly [number, number]) {
-  return {
-    backgroundImage: `url("${row >= 4 ? resources : buildings}")`,
-    backgroundPosition: offset(column) + ' ' + offset(row % 4),
-  };
-}
-function position(marker: Marker) {
-  const { x, y, width, height } = props.view;
-  return {
-    left: (marker.x - x - spacing / 2) * 100 / width + '%', top: (marker.y - y - rowHeight) * 100 / height + '%',
-    width: spacing * 100 / width + '%', height: 2 * rowHeight * 100 / height + '%',
-  };
+const prefix = `settlement-${++nextScene}-`;
+const focused = ref<number>();
+const soil = {
+  ground: '#b5783838', forest: '#334711e8', meadow: '#868c23d6', water: '#253e47cf',
+  stone: '#69676acc', sand: '#d29f59cc', clay: '#a94826bb',
+};
+
+// Shift by whole soil repeats so SVG coordinates stay small even on very sparse maps.
+const tileWidth = 1728, tileHeight = 1056;
+const frame = computed(() => ({
+  x: props.view.x % tileWidth, y: props.view.y % tileHeight, width: props.view.width, height: props.view.height,
+}));
+
+// Measure only displayed captions. SVG text remains in screen pixels after zoom settles.
+const metrics = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+const font = '600 12px Inter, system-ui, sans-serif';
+if (metrics) metrics.font = font;
+function caption(name: string, suffix: string) {
+  const width = (s: string) => metrics?.measureText(s + suffix).width ?? s.length * 7;
+  const max = spacing * Math.max(1, props.scale) - 12;
+  if (width(name) > max) {
+    const chars = Array.from(name);
+    let lo = 0, hi = chars.length;
+    while (lo + 1 < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (width(chars.slice(0, mid).join('') + '…') <= max) lo = mid;
+      else hi = mid;
+    }
+    name = chars.slice(0, lo).join('') + '…';
+  }
+  return { text: name + suffix, width: Math.ceil(width(name)) + 12 };
 }
 const visible = computed(() => visibleMarkers(props.markers, props.view).map(marker => {
   const index = marker.nodes.findIndex(n => n.id === props.selected);
   const node = marker.nodes[Math.max(0, index)];
   const kind = landmark(node);
-  const art = kind && sprite(artwork[kind]);
   const target = marker.nodes[index + 1] ?? marker.nodes[0];
-  return { marker, node, kind, art, active: index >= 0, target };
+  const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
+  const active = index >= 0;
+  const show = props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
+  const x = marker.x - (props.view.x - frame.value.x), y = marker.y - (props.view.y - frame.value.y);
+  return {
+    key: marker.x + ':' + marker.y, x, y, node, kind, active, target,
+    tint: kind && kind in soil ? kind : 'ground',
+    name: node.label + suffix,
+    label: show ? caption(node.label, suffix) : null,
+  };
 }));
+// Crop the two-unit gutter inside the paint server. Unlike a clipped <use>, a
+// patterned rectangle keeps the full atlas out of the marker's focus bounds.
+const patterns = computed(() => Array.from(new Set(visible.value.map(m => m.kind))).flatMap(kind => {
+  if (!kind) return [];
+  const [col, row] = artwork[kind];
+  return [{ kind, image: row >= 4 ? resources : buildings, box: [col * 100 + 2, row % 4 * 100 + 2, 96, 96].join(' ') }];
+}));
+// Delegate interaction to the scene so entering/leaving the viewport doesn't
+// allocate a new set of listeners for each marker.
+function activate(e: KeyboardEvent | MouseEvent) {
+  const button = (e.target as Element).closest<SVGGElement>('.landmark');
+  if (!button) return;
+  if ('key' in e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (e.repeat) return;
+  }
+  emit('choose', Number(button.dataset.targetId));
+}
+function focus(e: FocusEvent) {
+  const button = e.target as SVGGElement;
+  if (button.matches('.landmark:focus-visible')) focused.value = Number(button.dataset.nodeId);
+}
 </script>
 <template lang="pug">
-svg.terrain(v-if="view.width && view.height" :viewBox="[view.x,view.y,view.width,view.height].join(' ')" preserveAspectRatio="none" aria-hidden="true" focusable="false")
+svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, frame.width, frame.height].join(' ')" preserveAspectRatio="none"
+  role="group" tabindex="-1" aria-label="Объекты на карте" @click="activate" @keydown="activate" @focusin="focus" @focusout="focused = undefined")
   defs
-    pattern#settlement-soil(patternUnits="userSpaceOnUse" width="1728" height="1056")
-      image#soil-patch(:href="earth" x="-1" y="-1" width="866" height="530" preserveAspectRatio="none")
-      use(href="#soil-patch" transform="translate(1728 0) scale(-1 1)")
-      use(href="#soil-patch" transform="translate(0 1056) scale(1 -1)")
-      use(href="#soil-patch" transform="translate(1728 1056) scale(-1 -1)")
-  rect(v-bind="view" fill="url(#settlement-soil)")
-button.landmark(v-for="{ marker, node, active, target, art, kind } in visible" :key="marker.x + ':' + marker.y" :style="position(marker)" :class="[kind, { active }]" :aria-pressed="active" :title="node.label" :aria-label="marker.nodes.length > 1 ? node.label + ' ×' + marker.nodes.length : node.label" :data-node-id="node.id" @click="emit('choose',target.id)")
-  i.art(v-if="art" :style="art" aria-hidden="true")
-  font-awesome-icon.symbol(v-else :icon="worldMapIcon(node)" aria-hidden="true")
-  span
-    b {{ node.label }}
-    small(v-if="marker.nodes.length > 1") ×{{ marker.nodes.length }}
+    pattern(:id="prefix + 'soil'" patternUnits="userSpaceOnUse" :width="tileWidth" :height="tileHeight")
+      image(:id="prefix + 'patch'" :href="earth" x="-1" y="-1" width="866" height="530" preserveAspectRatio="none")
+      use(:href="'#' + prefix + 'patch'" transform="translate(1728 0) scale(-1 1)")
+      use(:href="'#' + prefix + 'patch'" transform="translate(0 1056) scale(1 -1)")
+      use(:href="'#' + prefix + 'patch'" transform="translate(1728 1056) scale(-1 -1)")
+    radialGradient(v-for="(color, tint) in soil" :key="tint" :id="prefix + tint + '-shade'")
+      stop(offset="0" stop-color="#160c08" stop-opacity=".85")
+      stop(offset=".32" stop-color="#241507" stop-opacity=".63")
+      stop(offset=".52" :stop-color="color" stop-opacity=".55")
+      stop(offset="1" :stop-color="color" stop-opacity="0")
+    pattern(v-for="{ kind, image, box } in patterns" :key="kind" :id="prefix + kind" viewBox="0 0 116 140" width="1" height="1")
+      svg(x="1" width="114" height="114" :viewBox="box" overflow="hidden")
+        image(:href="image" width="400" height="400")
+  rect.soil(v-bind="frame" :fill="'url(#' + prefix + 'soil)'")
+  g.shadows(aria-hidden="true")
+    ellipse(v-for="item in visible" :key="item.key" :cx="item.x" :cy="item.y + 18" rx="118" ry="66" :fill="'url(#' + prefix + item.tint + '-shade)'")
+  g.landmark(v-for="{ key, x, y, node, kind, active, target, name, label } in visible" :key="key"
+    :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active }]" role="button" tabindex="0"
+    :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
+    title {{ name }}
+    ellipse.ring(v-if="active" cy="17" rx="53" ry="26")
+    rect.art(:x="-spacing / 2" :y="-rowHeight" :width="spacing" :height="rowHeight * 2" :fill="kind ? 'url(#' + prefix + kind + ')' : 'transparent'")
+    font-awesome-icon.symbol(v-if="!kind" :icon="worldMapIcon(node)" x="-32" y="-45" width="64" height="64" aria-hidden="true")
+    g.label(v-if="label" :transform="'translate(0 44) scale(' + 1 / scale + ')'")
+      rect(:x="-label.width / 2" :width="label.width" height="19" rx="5")
+      text(y="14" text-anchor="middle" :style="{ font }") {{ label.text }}
 </template>
 <style scoped>
-.terrain {
-  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
-  filter: saturate(.56) brightness(.83);
-}
-button.landmark, button.landmark:hover:not(:disabled) {
-  position: absolute; isolation: isolate; display: flex; flex-direction: column; justify-content: flex-start;
-  min-height: 0; gap: 0; padding: 0; border: 0; background: transparent; color: #fff3dc;
-}
-.landmark::before, .landmark::after {
-  content: ''; pointer-events: none; position: absolute; z-index: -1; border-radius: 50%;
-}
-.landmark::before {
-  inset: 12% -52% -7%;
-  background: radial-gradient(ellipse at 51% 56%, #160c08df 2%, #2415079e 23%, transparent 41%),
-    radial-gradient(ellipse, var(--soil, #b5783838) 12%, transparent 70%);
-}
-.forest { --soil: #334711e8; }
-.meadow { --soil: #868c23d6; }
-.water { --soil: #253e47cf; }
-.stone { --soil: #69676acc; }
-.sand { --soil: #d29f59cc; }
-.clay { --soil: #a94826bb; }
-.landmark::after { inset: 43% 4% 19%; }
-.landmark:is(.active, :hover, :focus-visible)::after {
-  box-shadow: 0 0 0 1px #ffcf77, 0 0 10px #ff9605a6, inset 0 0 14px #ffa72b70;
-}
-.landmark.active::after {
-  background: #fa9b2038; box-shadow: 0 0 0 2px #ffc55c, 0 0 17px #e68010, inset 0 0 20px #ffad2e9c;
-}
-.art { height: 82%; aspect-ratio: 1; background-size: calc(40000% / 96) auto; background-repeat: no-repeat; }
-.symbol { height: 48%; margin-top: 20%; font-size: 2rem; color: #ebc389; }
-.landmark span {
-  position: absolute; top: 81%; display: flex; gap: .25rem; max-width: 100%; justify-content: center; padding: 2px 6px; z-index: 1;
-  background: #160f09bd; border-radius: 5px; box-shadow: 0 1px 5px #0e08054d;
-}
-.landmark.active span, .landmark:is(:hover, :focus-visible) span { color: #ffe3a1; background: #251307ed; box-shadow: 0 0 0 1px #ffb44d; }
-.landmark b { font-size: .75rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.overview .landmark:not(.active, :focus-visible) span, .distant .landmark span { display: none; }
-.overview .landmark b { font-size: .6875rem; }
-.overview .landmark span { padding: 2px 4px; max-width: 165%; }
-.overview .landmark.active { z-index: 1; }
+.terrain { position: absolute; inset: 0; width: 100%; height: 100%; }
+.soil { filter: saturate(.56) brightness(.83); }
+.soil, .shadows, .landmark > :not(.art) { pointer-events: none; }
+.landmark { cursor: pointer; outline: none; }
+.ring { fill: #fa9b2038; stroke: #ffc55c; stroke-width: 2; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 6px #ff9605); }
+@media (hover: hover) { .landmark:hover .art { filter: brightness(1.16); } }
+.landmark:focus-visible .art { stroke: #ffc55c; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.symbol { width: 64px; height: 64px; color: #ebc389; }
+.label rect { fill: #160f09bd; }
+.label text { fill: #fff3dc; }
+.landmark:is(.active, :hover, :focus-visible) .label rect { fill: #251307ed; stroke: #ffb44d; }
+.landmark:is(.active, :hover, :focus-visible) .label text { fill: #ffe3a1; }
 </style>

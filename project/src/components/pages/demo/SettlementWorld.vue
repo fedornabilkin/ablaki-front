@@ -83,8 +83,8 @@ request-state(v-if="loading || error" :loading="loading" :error="error" @retry="
   .stage
     section.pane.board
       pan-map(ref="pan" :label="'Карта · ' + nav.node.label" :min-span="5 * spacing" :area="map.area" :focus="focus")
-        template(#default="{ view }")
-          settlement-scene(:markers="map.markers" :view="view" :selected="chosen?.id" @choose="choose")
+        template(#default="{ view, scale }")
+          settlement-scene(:markers="map.markers" :view="view" :scale="scale" :selected="chosen?.id" @choose="choose")
         template(#navigation)
           .empty.note(v-if="!chosen") На этом уровне нет видимых объектов
           .line.locate(v-else)

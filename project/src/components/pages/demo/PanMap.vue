@@ -51,7 +51,7 @@ function center() {
 }
 // Tab can reach a button in the reserved border outside the clipped viewport.
 function reveal(e: FocusEvent) {
-  const target = e.target as HTMLElement;
+  const target = e.target as Element;
   if (target === pane.value || !target.matches(':focus-visible')) return;
   const box = pane.value!.getBoundingClientRect(), item = target.getBoundingClientRect();
   const dx = Math.min(0, item.left - box.left) + Math.max(0, item.right - box.right);
@@ -191,9 +191,9 @@ function keys(e: KeyboardEvent) {
 }
 </script>
 <template lang="pug">
-.pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging, overview: scene.layer.scale < .8, distant: scene.layer.scale < .45 }" :aria-label="label + '. Движение стрелками, плюс и минус меняют масштаб, 0 возвращает 100%, Home показывает выбранный объект.'" @wheel="wheel" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="keys" @focusin="reveal" @dragstart.prevent)
+.pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging }" :aria-label="label + '. Движение стрелками, плюс и минус меняют масштаб, 0 возвращает 100%, Home показывает выбранный объект.'" @wheel="wheel" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="keys" @focusin="reveal" @dragstart.prevent)
   .map-plane(:style="planeStyle")
-    slot(:view="scene.layer.bounds")
+    slot(:view="scene.layer.bounds" :scale="scene.layer.scale")
 .map-tools
   slot(name="navigation")
   .zoom(role="group" aria-label="Масштаб карты")
@@ -205,8 +205,7 @@ function keys(e: KeyboardEvent) {
 .pan-map { position: relative; overflow: clip; isolation: isolate; aspect-ratio: 1.08; width: 100%; max-height: 27rem; background: #493426; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .pan-map:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .map-plane { position: absolute; top: 0; left: 0; contain: layout paint; transform-origin: 0 0; will-change: transform; }
-@media (hover: hover) { .pan-map.dragging, .pan-map.dragging :deep(button) { cursor: grabbing; } }
-.pan-map :deep(button > *), .pan-map :deep(svg) { pointer-events: none; }
+@media (hover: hover) { .pan-map.dragging, .pan-map.dragging :deep([role="button"]) { cursor: grabbing; } }
 .map-tools, .zoom { display: flex; align-items: center; }
 .map-tools { padding: .375rem; gap: .375rem; justify-content: center; flex-wrap: wrap; }
 .zoom { touch-action: manipulation; }

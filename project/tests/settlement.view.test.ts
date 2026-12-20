@@ -180,38 +180,100 @@ it('coalesces pinch input into one frame and allows dragging after releasing eit
   app.unmount();
 });
 
-it('keeps continuous soil under real landmarks and when the map is empty', async () => {
+it('keeps stacked SVG markers operable by tap, Enter and Space with a single scene handler', async () => {
+  const camp = sample(10, 'Город').map!.items[0];
+  const scene = settlementMap([camp, { ...camp, id: 12, label: 'Склад', details: { building_kind: 'warehouse' }, type: 'BUILDING' }]);
+  const selected = reactive({ id: camp.id });
+  const choose = vi.fn((id: number) => { selected.id = id; });
+  const { root, app } = mountView(SettlementScene, () => ({
+    markers: scene.markers, view: { x: 0, y: 0, ...scene.area }, scale: .6, selected: selected.id, onChoose: choose,
+  }));
+  const svg = findView(root, n => n.props.class === 'terrain')!;
+  const button = () => findView(svg, n => n.props.role === 'button')!;
+  const target = { closest: () => ({ dataset: { targetId: String(button().props['data-target-id']) } }) };
+  const preventDefault = vi.fn();
+  expect(svg.props.tabindex).toBe('-1');
+  expect(button().props['aria-label']).toBe('Стоянка ×2');
+  expect(button().props.tabindex).toBe('0');
+  svg.props.onClick({ target: { closest: () => null } });
+  svg.props.onKeydown({ target, key: 'ArrowRight', preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+  svg.props.onClick({ target });
+  await flushView();
+  expect(button().props['aria-label']).toBe('Склад ×2');
+  svg.props.onKeydown({ target, key: 'Enter', preventDefault });
+  await flushView();
+  svg.props.onKeydown({ target, key: ' ', preventDefault, repeat: true });
+  svg.props.onKeydown({ target, key: ' ', preventDefault });
+  expect(choose.mock.calls).toEqual([[12], [camp.id], [12]]);
+  app.unmount();
+});
+
+it('keeps SVG positions local on sparse maps and shortens only the visible caption', async () => {
+  const camp = sample(10, 'Город').map!.items[0];
+  const name = 'Стоянка путешественников у подножия высокой горы';
+  const scene = settlementMap([camp, { ...camp, id: 12, label: name, coordinates: { x: 1000000, y: 1 } }]);
+  const { x, y } = scene.entries[1].marker;
+  const zoom = reactive({ scale: 1 });
+  const { root, app } = mountView(SettlementScene, () => ({
+    markers: scene.markers, view: { x: x - 150, y: y - 100, width: 300, height: 200 }, scale: zoom.scale, selected: 12,
+  }));
+  const svg = findView(root, n => n.props.class === 'terrain')!;
+  const button = findView(root, n => n.props.role === 'button')!;
+  const [left, top] = svg.props.viewBox.split(' ').map(Number);
+  expect(Math.abs(left)).toBeLessThan(1728);
+  expect(Math.abs(top)).toBeLessThan(1056);
+  expect(button.props.transform).toBe(`translate(${left + 150} ${top + 100})`);
+  expect(button.props['aria-label']).toBe(name);
+  expect(findView(button, n => n.tag === 'text')?.text).toMatch(/…$/);
+  expect(findView(root, n => n.props['data-node-id'] === camp.id)).toBeUndefined();
+  zoom.scale = .4;
+  await flushView();
+  expect(findView(button, n => n.tag === 'text')).toBeUndefined();
+  expect(button.props['aria-label']).toBe(name);
+  app.unmount();
+});
+
+it('draws real landmarks in a single SVG with shared atlas patterns and retains bare soil when empty', async () => {
   const camp = parseWorldNode({ id: 21, parent_id: 1, root_id: 1, type: 'PLOT', status: 'active', visibility: 'public',
     child_count: 0, name: 'У ручья', revision: 1, coordinates: { x: 0, y: 1 }, details: { plot_kind: 'campsite' },
     actions: [], permissions: { manage: false, administer: false, storage: false } });
   const scene = settlementMap([camp,
     { ...camp, id: 22, label: 'Закрытый архив', status: 'archived' },
     { ...camp, id: 23, label: 'Неизвестный участок', coordinates: { x: 1, y: 1 }, details: {} },
+    { ...camp, id: 24, label: 'Вторая стоянка', coordinates: { x: 2, y: 1 } },
+    { ...camp, id: 25, label: 'Роща', coordinates: { x: 2, y: 2 }, details: { resource_kind: 'forest-plot' } },
   ], [{ x: 2, y: 1, state: 'open' }]);
   const markers = reactive(scene.markers);
   const { root, app } = mountView(SettlementScene, () => ({
-    markers, view: { x: 0, y: 0, ...scene.area }, selected: camp.id,
+    markers, view: { x: 0, y: 0, ...scene.area }, scale: 1, selected: camp.id,
   }));
   const items = (tag: string) => {
     const found: unknown[] = [];
     findView(root, n => { if (n.tag === tag) found.push(n); return false; });
     return found;
   };
-  expect(items('button')).toHaveLength(2);
-  expect(items('pattern')).toHaveLength(1);
-  expect(items('image')).toHaveLength(1); // shared soil texture
-  const art = () => findView(root, n => n.props.class === 'art');
-  expect(art()?.props.style.backgroundImage).toContain('settlement');
-  expect(art()?.props.style.backgroundPosition).toBeDefined();
+  expect(root.children.filter(n => n.tag === 'svg')).toHaveLength(1);
+  expect(items('button')).toHaveLength(0);
+  expect(items('pattern')).toHaveLength(3); // soil, both camps together and one forest
+  const fill = (id: number) => {
+    const marker = findView(root, n => n.props['data-node-id'] === id)!;
+    return findView(marker, n => n.props.class === 'art')?.props.fill;
+  };
+  expect(fill(21)).toMatch(/-camp\)$/);
+  expect(fill(24)).toBe(fill(21));
+  expect(fill(25)).toMatch(/-forest\)$/);
+  expect(fill(23)).toBe('transparent');
+  expect(findView(root, n => n.props.href?.includes('resources'))).toBeDefined();
   expect(viewText(root)).toContain('У ручья');
   expect(viewText(root)).toContain('Неизвестный участок');
   expect(viewText(root)).not.toContain('Закрытый архив');
   markers.clear();
   await flushView();
-  expect(items('button')).toHaveLength(0);
-  expect(art()).toBeUndefined();
+  expect(findView(root, n => n.props.role === 'button')).toBeUndefined();
+  expect(items('pattern')).toHaveLength(1);
   expect(items('image')).toHaveLength(1);
   expect(items('rect')).toHaveLength(1);
-  expect(findView(root, n => n.props.id === 'soil-patch')).toBeDefined();
+  expect(findView(root, n => n.props.class === 'soil')).toBeDefined();
   app.unmount();
 });
