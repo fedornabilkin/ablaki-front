@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeSettlement, landmark, limitView, rowHeight, settlementId, settlementMap, spacing, visibleMarkers } from '../src/entities/demo/settlement';
+import { homeSettlement, landmark, limitView, rowHeight, settlementId, settlementMap, spacing, visibleMarkers, zoomView } from '../src/entities/demo/settlement';
 import { parseWorldNode, parseWorldScreen } from '../src/services/api/world';
 
 const node = (id: number, x: number, y: number) => parseWorldNode({
@@ -8,6 +8,17 @@ const node = (id: number, x: number, y: number) => parseWorldNode({
   permissions: { manage: false, administer: false, storage: false },
 });
 describe('settlement projection', () => {
+  it('keeps the cursor anchored, follows a moving pinch centre and clamps at the edge', () => {
+    const area = { width: 1200, height: 900 };
+    const initial = { x: 200, y: 120, width: 500, height: 400 };
+    const point = { x: .25, y: .75 };
+    const closer = zoomView(area, initial, 2, point);
+    expect(closer).toEqual({ x: 262.5, y: 270, width: 250, height: 200 });
+    expect(zoomView(area, closer, .5, point)).toEqual(initial);
+    expect(zoomView(area, initial, 2, point, { x: .5, y: .5 })).toEqual({ ...closer, x: 200, y: 320 });
+    expect(zoomView(area, initial, .5, point)).toMatchObject({ x: 75, y: 0 });
+    expect(zoomView(area, initial, .25, point)).toMatchObject({ x: -400, y: -350 });
+  });
   it('finds the settlement on the home path without traversing unrelated branches', () => {
     const branch = (id: number, type: string, parent_id: number | null, children: unknown[] = []) => ({
       ...node(id, 0, 0), type, parent_id, children, children_loaded: true, child_count: children.length,

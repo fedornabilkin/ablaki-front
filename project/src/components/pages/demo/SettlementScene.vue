@@ -47,8 +47,8 @@ button.landmark(v-for="{ marker, node, active, target, cell, kind } in visible" 
   filter: saturate(.56) brightness(.83);
 }
 button.landmark, button.landmark:hover:not(:disabled) {
-  position: absolute; isolation: isolate; display: flex; flex-direction: column; justify-content: flex-end;
-  gap: 0; padding: 0 0 .45rem; border: 0; background: transparent; color: #fff3dc;
+  position: absolute; isolation: isolate; display: flex; flex-direction: column; justify-content: flex-start;
+  min-height: 0; gap: 0; padding: 0; border: 0; background: transparent; color: #fff3dc;
 }
 .landmark::before, .landmark::after {
   content: ''; pointer-events: none; position: absolute; z-index: -1; border-radius: 50%;
@@ -72,19 +72,15 @@ button.landmark, button.landmark:hover:not(:disabled) {
   background: #fa9b2038; box-shadow: 0 0 0 2px #ffc55c, 0 0 17px #e68010, inset 0 0 20px #ffad2e9c;
 }
 .art { width: 100%; height: 82%; overflow: hidden; filter: drop-shadow(2px 6px 3px #1f0e07ad); }
-.symbol { height: 48%; margin-bottom: 12%; font-size: 2rem; color: #ebc389; filter: drop-shadow(0 2px 3px #000a); }
+.symbol { height: 48%; margin-top: 20%; font-size: 2rem; color: #ebc389; filter: drop-shadow(0 2px 3px #000a); }
 .landmark span {
-  display: flex; gap: .25rem; max-width: 100%; justify-content: center; padding: 2px 6px; z-index: 1;
+  position: absolute; top: 81%; display: flex; gap: .25rem; max-width: 100%; justify-content: center; padding: 2px 6px; z-index: 1;
   background: #160f09bd; border-radius: 5px; box-shadow: 0 1px 5px #0e08054d;
 }
 .landmark.active span, .landmark:is(:hover, :focus-visible) span { color: #ffe3a1; background: #251307ed; box-shadow: 0 0 0 1px #ffb44d; }
 .landmark b { font-size: .75rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 30rem) {
-  button.landmark, button.landmark:hover:not(:disabled) { padding-bottom: .3rem; justify-content: center; }
-  .landmark::after { inset: 49% 4% 14%; }
-  .landmark:not(.active, :focus-visible) span { opacity: 0; }
-  .landmark b { font-size: .6875rem; }
-  .landmark span { position: absolute; top: 83%; padding: 2px 4px; max-width: 165%; }
-  .landmark.active { z-index: 1; }
-}
+.overview .landmark:not(.active, :focus-visible) span, .distant .landmark span { opacity: 0; }
+.overview .landmark b { font-size: .6875rem; }
+.overview .landmark span { padding: 2px 4px; max-width: 165%; }
+.overview .landmark.active { z-index: 1; }
 </style>

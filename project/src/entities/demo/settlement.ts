@@ -6,8 +6,19 @@ export interface Area { width: number; height: number }
 export type View = Area & MapPoint;
 export function limitView(area: Area, view: View): View {
   const offset = (v: number, size: number, span: number) => size > span
-    ? Math.round((span - size) / 2) : Math.round(Math.max(0, Math.min(v, span - size)));
+    ? (span - size) / 2 : Math.max(0, Math.min(v, span - size));
   return { ...view, x: offset(view.x, view.width, area.width), y: offset(view.y, view.height, area.height) };
+}
+
+// Anchors are fractions of the viewport, independent of screen size and pixel density.
+// The point under the cursor (or initial pinch centre) follows the moving anchor.
+export function zoomView(area: Area, view: View, factor: number, from: MapPoint, to = from): View {
+  const width = view.width / factor, height = view.height / factor;
+  return limitView(area, {
+    x: view.x + from.x * view.width - to.x * width,
+    y: view.y + from.y * view.height - to.y * height,
+    width, height,
+  });
 }
 
 export function settlementId(value: unknown): number | null {

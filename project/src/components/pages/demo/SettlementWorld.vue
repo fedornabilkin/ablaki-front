@@ -82,20 +82,22 @@ request-state(v-if="loading || error" :loading="loading" :error="error" @retry="
 .demo-grid.live(v-else-if="nav")
   .stage
     section.pane.board
-      pan-map(ref="pan" :label="'Карта · ' + nav.node.label" :min-span="5 * spacing" :area="map.area" :focus="focus" v-slot="{ view }")
-        settlement-scene(:markers="map.markers" :view="view" :selected="chosen?.id" @choose="choose")
-      .empty.note(v-if="!chosen") На этом уровне нет видимых объектов
-      .line.locate(v-if="chosen")
-        button.sq(aria-label="Предыдущий объект" :disabled="map.entries.length < 2" @click="step(-1)")
-          font-awesome-icon(icon="arrow-left" aria-hidden="true")
-        button.center(@click="pan?.center()" title="Показать выбранный объект на карте")
-          font-awesome-icon(icon="crosshairs" aria-hidden="true")
-          span {{ chosen.label }}
-        button.sq(aria-label="Следующий объект" :disabled="map.entries.length < 2" @click="step(1)")
-          font-awesome-icon(icon="arrow-right" aria-hidden="true")
+      pan-map(ref="pan" :label="'Карта · ' + nav.node.label" :min-span="5 * spacing" :area="map.area" :focus="focus")
+        template(#default="{ view }")
+          settlement-scene(:markers="map.markers" :view="view" :selected="chosen?.id" @choose="choose")
+        template(#navigation)
+          .empty.note(v-if="!chosen") На этом уровне нет видимых объектов
+          .line.locate(v-else)
+            button.sq(aria-label="Предыдущий объект" :disabled="map.entries.length < 2" @click="step(-1)")
+              font-awesome-icon(icon="arrow-left" aria-hidden="true")
+            button.center(@click="pan?.center()" :aria-label="'Показать на карте · ' + chosen.label" title="Показать выбранный объект на карте")
+              font-awesome-icon(icon="crosshairs" aria-hidden="true")
+              span {{ chosen.label }}
+            button.sq(aria-label="Следующий объект" :disabled="map.entries.length < 2" @click="step(1)")
+              font-awesome-icon(icon="arrow-right" aria-hidden="true")
     .line.note.drag-hint
       font-awesome-icon(icon="compass" aria-hidden="true")
-      | Двигайте карту пальцем или мышью
+      | Масштаб — колесо или два пальца
   .management
     section.pane.inspector(v-if="chosen")
       .line
@@ -135,11 +137,15 @@ mobile-nav
 .world-heading h1, .inspector h2, .inspector .note, .action { overflow-wrap: anywhere; min-width: 0; }
 .world-heading .note { font-size: .75rem; }
 .empty { text-align: center; padding: .8rem; }
-.locate { padding: .375rem; }
+.line.locate { flex: 1 0 8.25rem; gap: 0; }
 .locate button.center { border: 0; flex: 1; background: transparent; }
 .center svg, .places svg, .drag-hint svg { color: var(--primary); }
 .center span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .line.drag-hint { justify-content: center; }
+@media (max-width: 29rem) {
+  .locate button.center { padding: 0; }
+  .center span { display: none; }
+}
 .inspector, .directory { display: grid; gap: .625rem; }
 .coords, .places small { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .links { display:flex; flex-wrap: wrap; gap:.5rem; }
