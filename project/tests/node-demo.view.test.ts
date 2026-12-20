@@ -4,7 +4,10 @@ import { clientView, findView, flushView, mountView, viewText } from './helpers/
 import NodeDemo from '../src/components/pages/demo/NodeDemo.vue';
 import DemoActions from '../src/components/pages/demo/DemoActions.vue';
 import WorldPresenceBadge from '../src/components/pages/world/WorldPresenceBadge.vue';
+import PanMap from '../src/components/pages/demo/PanMap.vue';
 
+vi.mock('vuex', () => ({ useStore: () => ({ getters: { 'auth/isAuthenticated': false } }) }));
+vi.mock('../src/components/pages/demo/SettlementWorld.vue', () => ({ default: { render: () => null } }));
 vi.mock('naive-ui', () => ({
   NModal: { props: ['show'], setup: (props: any, { slots }: any) => () => props.show ? slots.default() : null },
   NPopover: {},
@@ -12,6 +15,7 @@ vi.mock('naive-ui', () => ({
 vi.mock('../src/components/pages/demo/DemoLandscape.vue', () => ({ default: { render: () => null } }));
 
 clientView(NodeDemo, 'components/pages/demo/NodeDemo.vue');
+clientView(PanMap, 'components/pages/demo/PanMap.vue');
 clientView(DemoActions, 'components/pages/demo/DemoActions.vue');
 clientView(WorldPresenceBadge, 'components/pages/world/WorldPresenceBadge.vue');
 
