@@ -2,11 +2,12 @@ import { expect, it, vi } from 'vitest';
 import { h, reactive } from 'vue';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import MobileNav from '@/components/navbar/MobileNav.vue';
+import WorldWorkspaceNav from '@/components/pages/world/WorldWorkspaceNav.vue';
 import HeaderAccount from '@/components/navbar/HeaderAccount.vue';
 import UserAvatar from '@/components/user/UserAvatar.vue';
 import AnimatedNumber from '@/components/AnimatedNumber.vue';
 
-const route = reactive({ path: '/' });
+const route = reactive({ path: '/', meta: {} });
 const getters = reactive({
   'auth/isAuthenticated': false,
   'auth/user': { id: 8, username: 'Лена', person: { rating: 24, credit: 19320536, balance: 12 } },
@@ -18,6 +19,7 @@ vi.mock('naive-ui', () => ({
 }));
 vi.mock('@/components/navbar/NotificationBell.vue', () => ({ default: { render: () => h('button') } }));
 clientView(MobileNav, 'components/navbar/MobileNav.vue');
+clientView(WorldWorkspaceNav, 'components/pages/world/WorldWorkspaceNav.vue');
 clientView(HeaderAccount, 'components/navbar/HeaderAccount.vue');
 clientView(UserAvatar, 'components/user/UserAvatar.vue');
 clientView(AnimatedNumber, 'components/AnimatedNumber.vue');
@@ -28,11 +30,12 @@ it('switches shortcuts on sign-in and highlights only the current section, inclu
   const targets = () => links().map(n => n.props.to);
   const selected = () => links().filter(n => n.props['aria-current'] === 'page').map(n => n.props.to);
   try {
-    expect(targets()).toEqual(['/', '/users', '/statistic', '/wiki']);
-    expect(selected()).toEqual(['/']);
+    expect(targets()).toEqual(['/users', '/statistic', '/wiki']);
+    expect(selected()).toEqual([]);
     getters['auth/isAuthenticated'] = true;
     await flushView();
-    expect(targets()).toEqual(['/', '/world', '/world/character', '/world/workspace/inventory', '/world/workspace/recipes']);
+    expect(targets()).toEqual(['/world', '/world/character', '/world/workspace/inventory', '/world/workspace/recipes']);
+    expect(selected()).toEqual([]);
     for (const link of links()) {
       expect(link.props['aria-label']).toBe(viewText(link).trim());
       expect(findView(link, n => n.tag === 'i')).toBeDefined();
@@ -50,6 +53,19 @@ it('switches shortcuts on sign-in and highlights only the current section, inclu
     await flushView();
     expect(targets()).not.toContain('/world');
   } finally { app.unmount(); }
+});
+
+it('keeps manufacturing accessible from storage only for an available workshop', async () => {
+  route.path = '/world/nodes/4';
+  const props = reactive<{ nodeId?: number }>({ nodeId: 4 });
+  const { root, app } = mountView(WorldWorkspaceNav, () => ({ ...props }));
+  const craft = () => findView(root, n => n.props['aria-label'] === 'Изготовление');
+  try {
+    expect(craft()?.props.to).toBe('/world/nodes/4#craft');
+    props.nodeId = undefined;
+    await flushView();
+    expect(craft()).toBeUndefined();
+  } finally { app.unmount(); route.path = '/'; }
 });
 
 it('keeps the full credit value accessible and links the avatar directly to the profile', () => {

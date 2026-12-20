@@ -133,7 +133,10 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
   .guest-actions .nav-item { padding: .5rem; justify-content: center; min-width: 2.75rem; }
   .guest-actions .nav-item span { display: none; }
 }
-@media (max-width: 21.99rem) { .signed-in .brand { display: none; } }
+@media (max-width: 21.99rem) {
+  .signed-in .navbar { width: calc(100% - .5rem); gap: 0; }
+  .signed-in .brand-logo { width: 1.5rem; height: 1.5rem; }
+}
 @media (min-width: 64rem) {
   .navbar { min-height: 3.75rem; }
   .brand-logo { width: 2.5rem; height: 2.5rem; }

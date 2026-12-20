@@ -1,4 +1,3 @@
-const home = { to: '/', title: 'Главная', icon: 'house' };
 const world = { to: '/world', title: 'Мир', icon: 'mountain', account: true };
 const users = { to: '/users', title: 'Участники', icon: 'users' };
 const statistics = { to: '/statistic', title: 'Статистика', icon: 'trophy' };
@@ -13,13 +12,13 @@ export const navigation: { to: string; title: string; icon: string; account?: bo
 
 const craft = { to: '/world/workspace/recipes', title: 'Крафт', icon: 'hammer' };
 export const playerTabs = [
-  home, world,
+  world,
   { to: '/world/character', title: 'Персонаж', icon: 'user' },
   { to: '/world/workspace/inventory', title: 'Рюкзак', icon: 'bag-shopping' },
   craft,
 ];
 export const guestTabs = [
-  home, users, statistics,
+  users, statistics,
   { to: '/wiki', title: 'Справка', icon: 'question-circle' },
 ];
 

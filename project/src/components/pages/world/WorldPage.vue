@@ -25,7 +25,7 @@ import { NAlert, NButton, NSpin } from 'naive-ui';
 import { useWorldCommand } from '@/hooks/useWorldCommand';
 import { useWorldStore } from '@/store/world';
 import { nodeLabels, worldMapIcon } from '@/entities/world/types';
-import { nodeFeatures, tabForHash, tabsForNode, type NodeTab } from '@/entities/world/nodeLayout';
+import { mapToolbarViews, nodeFeatures, tabForHash, tabsForNode, type NodeTab, type WorldView } from '@/entities/world/nodeLayout';
 import WorldNodeExtensions from './WorldNodeExtensions.vue';
 import WorldMap from './WorldMap.vue';
 import WorldStartPanel from './WorldStartPanel.vue';
@@ -148,7 +148,6 @@ function changed(ids: number[]) { world.invalidate(ids, true); void load(true); 
 const features = computed(() => world.node ? nodeFeatures(world.node, world.capabilities) : null);
 const tabs = computed<NodeTab[]>(() => world.node && features.value ? tabsForNode(world.node, features.value) : ['map']);
 const activeTab = computed(() => tabForHash(route.hash, tabs.value));
-type WorldView = NodeTab | 'build' | 'items' | 'craft';
 const views = computed<WorldView[]>(() => [
   'map',
   ...(world.node?.can_contain_nodes !== false && world.node?.owned_by_me ? ['build' as const] : []),
@@ -173,20 +172,17 @@ const activeView = computed<WorldView>(() => {
   const requested = route.hash.slice(1) as WorldView;
   return views.value.includes(requested) ? requested : activeTab.value;
 });
-const primaryViews = computed<WorldView[]>(() => views.value.filter(view => view !== 'finance'));
 const mapActive = computed(() => !game.value && ['map', 'build', 'items'].includes(activeView.value));
 const mapMode = computed<'map' | 'build' | 'items'>(() => activeView.value === 'build' || activeView.value === 'items' ? activeView.value : 'map');
 const craftVisited = ref(false);
 watch([nodeId, session], () => { craftVisited.value = false; }, { flush: 'sync' });
 watch([activeView, nodeId, session], () => { if (activeView.value === 'craft') craftVisited.value = true; }, { immediate: true });
 const progressSnapshot = ref<{ state: MvpState | null; loading: boolean; error: string }>({ state: null, loading: true, error: '' });
-const viewDetails: Record<WorldView, { label: string; icon: string; hint: string }> = {
+const viewDetails = {
   map: { label: 'Карта', icon: 'map', hint: 'Выберите ячейку, чтобы исследовать её, купить или открыть объект.' },
   build: { label: 'Постройки', icon: 'house', hint: 'Выберите свободную ячейку на карте, затем постройку в каталоге.' },
   items: { label: 'Предметы', icon: 'cubes', hint: 'Выберите свободную ячейку, затем предмет для размещения из рюкзака.' },
-  craft: { label: 'Крафт', icon: 'hammer', hint: 'Выберите рецепт, проверьте материалы и подтвердите изготовление.' },
   workshop: { label: 'Хранилища', icon: 'box', hint: 'Переносите вещи между рюкзаком и доступными хранилищами.' },
-  finance: { label: 'Финансы', icon: 'coins', hint: 'Доступные средства, отчисления и операции объекта.' },
 };
 const visitedTabs = ref<NodeTab[]>(['map']);
 watch([nodeId, session], () => { visitedTabs.value = ['map']; }, { flush: 'sync' });
@@ -219,7 +215,7 @@ function tabLink(tab: WorldView) {
   return { path: `/world/nodes/${world.node?.id}`, query: game.value ? {} : route.query, hash: `#${tab}` };
 }
 const objectActions = computed(() => [
-  ...primaryViews.value.map(view => ({ id: view, to: tabLink(view), ...viewDetails[view], active: !game.value && activeView.value === view })),
+  ...mapToolbarViews(views.value).map(view => ({ id: view, to: tabLink(view), ...viewDetails[view], active: !game.value && activeView.value === view })),
   ...(squareForum.value ? [{ id: 'forum', label: 'Разговоры', icon: 'comments', to: `/world/nodes/${nodeId.value}/forum`, active: false }] : []),
   ...(isCasino.value ? casinoGames.map(item => ({ ...item, to: `/world/nodes/${nodeId.value}/casino/${item.id}`, active: game.value === item.id })) : []),
 ]);
@@ -313,7 +309,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 
       section.world-tab-panel(v-if="visitedTabs.includes('workshop')" v-show="activeView === 'workshop'" aria-label="Хранилища и оборудование")
         .world-workspace-links
-          world-workspace-nav(:node-id="features?.manufacturing ? world.node.id : undefined" :show-manufacturing="false")
+          world-workspace-nav(:node-id="features?.manufacturing ? world.node.id : undefined")
         .world-content-grid.world-content-grid--workshop
           world-storage-panel.world-content-card.world-storage-card(v-if="features.storage" :node="world.node" :map="world.map" :node-id="world.node.id" :revision="world.dataRevision" :writable="Boolean(world.capabilities?.world_write)" :command="command" :session="session")
           world-node-extensions(slot="equipment" v-bind="extensionProps" @changed="changed([world.node.id])")
