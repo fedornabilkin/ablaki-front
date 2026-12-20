@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import SettlementWorld from '../src/components/pages/demo/SettlementWorld.vue';
 import SettlementScene from '../src/components/pages/demo/SettlementScene.vue';
@@ -48,13 +48,27 @@ it('loads the home settlement and discards a late response from a previous map',
   app.unmount();
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
 function mountMap() {
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.set(++id, cb); return id; });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+  function paint() {
+    const callbacks = Array.from(frames.values());
+    frames.clear();
+    callbacks.forEach(cb => cb(16));
+  }
   const { root, app } = mountView(PanMap, () => ({
     label: 'Карта', area: { width: 1300, height: 900 }, focus: { x: 450, y: 360 },
   }));
   const pane = findView(root, n => n.props.class?.includes('pan-map'))!;
-  pane.getBoundingClientRect = () => ({ left: 10, top: 20, width: 500, height: 400 });
-  return { root, app, pane };
+  pane.getBoundingClientRect = vi.fn(() => ({ left: 10, top: 20, width: 500, height: 400 }));
+  return { root, app, pane, frames, paint };
 }
 
 it('pans only with the active pointer, swallows drag clicks, then allows a fresh tap', async () => {
@@ -90,7 +104,7 @@ it('pans only with the active pointer, swallows drag clicks, then allows a fresh
 });
 
 it('shares zoom limits and reset between the buttons, wheel and keyboard', async () => {
-  const { root, app, pane } = mountMap();
+  const { root, app, pane, paint } = mountMap();
   const button = (label: string) => findView(root, n => n.props['aria-label'] === label)!;
   const plus = button('Приблизить карту'), minus = button('Отдалить карту');
   const percent = findView(root, n => n.props.class === 'percent')!;
@@ -98,6 +112,7 @@ it('shares zoom limits and reset between the buttons, wheel and keyboard', async
   pane.props.onWheel({ ...wheel, ctrlKey: true });
   expect(wheel.preventDefault).not.toHaveBeenCalled();
   pane.props.onWheel(wheel);
+  paint();
   await flushView();
   expect(wheel.preventDefault).toHaveBeenCalledOnce();
   expect(viewText(percent)).toBe('125%');
@@ -123,21 +138,40 @@ it('shares zoom limits and reset between the buttons, wheel and keyboard', async
   app.unmount();
 });
 
-it('zooms with two touches and allows a one-finger drag after releasing either touch', async () => {
-  const { root, app, pane } = mountMap();
+it('cancels the scheduled frame and final wheel update on leaving the map', () => {
+  vi.useFakeTimers();
+  const { app, pane, frames } = mountMap();
+  const wheel = { deltaY: 10, deltaMode: 0, clientX: 120, clientY: 210, preventDefault: vi.fn() };
+  pane.props.onWheel(wheel);
+  pane.props.onWheel(wheel);
+  expect(frames.size).toBe(1);
+  expect(vi.getTimerCount()).toBe(1);
+  app.unmount();
+  expect(frames.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('coalesces pinch input into one frame and allows dragging after releasing either touch', async () => {
+  const { root, app, pane, frames, paint } = mountMap();
   const first = { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 120, clientY: 210, target: pane, button: 0 };
   const second = { ...first, pointerId: 8, clientX: 220, isPrimary: false };
   pane.props.onPointerdown(first);
   pane.props.onPointerdown(second);
+  pane.props.onPointermove({ ...second, clientX: 260 });
   pane.props.onPointermove({ ...second, clientX: 320 });
+  expect(pane.getBoundingClientRect).toHaveBeenCalledOnce();
+  expect(frames.size).toBe(1);
+  paint();
   await flushView();
   expect(viewText(root)).toContain('200%');
+  expect(frames.size).toBe(0);
   pane.props.onPointerup(first);
   pane.props.onPointermove({ ...second, clientX: 280 });
   await flushView();
   expect(pane.props.class).toContain('dragging');
   expect(viewText(root)).toContain('200%');
   pane.props.onPointercancel(second);
+  expect(frames.size).toBe(0);
   const click = { detail: 1, preventDefault: vi.fn(), stopPropagation: vi.fn() };
   pane.props.onClickCapture(click);
   expect(click.stopPropagation).toHaveBeenCalledOnce();
@@ -165,13 +199,17 @@ it('keeps continuous soil under real landmarks and when the map is empty', async
   };
   expect(items('button')).toHaveLength(2);
   expect(items('pattern')).toHaveLength(1);
-  expect(items('image')).toHaveLength(2); // soil texture and one known landmark
+  expect(items('image')).toHaveLength(1); // shared soil texture
+  const art = () => findView(root, n => n.props.class === 'art');
+  expect(art()?.props.style.backgroundImage).toContain('settlement');
+  expect(art()?.props.style.backgroundPosition).toBeDefined();
   expect(viewText(root)).toContain('У ручья');
   expect(viewText(root)).toContain('Неизвестный участок');
   expect(viewText(root)).not.toContain('Закрытый архив');
   markers.clear();
   await flushView();
   expect(items('button')).toHaveLength(0);
+  expect(art()).toBeUndefined();
   expect(items('image')).toHaveLength(1);
   expect(items('rect')).toHaveLength(1);
   expect(findView(root, n => n.props.id === 'soil-patch')).toBeDefined();

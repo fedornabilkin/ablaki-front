@@ -1,33 +1,70 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
-import { limitView, zoomView, type Area, type View } from '@/entities/demo/settlement';
+import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/demo/settlement';
 
 const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number }>();
 const pane = ref<HTMLElement>();
-const view = shallowRef<View>({ width: 0, height: 0, x: 0, y: 0 });
+let view: View = { width: 0, height: 0, x: 0, y: 0 };
 const minZoom = .5, maxZoom = 2.5, step = .25;
-const zoom = ref(1), baseScale = ref(1);
-const scale = computed(() => baseScale.value * zoom.value);
-const percent = computed(() => Math.round(zoom.value * 100) + '%');
+let zoom = 1, baseScale = 1;
+const scene = shallowRef({ layer: mapLayer(view, 1, false), view, scale: 1, zoom });
+const percent = computed(() => Math.round(scene.value.zoom * 100) + '%');
+const planeStyle = computed(() => {
+  const { layer, view, scale } = scene.value;
+  const { x, y, width, height } = layer.bounds;
+  return {
+    width: width * layer.scale + 'px', height: height * layer.scale + 'px',
+    transform: `translate3d(${(x - view.x) * scale}px, ${(y - view.y) * scale}px, 0) scale(${scale / layer.scale})`,
+  };
+});
 const points = new Map<number, MapPoint>();
 const dragging = ref(false);
 let blockClick = false;
-let pinch: { distance: number; point: MapPoint; view: View; zoom: number } | undefined;
+let pinch: { distance: number; point: MapPoint; view: View; zoom: number; rect: DOMRect } | undefined;
+let frame: number | undefined, wheelTimer: ReturnType<typeof setTimeout> | undefined;
 
+// Input can arrive several times per frame. Keep the latest camera position
+// immediately for gesture maths, but publish only one update to Vue per frame.
+function paint() {
+  frame = undefined;
+  const scale = baseScale * zoom;
+  const layer = mapLayer(view, scale, dragging.value || wheelTimer !== undefined, scene.value.layer);
+  const old = scene.value;
+  if (old.layer === layer && old.scale === scale && old.zoom === zoom && old.view.x === view.x && old.view.y === view.y) return;
+  scene.value = { layer, view, scale, zoom };
+}
+function redraw() {
+  if (dragging.value || wheelTimer !== undefined) {
+    if (frame === undefined) frame = requestAnimationFrame(paint);
+  } else {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    paint();
+  }
+}
 function move(x: number, y: number) {
-  view.value = limitView(props.area, { ...view.value, x, y });
+  view = limitView(props.area, { ...view, x, y });
+  redraw();
 }
 function center() {
-  move(props.focus.x - view.value.width / 2, props.focus.y - view.value.height / 2);
+  move(props.focus.x - view.width / 2, props.focus.y - view.height / 2);
+}
+// Tab can reach a button in the reserved border outside the clipped viewport.
+function reveal(e: FocusEvent) {
+  const target = e.target as HTMLElement;
+  if (target === pane.value || !target.matches(':focus-visible')) return;
+  const box = pane.value!.getBoundingClientRect(), item = target.getBoundingClientRect();
+  const dx = Math.min(0, item.left - box.left) + Math.max(0, item.right - box.right);
+  const dy = Math.min(0, item.top - box.top) + Math.max(0, item.bottom - box.bottom);
+  if (dx || dy) move(view.x + dx / (baseScale * zoom), view.y + dy / (baseScale * zoom));
 }
 function resize() {
   const box = pane.value;
   if (!box || !box.clientWidth || !box.clientHeight) return;
-  const old = view.value;
-  baseScale.value = Math.max(box.clientHeight / props.area.height, Math.min(1, box.clientWidth / (props.minSpan || box.clientWidth)));
-  const width = box.clientWidth / scale.value, height = box.clientHeight / scale.value;
-  view.value = { ...old, width, height };
+  const old = view;
+  baseScale = Math.max(box.clientHeight / props.area.height, Math.min(1, box.clientWidth / (props.minSpan || box.clientWidth)));
+  const width = box.clientWidth / (baseScale * zoom), height = box.clientHeight / (baseScale * zoom);
+  view = { ...old, width, height };
   if (!old.width) center();
   else move(old.x + (old.width - width) / 2, old.y + (old.height - height) / 2);
   if (pinch) beginPinch();
@@ -40,34 +77,46 @@ onMounted(() => {
     observer.observe(pane.value);
   }
 });
-onScopeDispose(() => observer?.disconnect());
+onScopeDispose(() => {
+  observer?.disconnect();
+  if (frame !== undefined) cancelAnimationFrame(frame);
+  clearTimeout(wheelTimer);
+});
 watch([() => props.area, () => props.focus], center);
 defineExpose({ center });
 
-function anchor(x: number, y: number) {
-  const rect = pane.value!.getBoundingClientRect();
+function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {
   return { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
 }
-function setZoom(value: number, point = { x: .5, y: .5 }, origin = { zoom: zoom.value, view: view.value, point }) {
+function setZoom(value: number, point = { x: .5, y: .5 }, origin = { zoom, view, point }) {
   const next = Math.max(minZoom, Math.min(maxZoom, value));
-  view.value = zoomView(props.area, origin.view, next / origin.zoom, origin.point, point);
-  zoom.value = next;
+  view = zoomView(props.area, origin.view, next / origin.zoom, origin.point, point);
+  zoom = next;
+  redraw();
+}
+function stepZoom(delta: number) {
+  clearTimeout(wheelTimer);
+  wheelTimer = undefined;
+  setZoom(delta ? zoom + delta : 1);
 }
 function wheel(e: WheelEvent) {
   if (!e.deltaY || e.ctrlKey || e.metaKey || points.size) return;
   e.preventDefault();
   const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
   const delta = Math.min(300, Math.max(-300, e.deltaY * unit));
-  setZoom(zoom.value * 1.25 ** (-delta / 100), anchor(e.clientX, e.clientY));
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(() => { wheelTimer = undefined; redraw(); }, 120);
+  setZoom(zoom * 1.25 ** (-delta / 100), anchor(e.clientX, e.clientY));
 }
 
-function measurePinch() {
+function measurePinch(rect: DOMRect) {
   const [a, b] = points.values();
-  const point = anchor((a.x + b.x) / 2, (a.y + b.y) / 2);
+  const point = anchor((a.x + b.x) / 2, (a.y + b.y) / 2, rect);
   return { point, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
 }
 function beginPinch() {
-  pinch = { ...measurePinch(), view: view.value, zoom: zoom.value };
+  const rect = pane.value!.getBoundingClientRect();
+  pinch = { ...measurePinch(rect), view, zoom, rect };
 }
 function capture() {
   dragging.value = true;
@@ -96,10 +145,10 @@ function pan(e: PointerEvent) {
   if (!dragging.value) capture();
   points.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch) {
-    const { distance, point } = measurePinch();
+    const { distance, point } = measurePinch(pinch.rect);
     setZoom(pinch.zoom * distance / pinch.distance, point, pinch);
   } else {
-    move(view.value.x + dx / scale.value, view.value.y + dy / scale.value);
+    move(view.x + dx / (baseScale * zoom), view.y + dy / (baseScale * zoom));
   }
 }
 function end(e: PointerEvent) {
@@ -107,7 +156,10 @@ function end(e: PointerEvent) {
   if (!points.delete(e.pointerId)) return;
   pinch = undefined;
   // If one finger remains, continue panning from its last position.
-  if (!points.size) dragging.value = false;
+  if (!points.size && dragging.value) {
+    dragging.value = false;
+    redraw();
+  }
 }
 // A fast swipe can start a browser fling and consume the next tap outside the map.
 function preventFling(e: TouchEvent) {
@@ -122,36 +174,38 @@ function click(e: MouseEvent) {
 }
 function keys(e: KeyboardEvent) {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
-  const { x, y } = view.value;
-  const distance = 90 / scale.value;
+  const { x, y } = view;
+  const distance = 90 / (baseScale * zoom);
   switch (e.key) {
     case 'ArrowLeft': move(x - distance, y); break;
     case 'ArrowRight': move(x + distance, y); break;
     case 'ArrowUp': move(x, y - distance); break;
     case 'ArrowDown': move(x, y + distance); break;
     case 'Home': center(); break;
-    case '+': case '=': setZoom(zoom.value + step); break;
-    case '-': setZoom(zoom.value - step); break;
-    case '0': setZoom(1); break;
+    case '+': case '=': stepZoom(step); break;
+    case '-': stepZoom(-step); break;
+    case '0': stepZoom(0); break;
     default: return;
   }
   e.preventDefault();
 }
 </script>
 <template lang="pug">
-.pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging, overview: scale < .8, distant: scale < .45 }" :aria-label="label + '. Движение стрелками, плюс и минус меняют масштаб, 0 возвращает 100%, Home показывает выбранный объект.'" @wheel="wheel" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="keys" @dragstart.prevent)
-  slot(:view="view")
+.pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging, overview: scene.layer.scale < .8, distant: scene.layer.scale < .45 }" :aria-label="label + '. Движение стрелками, плюс и минус меняют масштаб, 0 возвращает 100%, Home показывает выбранный объект.'" @wheel="wheel" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="keys" @focusin="reveal" @dragstart.prevent)
+  .map-plane(:style="planeStyle")
+    slot(:view="scene.layer.bounds")
 .map-tools
   slot(name="navigation")
   .zoom(role="group" aria-label="Масштаб карты")
-    button.sq(type="button" aria-label="Отдалить карту" title="Отдалить (−)" :disabled="zoom <= minZoom" @click="setZoom(zoom - step)") −
-    button.percent(type="button" :aria-label="'Масштаб ' + percent + '. Вернуть 100%'" title="Вернуть 100% (0)" @click="setZoom(1)") {{ percent }}
-    button.sq(type="button" aria-label="Приблизить карту" title="Приблизить (+)" :disabled="zoom >= maxZoom" @click="setZoom(zoom + step)") +
+    button.sq(type="button" aria-label="Отдалить карту" title="Отдалить (−)" :disabled="scene.zoom <= minZoom" @click="stepZoom(-step)") −
+    button.percent(type="button" :aria-label="'Масштаб ' + percent + '. Вернуть 100%'" title="Вернуть 100% (0)" @click="stepZoom(0)") {{ percent }}
+    button.sq(type="button" aria-label="Приблизить карту" title="Приблизить (+)" :disabled="scene.zoom >= maxZoom" @click="stepZoom(step)") +
 </template>
 <style scoped>
 .pan-map { position: relative; overflow: clip; isolation: isolate; aspect-ratio: 1.08; width: 100%; max-height: 27rem; background: #493426; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .pan-map:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.pan-map.dragging, .pan-map.dragging :deep(*) { cursor: grabbing; }
+.map-plane { position: absolute; top: 0; left: 0; contain: layout paint; transform-origin: 0 0; will-change: transform; }
+@media (hover: hover) { .pan-map.dragging, .pan-map.dragging :deep(button) { cursor: grabbing; } }
 .pan-map :deep(button > *), .pan-map :deep(svg) { pointer-events: none; }
 .map-tools, .zoom { display: flex; align-items: center; }
 .map-tools { padding: .375rem; gap: .375rem; justify-content: center; flex-wrap: wrap; }
