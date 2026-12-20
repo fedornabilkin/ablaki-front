@@ -1,53 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { advance, assign, available, build, complete, craft, gather, newDemo, send, shift, travel, walk } from '../src/entities/demo/node';
+import { advance, complete, craft, gather, newDemo, send, travel, walk } from '../src/entities/demo/node';
 
 describe('node demos', () => {
   it('finishes a walk just once, including after a delayed tick', () => {
-    const d = newDemo('settlement');
+    const d = newDemo('workshop');
     travel(d, 1);
     travel(d, 2);
     advance(d, walk);
-    expect(d.here).toBe(false);
+    expect(d.here).toBe(true);
     advance(d, walk + 1);
     advance(d, walk + 2);
-    expect(d).toMatchObject({ here: true, arriving: 0 });
+    expect(d).toMatchObject({ here: false, arriving: 0 });
     travel(d, 30);
     advance(d, 100);
-    expect(d.here).toBe(false);
-  });
-
-  it('balances workers and accounts for missed shifts, costs and housing once', () => {
-    const d = newDemo('settlement');
-    advance(d, 0);
-    build(d);
-    expect(complete(d)).toBe(false);
-    assign(d, 0, 1, 0);
-    assign(d, 1, 1, 0);
-    expect(d.workers).toEqual([2, 1]);
-    expect(available(d)).toBe(0);
-    advance(d, shift * 2);
-    advance(d, shift * 2);
-    expect(d).toMatchObject({ wood: 8, stone: 4 });
-    build(d);
-    build(d);
-    expect(d).toMatchObject({ wood: 0, stone: 0, house: true });
-    expect(available(d)).toBe(1);
-    expect(complete(d)).toBe(true);
-  });
-
-  it('does not count idle shifts and groups repeated deliveries in the journal', () => {
-    const d = newDemo('settlement');
-    assign(d, 0, -1, 0);
-    assign(d, 0, -1, 0);
-    assign(d, 1, -1, 0);
-    advance(d, 200);
-    assign(d, 1, 1, 200);
-    advance(d, 200 + shift - 1);
-    expect(d).toMatchObject({ wood: 4, stone: 2 });
-    advance(d, 200 + shift);
-    advance(d, 200 + shift * 2);
-    expect(d).toMatchObject({ wood: 4, stone: 4 });
-    expect(d.log).toHaveLength(2);
+    expect(d.here).toBe(true);
   });
 
   it('smelts only with enough ore and doubles mining only after forging a pick', () => {

@@ -1,7 +1,10 @@
-import { h, reactive } from 'vue';
+import { reactive } from 'vue';
 import { expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import SettlementWorld from '../src/components/pages/demo/SettlementWorld.vue';
+import SettlementScene from '../src/components/pages/demo/SettlementScene.vue';
+import { settlementMap } from '../src/entities/demo/settlement';
+import { parseWorldNode } from '../src/services/api/world';
 import PanMap from '../src/components/pages/demo/PanMap.vue';
 import { loadWorldScreen } from '../src/services/api/world';
 import type { WorldScreen } from '../src/entities/world/types';
@@ -9,12 +12,10 @@ import type { WorldScreen } from '../src/entities/world/types';
 const route = reactive({ query: {} as { node?: string } });
 vi.mock('vue-router', () => ({ useRoute: () => route }));
 vi.mock('naive-ui', () => ({ NModal: {}, NPopover: {} }));
-vi.mock('../src/services/api/world', () => ({ loadWorldScreen: vi.fn(), worldError: () => 'Ошибка' }));
+vi.mock('../src/services/api/world', async original => ({ ...await original<typeof import('../src/services/api/world')>(), loadWorldScreen: vi.fn() }));
 vi.mock('../src/components/navbar/MobileNav.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/components/RequestState.vue', () => ({ default: { render: () => null } }));
-vi.mock('../src/components/pages/demo/SettlementScene.vue', () => ({
-  default: { setup: (_: unknown, { attrs }: any) => () => h('output', JSON.stringify(attrs.view)) },
-}));
+clientView(SettlementScene, 'components/pages/demo/SettlementScene.vue');
 clientView(PanMap, 'components/pages/demo/PanMap.vue');
 clientView(SettlementWorld, 'components/pages/demo/SettlementWorld.vue');
 
@@ -79,5 +80,35 @@ it('pans only with the active pointer, swallows drag clicks, then allows a fresh
   pane.props.onPointermove({ ...point, clientX: 175 });
   await flushView();
   expect(pane.props.class).not.toContain('dragging');
+  app.unmount();
+});
+
+it('draws one visible sprite per known cell and never invents scenery, even on an empty map', async () => {
+  const camp = parseWorldNode({ id: 21, parent_id: 1, root_id: 1, type: 'PLOT', status: 'active', visibility: 'public',
+    child_count: 0, name: 'У ручья', revision: 1, coordinates: { x: 0, y: 1 }, details: { plot_kind: 'campsite' },
+    actions: [], permissions: { manage: false, administer: false, storage: false } });
+  const scene = settlementMap([camp,
+    { ...camp, id: 22, label: 'Закрытый архив', status: 'archived' },
+    { ...camp, id: 23, label: 'Неизвестный участок', coordinates: { x: 1, y: 1 }, details: {} },
+  ], [{ x: 2, y: 1, state: 'open' }]);
+  const markers = reactive(scene.markers);
+  const { root, app } = mountView(SettlementScene, () => ({
+    markers, view: { x: 0, y: 0, ...scene.area }, selected: camp.id,
+  }));
+  const items = (tag: string) => {
+    const found: unknown[] = [];
+    findView(root, n => { if (n.tag === tag) found.push(n); return false; });
+    return found;
+  };
+  expect(items('button')).toHaveLength(2);
+  expect(items('image')).toHaveLength(1);
+  expect(viewText(root)).toContain('У ручья');
+  expect(viewText(root)).toContain('Неизвестный участок');
+  expect(viewText(root)).not.toContain('Закрытый архив');
+  markers.clear();
+  await flushView();
+  expect(items('button')).toHaveLength(0);
+  expect(items('image')).toHaveLength(0);
+  expect(items('use')).toHaveLength(0);
   app.unmount();
 });

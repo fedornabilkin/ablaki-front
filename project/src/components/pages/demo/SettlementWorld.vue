@@ -9,7 +9,6 @@ import RequestState from '@/components/RequestState.vue';
 import PanMap from './PanMap.vue';
 import SettlementScene from './SettlementScene.vue';
 
-defineEmits<{ training: [] }>();
 const route = useRoute();
 const screen = shallowRef<WorldScreen>();
 const loading = ref(false), error = ref(''), filter = ref('');
@@ -18,7 +17,7 @@ const selected = ref<number>();
 const pan = ref<InstanceType<typeof PanMap>>();
 const heading = ref<HTMLElement>();
 const nav = computed(() => screen.value?.navigation);
-const map = computed(() => settlementMap(screen.value?.map?.items ?? []));
+const map = computed(() => settlementMap(screen.value?.map?.items ?? [], screen.value?.map?.cells));
 const current = computed(() => map.value.entries.find(e => e.node.id === selected.value) ?? map.value.first);
 const chosen = computed(() => current.value?.node);
 const listing = computed(() => {
@@ -128,7 +127,6 @@ request-state(v-if="loading || error" :loading="loading" :error="error" @retry="
     router-link.action(:to="'/world/nodes/' + nav.node.id") Открыть «{{ nav.node.label }}» в мире
 .line.map-help
   p.note Просмотр карты не перемещает персонажа. Для игровых действий откройте объект в мире.
-  button(@click="$emit('training')") Учебная карта
 mobile-nav
 </template>
 <style scoped>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeSettlement, landmark, limitView, settlementId, settlementMap, spacing, visibleMarkers } from '../src/entities/demo/settlement';
+import { homeSettlement, landmark, limitView, rowHeight, settlementId, settlementMap, spacing, visibleMarkers } from '../src/entities/demo/settlement';
 import { parseWorldNode, parseWorldScreen } from '../src/services/api/world';
 
 const node = (id: number, x: number, y: number) => parseWorldNode({
@@ -30,19 +30,35 @@ describe('settlement projection', () => {
       { ...node(4, -3, 5), is_here: true }, { ...node(5, 1, 1), status: 'archived' }]);
     expect(result.entries.map(e => e.node.id)).toEqual([2, 3, 4]);
     expect(result.first?.node.id).toBe(4);
-    expect(result.markers).toHaveLength(2);
-    const [left, right] = result.markers;
+    expect(result.markers.size).toBe(2);
+    const [left, right] = result.markers.values();
     expect(left.nodes.map(n => n.id)).toEqual([2, 4]);
     expect(right.x - left.x).toBe(spacing * 3);
-    expect(right.y - left.y).toBe(spacing);
+    expect(right.y - left.y).toBe(rowHeight);
     expect(visibleMarkers(result.markers, { x: left.x - 100, y: left.y, width: 200, height: 140 })).toEqual([left]);
   });
   it('works on empty and sparse levels without enumerating empty cells', () => {
-    expect(settlementMap([])).toMatchObject({ entries: [], markers: [] });
+    expect(settlementMap([]).markers.size).toBe(0);
     const result = settlementMap([node(2, -1000000, 0), node(3, 1000000, 0)]);
-    expect(result.markers).toHaveLength(2);
-    expect(result.markers[1].x - result.markers[0].x).toBe(2000000 * spacing);
+    expect(result.markers.size).toBe(2);
+    expect(result.entries[1].marker.x - result.entries[0].marker.x).toBe(2000000 * spacing);
     expect(limitView(result.area, { x: -120, y: 9999, width: 490, height: 350 })).toMatchObject({ x: 0, y: result.area.height - 350 });
+  });
+  it('only paints cells from the server and merges them with their occupants', () => {
+    const result = settlementMap([node(2, 0, 0)], [
+      { x: 0, y: 0, state: 'open' }, { x: 3, y: 1, state: 'discovered' },
+    ]);
+    const visible = visibleMarkers(result.markers, { x: 0, y: 0, ...result.area });
+    expect(visible).toMatchObject([
+      { nodes: [], discovered: true },
+      { nodes: [{ id: 2 }], discovered: false },
+    ]);
+    expect(visible[0].x - visible[1].x).toBe(3 * spacing);
+  });
+  it('distinguishes public resource sites even when they share the mining extension', () => {
+    for (const resource of ['forest', 'stone', 'water']) {
+      expect(landmark({ ...node(3, 0, 0), code: 'npc-bot-' + resource, extensions: ['mining'] })).toBe(resource);
+    }
   });
   it('uses the game model to draw renamed buildings and construction sites', () => {
     const renamed = node(9, 1, 1);
@@ -50,6 +66,18 @@ describe('settlement projection', () => {
     expect(landmark({ ...renamed, extensions: ['market'] })).toBe('market');
     expect(landmark({ ...renamed, type: 'PLOT', details: { plot_kind: 'square' } })).toBe('square');
     expect(landmark({ ...renamed, status: 'constructing' })).toBe('site');
+  });
+  it('distinguishes real plot types and does not infer a building from a label or ownership', () => {
+    const base = { ...node(2, 1, 0), label: 'Дом', owned_by_me: true };
+    expect(landmark(base)).toBeNull();
+    expect(landmark({ ...base, type: 'PLOT' })).toBeNull();
+    expect(landmark({ ...base, type: 'ROOM' })).toBe('room');
+    expect(landmark({ ...base, type: 'PLACE' })).toBeNull();
+    expect(landmark({ ...base, type: 'PLOT', details: { plot_kind: 'dump' } })).toBe('dump');
+    expect(landmark({ ...base, type: 'PLOT', details: { plot_kind: 'campsite' } })).toBe('camp');
+    expect(landmark({ ...base, type: 'BUILDING', details: { building_kind: 'shelter' } })).toBe('shelter');
+    expect(landmark({ ...base, type: 'BUILDING', extensions: ['kitchen'] })).toBe('kitchen');
+    expect(landmark({ ...base, status: 'destroyed', details: { building_kind: 'house' } })).toBeNull();
   });
   it('accepts a single positive node id or the default home', () => {
     expect(settlementId(undefined)).toBeNull();

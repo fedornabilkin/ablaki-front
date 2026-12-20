@@ -4,7 +4,7 @@ import { clientView, findView, flushView, mountView, viewText } from './helpers/
 import NodeDemo from '../src/components/pages/demo/NodeDemo.vue';
 import DemoActions from '../src/components/pages/demo/DemoActions.vue';
 import WorldPresenceBadge from '../src/components/pages/world/WorldPresenceBadge.vue';
-import PanMap from '../src/components/pages/demo/PanMap.vue';
+vi.mock('../src/components/navbar/MobileNav.vue', () => ({ default: { render: () => null } }));
 
 vi.mock('vuex', () => ({ useStore: () => ({ getters: { 'auth/isAuthenticated': false } }) }));
 vi.mock('../src/components/pages/demo/SettlementWorld.vue', () => ({ default: { render: () => null } }));
@@ -15,7 +15,6 @@ vi.mock('naive-ui', () => ({
 vi.mock('../src/components/pages/demo/DemoLandscape.vue', () => ({ default: { render: () => null } }));
 
 clientView(NodeDemo, 'components/pages/demo/NodeDemo.vue');
-clientView(PanMap, 'components/pages/demo/PanMap.vue');
 clientView(DemoActions, 'components/pages/demo/DemoActions.vue');
 clientView(WorldPresenceBadge, 'components/pages/world/WorldPresenceBadge.vue');
 
@@ -31,8 +30,10 @@ it('preserves local progress between demo tabs, resets only the current tab and 
     await flushView();
   };
   try {
-    await click('Назначить работника · Лесопилка');
-    await click('Идти · 6 с');
+    expect(viewText(root)).toContain('Войдите');
+    expect(viewText(root)).not.toContain('Сосновый бор');
+    expect(findView(root, n => n.props.to === '/users/login')).toBeDefined();
+    expect(vi.getTimerCount()).toBe(0);
     variant.value = 'workshop';
     await flushView();
     await click('Дерево +2');
@@ -41,15 +42,18 @@ it('preserves local progress between demo tabs, resets only the current tab and 
     await click('Плавить');
     await click('Ковать');
     expect(viewText(root)).toContain('Руда +4');
-    await vi.advanceTimersByTimeAsync(10000);
-    variant.value = 'settlement';
+    variant.value = 'islands';
     await flushView();
-    expect(viewText(root)).toContain('Вы здесь');
-    await click('Построить дом');
-    expect(viewText(root)).toContain('Дом построен');
+    await click('Отправить за 4 Cr');
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(viewText(root)).toContain('30 Cr');
     await click('Начать заново');
     await click('Сбросить демо');
-    expect(viewText(root)).toContain('Жилой дом');
+    expect(viewText(root)).toContain('24 Cr');
+    variant.value = 'settlement';
+    await flushView();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(viewText(root)).not.toContain('Пилигрим');
     variant.value = 'workshop';
     await flushView();
     expect(viewText(root)).toContain('Руда +4');

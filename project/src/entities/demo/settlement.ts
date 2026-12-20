@@ -1,6 +1,6 @@
 import type { MapPoint } from '@/entities/world/coordinates';
 import { worldToPixel } from '@/entities/world/coordinates';
-import { worldMapIcon, type WorldNode, type WorldScreen } from '@/entities/world/types';
+import { worldMapIcon, type WorldMapData, type WorldNode, type WorldScreen } from '@/entities/world/types';
 
 export interface Area { width: number; height: number }
 export type View = Area & MapPoint;
@@ -25,53 +25,105 @@ export function homeSettlement(screen: WorldScreen) {
   return town && town.id !== nav?.node.id ? town.id : null;
 }
 
-export function landmark(node: WorldNode) {
-  if (node.status === 'constructing' || node.status === 'planned') return 'site';
-  if (node.type === 'REGION' || node.type === 'WORLD') return 'hills';
+// The first four rows are in settlement.webp, the remaining rows in resources.webp.
+export const artwork = {
+  camp: [0, 0], cabin: [1, 0], market: [2, 0], square: [3, 0],
+  mine: [0, 1], forge: [1, 1], warehouse: [2, 1], garden: [3, 1],
+  chest: [0, 2], kitchen: [1, 2], site: [2, 2], shelter: [3, 2],
+  town: [0, 3], dump: [1, 3], greenhouse: [2, 3], casino: [3, 3],
+  forest: [0, 4], stone: [1, 4], water: [2, 4], meadow: [3, 4],
+  clay: [0, 5], sand: [1, 5], fire: [2, 5], trap: [3, 5],
+  workshop: [0, 6], drill: [1, 6], room: [2, 6], planned: [1, 7],
+} as const;
+type Landmark = keyof typeof artwork;
+// Some older public sites only expose their fixed registry code, not a kind.
+const registered = new Map<string, Landmark>([
+  ['npc-bot-forest', 'forest'], ['npc-bot-stone', 'stone'], ['npc-bot-water', 'water'],
+  ['npc-bot-clay', 'clay'], ['npc-bot-meadow', 'meadow'], ['npc-bot-sand', 'sand'],
+  ['npc-bot-cookfire', 'fire'], ['npc-bot-trap-1', 'trap'], ['npc-bot-trap-2', 'trap'],
+  ['npc-bot-workshop', 'workshop'], ['npc-bot-drilling', 'drill'], ['npc-bot-canteen', 'kitchen'],
+]);
+export function landmark(node: WorldNode): Landmark | null {
+  if (node.status === 'destroyed') return null;
+  if (node.status === 'planned') return 'planned';
+  if (node.status === 'constructing') return 'site';
+  const known = registered.get(node.code);
+  if (known) return known;
   if (node.type === 'SETTLEMENT') return 'town';
-  if (node.type === 'CHEST' || node.type === 'PLACE') return 'goods';
+  if (node.type === 'CHEST') return 'chest';
   if (node.type === 'BED') return 'garden';
-  const kind = node.details.building_kind ?? node.details.plot_kind;
-  if (kind === 'square') return 'square';
-  if (kind === 'garden' || node.extensions?.includes('garden')) return 'garden';
-  if (kind === 'market' || node.extensions?.includes('market')) return 'market';
-  if (kind === 'mine' || node.extensions?.includes('mine')) return 'mine';
-  if (kind === 'warehouse') return 'warehouse';
-  if (kind === 'forge') return 'forge';
-  if (kind === 'shelter' || node.type === 'PLOT') return 'camp';
-  return 'cabin';
+  if (node.type === 'ROOM') return 'room';
+  if (node.type === 'PLOT') {
+    const kind = node.details.plot_kind;
+    if (kind === 'campsite') return 'camp';
+    if (kind === 'square' || kind === 'dump' || kind === 'garden') return kind;
+    if (kind === 'forest-plot') return 'forest';
+    if (kind === 'stone-plot') return 'stone';
+    if (kind === 'water-source') return 'water';
+    if (kind === 'meadow-plot') return 'meadow';
+    if (kind === 'sand-plot') return 'sand';
+    if (kind === 'clay-plot') return 'clay';
+    return node.extensions?.includes('garden') ? 'garden' : null;
+  }
+  if (node.type !== 'BUILDING') return null;
+  const kind = node.details.building_kind;
+  if (node.extensions?.includes('kitchen') || kind === 'field-kitchen') return 'kitchen';
+  if (node.extensions?.includes('casino') || kind === 'casino') return 'casino';
+  if (node.extensions?.includes('market') || kind === 'market') return 'market';
+  if (node.extensions?.includes('mine') || kind === 'mine') return 'mine';
+  if (kind === 'small-greenhouse') return 'greenhouse';
+  if (kind === 'cookfire' || kind === 'campfire-place') return 'fire';
+  if (kind === 'workshop-building') return 'workshop';
+  if (kind === 'storage-building') return 'warehouse';
+  if (kind === 'trap') return 'trap';
+  if (kind === 'house') return 'cabin';
+  if (kind === 'shelter' || kind === 'warehouse' || kind === 'forge') return kind;
+  return null;
 }
 
-export const spacing = 156;
-export type Marker = MapPoint & { nodes: WorldNode[] };
-export function settlementMap(items: WorldNode[]) {
+export const spacing = 156, rowHeight = 136;
+export type Marker = MapPoint & { nodes: WorldNode[]; discovered: boolean };
+export function settlementMap(items: WorldNode[], ground: WorldMapData['cells'] = []) {
   // The world API has already projected the selected branch into map.items.
   // Leave two cells around the outermost buildings for moving the camera.
   const nodes = items.filter(node => node.status !== 'archived');
-  const { x, y } = nodes[0]?.coordinates ?? { x: 0, y: 0 };
+  const { x, y } = nodes[0]?.coordinates ?? ground[0] ?? { x: 0, y: 0 };
   let left = x, right = x, top = y, bottom = y;
-  for (const { coordinates: p } of nodes) {
+  function include(p: MapPoint) {
     left = Math.min(left, p.x); right = Math.max(right, p.x);
     top = Math.max(top, p.y); bottom = Math.min(bottom, p.y);
   }
+  for (const cell of ground) include(cell);
+  for (const node of nodes) include(node.coordinates);
   const span = (range: number, min: number) => Math.max(min, range + 5);
   const columns = span(right - left, 9), rows = span(top - bottom, 5);
-  const area = { width: columns * spacing, height: rows * spacing };
+  const area = { width: columns * spacing, height: rows * rowHeight };
   const origin = { minX: left - Math.floor((columns - (right - left)) / 2), maxY: top + Math.floor((rows - (top - bottom)) / 2) };
-  const cells = new Map<string, Marker>();
-  const entries = nodes.map(node => {
-    const { x, y } = worldToPixel(node.coordinates, origin, spacing);
+  const markers = new Map<string, Marker>();
+  function at(point: MapPoint) {
+    const { x, y } = worldToPixel(point, origin, 1);
     const key = `${x},${y}`;
-    const marker = cells.get(key) ?? { x: x + spacing / 2, y: y + spacing / 2, nodes: [] };
+    const marker: Marker = markers.get(key) ?? { x: (x + .5) * spacing, y: (y + .5) * rowHeight, nodes: [], discovered: false };
+    markers.set(key, marker);
+    return marker;
+  }
+  for (const cell of ground) at(cell).discovered = cell.state === 'discovered';
+  const entries = nodes.map(node => {
+    const marker = at(node.coordinates);
     marker.nodes.push(node);
-    cells.set(key, marker);
     return { node, marker, icon: worldMapIcon(node) };
   });
   const first = entries.find(e => e.node.is_here) ?? entries.find(e => e.node.owned_by_me) ?? entries[0];
-  return { area, entries, markers: [...cells.values()], first };
+  return { area, entries, markers, first };
 }
 
-export function visibleMarkers(markers: Marker[], view: View) {
-  return markers.filter(p => p.x >= view.x - spacing / 2 && p.x <= view.x + view.width + spacing / 2
-    && p.y >= view.y - spacing / 2 && p.y <= view.y + view.height + spacing / 2);
+export function visibleMarkers(markers: Map<string, Marker>, view: View) {
+  const visible: Marker[] = [];
+  for (let y = Math.floor(view.y / rowHeight); y < (view.y + view.height) / rowHeight; y++) {
+    for (let x = Math.floor(view.x / spacing); x < (view.x + view.width) / spacing; x++) {
+      const marker = markers.get(`${x},${y}`);
+      if (marker) visible.push(marker);
+    }
+  }
+  return visible;
 }

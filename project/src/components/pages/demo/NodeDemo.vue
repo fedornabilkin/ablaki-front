@@ -1,44 +1,40 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import AppDialog from '@/components/AppDialog.vue';
 import WorldPresenceBadge from '@/components/pages/world/WorldPresenceBadge.vue';
-import { advance, assign, build, cargo, complete, craft, gather, newDemo, send, sites, travel, variants, walk, type Variant } from '@/entities/demo/node';
+import { advance, cargo, complete, craft, gather, newDemo, send, sites, travel, variants, walk, type Variant } from '@/entities/demo/node';
 import DemoLandscape from './DemoLandscape.vue';
 import DemoActions from './DemoActions.vue';
-import PanMap from './PanMap.vue';
+import MobileNav from '@/components/navbar/MobileNav.vue';
 import SettlementWorld from './SettlementWorld.vue';
 
 const props = defineProps<{ variant: Variant }>();
 const auth = useStore();
 const signedIn = computed(() => auth.getters['auth/isAuthenticated']);
-const training = ref(false);
-const live = computed(() => props.variant === 'settlement' && signedIn.value && !training.value);
-const landscapeSize = { width: 1000, height: 550 };
-const sessions = reactive({
-  settlement: newDemo('settlement'), workshop: newDemo('workshop'), islands: newDemo('islands'),
-});
-const d = computed(() => sessions[props.variant]);
-const landmark = computed(() => {
-  const site = sites.settlement[sessions.settlement.selected];
-  return { x: landscapeSize.width * site.x / 100, y: landscapeSize.height * site.y / 100 };
-});
-const info = computed(() => variants[props.variant]);
+const sessions = reactive({ workshop: newDemo('workshop'), islands: newDemo('islands') });
+const d = ref(sessions.workshop);
+const info = computed(() => variants[d.value.variant]);
 const titles = { people: 'Персонажи на объекте', character: 'Пилигрим', stock: 'Хранилище', object: 'Об объекте', goal: 'Цель', reset: 'Начать заново?' };
 type Sheet = keyof typeof titles;
 const sheet = ref<Sheet | null>(null);
 const now = ref(Math.floor(Date.now() / 1000));
 function tick() {
-  if (live.value) return;
   now.value = Math.floor(Date.now() / 1000);
   advance(d.value, now.value);
 }
-let timer: ReturnType<typeof setInterval>;
-onMounted(() => { tick(); timer = setInterval(tick, 1000); });
-onScopeDispose(() => clearInterval(timer));
-watch([() => props.variant, live], () => { sheet.value = null; tick(); });
+watch(() => props.variant, (variant, _, onCleanup) => {
+  sheet.value = null;
+  if (variant === 'settlement') return;
+  d.value = sessions[variant];
+  tick();
+  const timer = setInterval(tick, 1000);
+  onCleanup(() => clearInterval(timer));
+}, { immediate: true });
 function reset() {
-  sessions[props.variant] = newDemo(props.variant);
+  const variant = d.value.variant;
+  sessions[variant] = newDemo(variant);
+  d.value = sessions[variant];
   sheet.value = null;
   tick();
 }
@@ -85,11 +81,11 @@ const inventory = computed(() => {
   ];
   return [
     ['tree', 'Дерево', demo.wood],
-    demo.variant === 'settlement' ? ['mountain', 'Камень', demo.stone] : ['gem', 'Руда', demo.stone],
-    demo.variant === 'settlement' ? ['users', 'Работники', demo.house ? 4 : 3] : ['cube', 'Слитки', demo.bars],
+    ['gem', 'Руда', demo.stone],
+    ['cube', 'Слитки', demo.bars],
   ];
 });
-const figure = computed(() => d.value.variant === 'settlement' ? 'Лесной посёлок' : d.value.variant === 'workshop' ? 'Рудник' : 'Торговый порт');
+const figure = computed(() => d.value.variant === 'workshop' ? 'Рудник' : 'Торговый порт');
 </script>
 <template lang="pug">
 .container.node-demo(:class="variant")
@@ -101,12 +97,15 @@ const figure = computed(() => d.value.variant === 'settlement' ? 'Лесной �
         | {{ item.label }}
     router-link.sq.quit(to="/" title="Выйти из демо" aria-label="Выйти из демо")
       font-awesome-icon(icon="times" aria-hidden="true")
-  settlement-world(v-if="live" :key="auth.state.auth.revision" @training="training = true")
+  template(v-if="variant === 'settlement'")
+    settlement-world(v-if="signedIn" :key="auth.state.auth.revision")
+    template(v-else)
+      section.pane.login
+        h1 Карта мира
+        p.note Войдите, чтобы увидеть объекты своего поселения.
+        router-link(to="/users/login") Войти
+      mobile-nav
   template(v-else)
-    .line.training(v-if="variant === 'settlement'")
-      span.note Учебная карта · Двигайте пальцем или мышью
-      button(v-if="signedIn" @click="training = false") Мой мир
-      router-link(v-else to="/users/login") Войти в мир
     section.pane.node-heading(:aria-label="figure")
       .line
         .identity
@@ -132,13 +131,12 @@ const figure = computed(() => d.value.variant === 'settlement' ? 'Лесной �
     .demo-grid
       .stage
         section.pane.board(:aria-label="'Карта · ' + info.name")
-          pan-map(:key="variant" :fixed="variant !== 'settlement'" :area="landscapeSize" :focus="landmark" :label="info.name" v-slot="{ view }")
-            .scene(:style="variant === 'settlement' ? { width: landscapeSize.width + 'px', transform: 'translate(' + (-view.x) + 'px,' + (-view.y) + 'px)' } : undefined")
-              demo-landscape(:variant="variant" :house="d.house" :port="d.voyage?.port" :sailed="sailed")
-              button.pin(v-for="(site, index) in sites[variant]" :key="site.label" :class="{ active: d.selected === index }" :style="{ left: site.x + '%', top: site.y + '%' }" :disabled="!!d.voyage" :aria-pressed="d.selected === index" @click="selectOnMap(index)")
-                span
-                  font-awesome-icon(:icon="site.icon" aria-hidden="true")
-                  | {{ variant === 'settlement' && index === 2 && d.house ? 'Дом' : site.label }}
+          .scene
+            demo-landscape(:variant="variant" :port="d.voyage?.port" :sailed="sailed")
+            button.pin(v-for="(site, index) in sites[variant]" :key="site.label" :class="{ active: d.selected === index }" :style="{ left: site.x + '%', top: site.y + '%' }" :disabled="!!d.voyage" :aria-pressed="d.selected === index" @click="selectOnMap(index)")
+              span
+                font-awesome-icon(:icon="site.icon" aria-hidden="true")
+                | {{ site.label }}
           button.resources(aria-label="Открыть хранилище" @click="sheet = 'stock'")
             span(v-for="[icon, label, amount] in inventory" :key="label" :title="String(label)")
               font-awesome-icon(:icon="icon" aria-hidden="true")
@@ -159,7 +157,7 @@ const figure = computed(() => d.value.variant === 'settlement' ? 'Лесной �
           font-awesome-icon(:icon="complete(d) ? 'check-circle' : 'flag'" aria-hidden="true")
           span {{ complete(d) ? 'Цель выполнена' : info.goal }}
           font-awesome-icon(icon="chevron-right" aria-hidden="true")
-        demo-actions(:demo="d" :now="now" @select="select" @assign="(i, delta) => assign(d, i, delta, now)" @build="build(d)" @craft="craft(d, $event)" @quantity="adjust" @ship="send(d, $event, now)")
+        demo-actions(:demo="d" :now="now" @select="select" @craft="craft(d, $event)" @quantity="adjust" @ship="send(d, $event, now)")
       section.pane.journal
         h2
           font-awesome-icon(icon="scroll" aria-hidden="true")
@@ -214,7 +212,7 @@ const figure = computed(() => d.value.variant === 'settlement' ? 'Лесной �
           strong(v-if="complete(d)") Цель выполнена
           button.primary(@click="sheet = null") К карте
         template(v-else-if="sheet === 'reset'")
-          p Сбросить только этот вариант? Остальные два сохранятся до перезагрузки страницы.
+          p Сбросить только этот вариант? Второй вариант сохранится до перезагрузки страницы.
           button.primary(@click="reset") Сбросить демо
           button(@click="sheet = null") Отмена
 </template>
