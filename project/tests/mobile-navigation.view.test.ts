@@ -72,9 +72,10 @@ it('keeps the full credit value accessible and links the avatar directly to the 
   const { root, app } = mountView(HeaderAccount, () => ({ compact: true }));
   try {
     const account = findView(root, n => n.props.class === 'account-overview')!;
-    expect(account.children.map(n => n.props.to ?? n.tag)).toEqual(['/rating', '/exchange', 'button', '/users/profile']);
+    expect(account.children.map(n => n.props.to ?? n.tag)).toEqual(['/rating', 'span', 'button', '/users/profile']);
     expect(account.children[0].props.title).toBe('Рейтинг: 24');
-    expect(account.children[1].props['aria-label']).toContain('19320536');
+    expect(account.children[1].props['aria-label']).toBe('Кредиты: 19320536');
+    expect(account.children[1].props.onClick).toBeUndefined();
     expect(findView(account, n => n.props.class === 'short')?.text).toContain('млн');
     const profile = account.children[3];
     expect(profile.props['aria-label']).toBe('Профиль Лена');

@@ -24,6 +24,5 @@ function select(id: string) {
 .catalog-search { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .catalog-search > .n-input { min-width: 0; }
 .catalog-count { flex: none; color: var(--text-muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
-.world-catalog-filters :deep(.world-action-label) { display: none; }
 .world-catalog-filters :deep(.world-toolbar-action) { padding-inline: .55rem; }
 </style>

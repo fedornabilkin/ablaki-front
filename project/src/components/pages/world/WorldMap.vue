@@ -85,8 +85,8 @@ const shortcuts = computed<WorldAction[]>(() => {
     actions.push({ id: 'buy', label: 'Купить', icon: 'coins', disabled: !gridCells.value.some(cell => state(cell) === 'discovered' && !occupied(cell)), hint: 'Выбрана исследованная ячейка. Проверьте стоимость и подтвердите покупку.' });
   }
   if (props.canBuild || props.canPlace) actions.push({ id: 'free', label: 'Свободное место', icon: 'plus', disabled: !freeCells.value.length, hint: 'Выбрана свободная ячейка для постройки или предмета. Покупки и размещения пока не происходит.' });
-  if (props.mode !== 'map') actions.push({ id: 'map', label: 'К карте', icon: 'map', iconOnly: true });
-  if (selected.value.length) actions.push({ id: 'clear', label: 'Снять выбор', icon: 'xmark', iconOnly: true });
+  if (props.mode !== 'map') actions.push({ id: 'map', label: 'К карте', icon: 'map' });
+  if (selected.value.length) actions.push({ id: 'clear', label: 'Снять выбор', icon: 'xmark' });
   return actions;
 });
 function shortcut(action: string) {
@@ -467,8 +467,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .map-object.campsite > rect { fill: #1d4336; stroke: #8bd2ae; stroke-width: 3; }
 .map-object.campsite { color: #b8f0d1; }.map-home-label { fill: #b8f0d1; font-size: 10px; font-weight: 700; }
 @media(min-width: 48rem) {
-  .world-map-layout { grid-template-columns: minmax(0, 1.65fr) minmax(18rem, 1fr); }
+  .world-map-layout { grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr); }
   .world-map-window { height: clamp(22rem, 56vh, 34rem); aspect-ratio: auto; }
-  [data-design=compact] .world-map-layout { grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr); }
 }
 </style>

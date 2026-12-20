@@ -18,10 +18,10 @@ const creditLabel = computed(() => 'Кредиты: ' + formatCredits(account.va
 </script>
 <template lang="pug">
 .account-overview(aria-label="Мой счёт")
-  router-link.metric-link(to="/rating" :title="ratingLabel" :aria-label="ratingLabel + '. История рейтинга'")
+  router-link.metric(to="/rating" :title="ratingLabel" :aria-label="ratingLabel + '. История рейтинга'")
     font-awesome-icon(icon="star" aria-hidden="true")
     animated-number(:value="account.rating" :identity="session")
-  router-link.metric-link(to="/exchange" :title="creditLabel" :aria-label="creditLabel + '. Биржа'")
+  span.metric(role="group" :title="creditLabel" :aria-label="creditLabel")
     font-awesome-icon(icon="coins" aria-hidden="true")
     animated-number(:value="account.credit" :identity="session")
   notification-bell
@@ -30,25 +30,25 @@ const creditLabel = computed(() => 'Кредиты: ' + formatCredits(account.va
     span {{ user.username }}
 </template>
 <style scoped lang="scss">
-.account-overview, .account-login, .metric-link { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.account-overview, .account-login, .metric { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .account-overview { justify-content: flex-end; white-space: nowrap; }
-.metric-link, .account-login {
+.metric, .account-login {
   min-height: 2.75rem; justify-content: center; border-radius: var(--control-radius);
   font-size: .8125rem; font-weight: 650;
-  &:hover { background: var(--primary-soft); }
 }
-.metric-link { gap: .375rem; padding-inline: .5rem; }
-.metric-link svg { flex: none; font-size: .875rem; }
-.metric-link :deep(strong), .account-login > span { overflow: hidden; text-overflow: ellipsis; }
+.account-overview a:hover { background: var(--primary-soft); }
+.metric { color: var(--primary); gap: .375rem; padding-inline: .5rem; }
+.metric svg { flex: none; font-size: .875rem; }
+.metric :deep(strong), .account-login > span { overflow: hidden; text-overflow: ellipsis; }
 .account-login > span { max-width: 14rem; }
 @media (max-width: 63.99rem) {
   .account-login { flex: 0 0 2.75rem; }
   .account-login > span { display: none; }
-  .metric-link { min-width: 2.75rem; padding-inline: .25rem; }
+  .metric { min-width: 2.75rem; padding-inline: .25rem; }
   .account-overview :deep(.bell-button) { flex-shrink: 0; }
 }
 @media (max-width: 30rem) {
   .account-overview { width: 100%; gap: .25rem; }
-  .metric-link { flex: 1 1 auto; max-width: 5.5rem; font-size: .75rem; padding-inline: 0; gap: .25rem; }
+  .metric { flex: 1 1 auto; max-width: 5.5rem; font-size: .75rem; padding-inline: 0; gap: .25rem; }
 }
 </style>

@@ -55,12 +55,10 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
   :deep(.n-card__content:last-child) { padding-bottom: .25rem; }
 }
 .hero {
-  grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
-  gap: 1rem; min-height: 11rem; padding: 1.5rem 2rem;
-  background: linear-gradient(90deg, #191919 10%, transparent 58%), url('@/assets/valley.svg') right center / auto 100% no-repeat, #191919;
-  border-radius: var(--panel-radius); border: 1px solid var(--border);
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: .5rem;
 }
-h1 { margin: 0; font-size: clamp(1.5rem, 3vw, 2.25rem); line-height: 1.15; letter-spacing: -.035em; }
+h1 { margin: 0; font-size: 1.5rem; line-height: 1.15; letter-spacing: -.035em; }
 h1 span { color: var(--primary); }
 .enter-world {
   display: inline-flex; gap: .5rem; align-items: center; justify-content: center; padding-inline: 1rem;
@@ -68,29 +66,13 @@ h1 span { color: var(--primary); }
   font-size: .875rem; font-weight: 650;
   &:hover { background: var(--primary-hover); }
 }
-[data-design=compact] .hero {
-  flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  min-height: 0; gap: .5rem; padding: 0; border: 0; background: none;
-  h1 { font-size: 1.5rem; }
-}
 @media (min-width: 48rem) {
   .home { grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr); }
-  [data-design=columns] .home {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    grid-template-rows: auto 1fr;
-    .hero { grid-column: 1; }
-    .home-side { grid-column: 2; grid-row: 1 / 3; }
-  }
-}
-@media (max-width: 63.99rem) {
-  .hero { min-height: 9rem; padding: 1rem; background-size: 100% 100%, auto 100%; background-position: left, 75% center; }
 }
 @media (max-width: 47.99rem) {
   .home-main, .home-side { display: contents; }
   .discussions { grid-row: 4; }
-  .hero { background-image: linear-gradient(90deg, #191919 0%, #191919e6 25%, transparent 73%), url('@/assets/valley.svg'); }
-  [data-design=columns] .hero { min-height: 7rem; }
-  [data-design=compact] h1 { font-size: 1.25rem; }
-  [data-design=compact] .enter-world { padding-inline: .75rem; }
+  h1 { font-size: 1.25rem; }
+  .enter-world { padding-inline: .75rem; }
 }
 </style>

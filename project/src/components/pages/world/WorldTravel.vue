@@ -2,6 +2,7 @@
 import AppTextHint from '@/components/AppTextHint.vue';
 import { computed } from 'vue';
 import { NButton } from 'naive-ui';
+import { worldNeutralButtonTheme } from '@/entities/world/theme';
 import { useServerClock } from '@/hooks/useServerClock';
 import type { CharacterLocation, Destination } from '@/services/api/worldPresence';
 
@@ -67,7 +68,7 @@ section.world-travel(aria-label="Перемещение персонажа")
       span.metric(tabindex="0" v-on="events")
         font-awesome-icon(icon="clock" aria-label="Время пути" role="img")
         | {{ duration(arrivingHere && journey ? Math.max(0, journey.arrives_at - now) : estimate) }}
-    n-button(v-if="!arrivingHere" size="small" :circle="!notice" :loading="busy" :disabled="busy" :title="journey ? 'Изменить маршрут' : 'Идти сюда'" :aria-label="journey ? 'Изменить маршрут' : 'Идти к объекту «' + destinationLabel + '»'" @click="$emit('go')")
+    n-button(v-if="!arrivingHere" size="small" :theme-overrides="worldNeutralButtonTheme" :class="{ 'travel-icon': !notice }" :loading="busy" :disabled="busy" :title="journey ? 'Изменить маршрут' : 'Идти сюда'" :aria-label="journey ? 'Изменить маршрут' : 'Идти к объекту «' + destinationLabel + '»'" @click="$emit('go')")
       template(#icon)
         font-awesome-icon(icon="person-walking" aria-hidden="true")
       span(v-if="notice") {{ journey ? 'Изменить маршрут' : 'Идти к объекту' }}
@@ -81,6 +82,8 @@ section.world-travel(aria-label="Перемещение персонажа")
 </template>
 <style scoped>
 .world-travel { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; font-variant-numeric: tabular-nums; }
+.travel-icon { width: 2.75rem; padding: 0; }
+.travel-icon :deep(.n-button__icon) { margin: 0; }
 .pack-hint { display: flex; align-items: baseline; gap: .45rem; flex-basis: 100%; }
 .world-travel p { margin: 0; }
 .metric { min-width: 0; max-width: 100%; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: .35rem; }

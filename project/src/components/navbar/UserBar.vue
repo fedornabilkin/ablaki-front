@@ -26,9 +26,6 @@ export default {
       router-link(to='/users/profile/')
         font-awesome-icon(icon='fa fa-user')
         n-button(text) Профиль
-      router-link(to='/exchange')
-        font-awesome-icon(icon='fa fa-exchange-alt')
-        n-button(text) Биржа кредитов
 
 </template>
 

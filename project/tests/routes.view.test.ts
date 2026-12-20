@@ -11,6 +11,11 @@ vi.mock('../src/components/pages/user/NotificationSettings.vue', () => ({ defaul
 vi.mock('../src/components/pages/user/Notifications.vue', () => ({ default: { name: 'Notifications' } }));
 const router = createRouter({ history: createMemoryHistory(), routes });
 describe('portal route access', () => {
+  it('uses the not-found page for old exchange links and the demo', () => {
+    for (const url of ['/exchange', '/exchange/my', '/exchange/history?page=2', '/exchange/shop', '/city/demo']) {
+      expect(router.resolve(url).name).toBe('not-found');
+    }
+  });
   it.each([['/notification', Notifications], ['/notifications/settings', NotificationSettings]] as const)('opens %s behind the session guard', async (path, component) => {
     const resolved = router.resolve(path);
     expect(resolved.meta.requiresAuth).toBe(true);
@@ -48,7 +53,7 @@ describe('portal route access', () => {
     expect(workspaceNode(['12'])).toBeUndefined();
     expect(workspaceNode('99999999999')).toBeUndefined();
   });
-  it.each(['/world/character', '/world/storage/21', '/world/workspace/21', '/world/workspace/inventory', '/world/equipment/21/wear', '/world/recovery', '/forum/my', '/users/profile', '/users/referrals', '/balance', '/rating', '/transfer', '/games', '/games/five', '/games/five/my', '/games/five/history', '/games/duel/history', '/games/orel/history', '/games/orel', '/games/orel/my', '/games/saper', '/games/saper/my', '/games/saper/history', '/exchange/my'])('requires a verified session for %s', path => {
+  it.each(['/world/character', '/world/storage/21', '/world/workspace/21', '/world/workspace/inventory', '/world/equipment/21/wear', '/world/recovery', '/forum/my', '/users/profile', '/users/referrals', '/balance', '/rating', '/transfer', '/games', '/games/five', '/games/five/my', '/games/five/history', '/games/duel/history', '/games/orel/history', '/games/orel', '/games/orel/my', '/games/saper', '/games/saper/my', '/games/saper/history'])('requires a verified session for %s', path => {
     expect(router.resolve(path).matched.some(record => record.meta.requiresAuth)).toBe(true);
   });
   it.each(['/', '/forum', '/forum/read/1', '/users', '/wall/preview', '/statistic'])('allows public discovery of %s', path => {

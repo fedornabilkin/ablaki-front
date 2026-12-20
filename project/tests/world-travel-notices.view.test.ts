@@ -90,6 +90,21 @@ it('does not navigate on a replayed stop when a new shift is active', async () =
   } finally { view.app.unmount(); }
 });
 
+it('uses a regular object action button to start walking from the map', () => {
+  const go = vi.fn();
+  const view = mountView(WorldTravel, () => ({
+    current: { node_id: 2, revision: 1 }, destinationLabel: 'Стоянка',
+    destination: { node_id: 42, position: { world_id: 1, x: 10, y: 0 }, distance_m: 10, speed_m_s: 1, duration_seconds: 10 },
+    busy: false, error: '', onGo: go,
+  }));
+  try {
+    const button = findView(view.root, n => n.tag === 'button' && n.props['aria-label'] === 'Идти к объекту «Стоянка»')!;
+    expect(button.props.circle).toBeFalsy();
+    button.props.onClick();
+    expect(go).toHaveBeenCalledOnce();
+  } finally { view.app.unmount(); }
+});
+
 it.each([1200, 1201])('uses one server route for the notice and departure at %i seconds', async seconds => {
   vi.stubGlobal('document', { visibilityState: 'visible' });
   const point = { world_id: 1, x: 0, y: 0 }, end = { ...point, x: 1500 };

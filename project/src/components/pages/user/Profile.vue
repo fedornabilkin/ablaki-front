@@ -52,9 +52,7 @@ page-header(page-title="Профиль")
           router-link(to="/balance") История баланса →
         n-card(title="Кредиты")
           .metric #[world-credits(:value="account.credit")]
-          .toolbar
-            router-link(to="/exchange") Биржа →
-            router-link(to="/transfer") Переводы →
+          router-link(to="/transfer") Переводы →
         n-card(title="Рейтинг")
           .metric {{ formatAccountNumber(account.rating) }}
           router-link(to="/rating") История рейтинга →

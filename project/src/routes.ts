@@ -46,15 +46,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/balance', component: history, meta: { requiresAuth: true } },
   { path: '/rating', component: history, meta: { requiresAuth: true } },
   { path: '/transfer', component: () => import('./components/pages/user/Transfers.vue'), meta: { requiresAuth: true } },
-  { path: '/exchange', component: () => import('./components/pages/user/Exchange/Exchange.vue'), meta: { requiresAuth: true }, children: [
-    { path: '', component: () => import('./components/pages/user/Exchange/OrdersPage.vue') },
-    { path: 'my', component: () => import('./components/pages/user/Exchange/MyOrdersPage.vue') },
-    { path: 'history', component: () => import('./components/pages/user/Exchange/OrdersHistoryPage.vue') },
-  ] },
   // Preserve old URLs without presenting unconnected mock economies as live features.
   { path: '/craft', redirect: legacyCraftLocation, meta: { requiresAuth: true } },
   { path: '/city', component: () => import('./components/pages/city/City.vue'), meta: { requiresAuth: true } },
-  { path: '/city/demo', component: () => import('./components/pages/city/City.vue'), meta: { requiresAuth: true } },
   { path: '/world', component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
   { path: '/world/character', component: () => import('./components/pages/world/WorldCharacterPage.vue'), meta: { requiresAuth: true } },
   { path: '/world/nodes/:id', children: casinoRoutes, component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
@@ -64,8 +58,8 @@ export const routes: RouteRecordRaw[] = [
     ...workspaceSections.map(section => ({ path: `/world/workspace/${section.id}`, component: () => import('./components/pages/craft/Workshop.vue'), meta: { requiresAuth: true, workspaceSection: section.id } })),
     { path: '/world/workspace/:id(\\d+)', component: () => import('./components/pages/world/WorldWorkspace.vue'), meta: { requiresAuth: true } },
     { path: '/world/recovery', component: () => import('./components/pages/world/WorldRecovery.vue'), meta: { requiresAuth: true } },
-  ...['/chat/:rest(.*)*', '/exchange/shop'].map(path => ({ path, component: unavailable })),
+  { path: '/chat/:rest(.*)*', component: unavailable },
   { path: '/balance/pay', redirect: '/balance' },
   { path: '/wiki', component: () => import('./components/pages/Wiki.vue') },
-  { path: '/:pathMatch(.*)*', component: () => import('./components/pages/PageNotFound.vue') },
+  { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./components/pages/PageNotFound.vue'), meta: { hideBreadcrumbs: true } },
 ];
