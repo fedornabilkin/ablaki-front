@@ -48,11 +48,17 @@ it('loads the home settlement and discards a late response from a previous map',
   app.unmount();
 });
 
-it('pans only with the active pointer, swallows drag clicks, then allows a fresh tap', async () => {
+function mountMap() {
   const { root, app } = mountView(PanMap, () => ({
     label: 'Карта', area: { width: 1300, height: 900 }, focus: { x: 450, y: 360 },
   }));
-  const pane = findView(root, n => n.props.role === 'group')!;
+  const pane = findView(root, n => n.props.class?.includes('pan-map'))!;
+  pane.getBoundingClientRect = () => ({ left: 10, top: 20, width: 500, height: 400 });
+  return { root, app, pane };
+}
+
+it('pans only with the active pointer, swallows drag clicks, then allows a fresh tap', async () => {
+  const { app, pane } = mountMap();
   const point = { pointerId: 7, isPrimary: true, clientX: 120, clientY: 210, target: pane, button: 0 };
   const click = { detail: 1, preventDefault: vi.fn(), stopPropagation: vi.fn() };
   const touch = { cancelable: true, preventDefault: vi.fn() };
@@ -78,6 +84,63 @@ it('pans only with the active pointer, swallows drag clicks, then allows a fresh
   pane.props.onPointerdown(point);
   pane.props.onPointercancel(point);
   pane.props.onPointermove({ ...point, clientX: 175 });
+  await flushView();
+  expect(pane.props.class).not.toContain('dragging');
+  app.unmount();
+});
+
+it('shares zoom limits and reset between the buttons, wheel and keyboard', async () => {
+  const { root, app, pane } = mountMap();
+  const button = (label: string) => findView(root, n => n.props['aria-label'] === label)!;
+  const plus = button('Приблизить карту'), minus = button('Отдалить карту');
+  const percent = findView(root, n => n.props.class === 'percent')!;
+  const wheel = { deltaY: -100, deltaMode: 0, clientX: 120, clientY: 210, preventDefault: vi.fn() };
+  pane.props.onWheel({ ...wheel, ctrlKey: true });
+  expect(wheel.preventDefault).not.toHaveBeenCalled();
+  pane.props.onWheel(wheel);
+  await flushView();
+  expect(wheel.preventDefault).toHaveBeenCalledOnce();
+  expect(viewText(percent)).toBe('125%');
+  for (let i = 0; i < 10; i++) plus.props.onClick();
+  await flushView();
+  expect(viewText(percent)).toBe('250%');
+  expect(plus.props.disabled).toBe(true);
+  percent.props.onClick();
+  await flushView();
+  expect(viewText(percent)).toBe('100%');
+  minus.props.onClick();
+  const key = (key: string) => pane.props.onKeydown({ key, preventDefault: vi.fn() });
+  key('-');
+  await flushView();
+  expect(viewText(percent)).toBe('50%');
+  expect(minus.props.disabled).toBe(true);
+  key('+');
+  await flushView();
+  expect(viewText(percent)).toBe('75%');
+  key('0');
+  await flushView();
+  expect(viewText(percent)).toBe('100%');
+  app.unmount();
+});
+
+it('zooms with two touches and allows a one-finger drag after releasing either touch', async () => {
+  const { root, app, pane } = mountMap();
+  const first = { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 120, clientY: 210, target: pane, button: 0 };
+  const second = { ...first, pointerId: 8, clientX: 220, isPrimary: false };
+  pane.props.onPointerdown(first);
+  pane.props.onPointerdown(second);
+  pane.props.onPointermove({ ...second, clientX: 320 });
+  await flushView();
+  expect(viewText(root)).toContain('200%');
+  pane.props.onPointerup(first);
+  pane.props.onPointermove({ ...second, clientX: 280 });
+  await flushView();
+  expect(pane.props.class).toContain('dragging');
+  expect(viewText(root)).toContain('200%');
+  pane.props.onPointercancel(second);
+  const click = { detail: 1, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+  pane.props.onClickCapture(click);
+  expect(click.stopPropagation).toHaveBeenCalledOnce();
   await flushView();
   expect(pane.props.class).not.toContain('dragging');
   app.unmount();
