@@ -1,51 +1,20 @@
 <script setup lang="ts">
 import DemoScenery from './DemoScenery.vue';
-import type { Variant, Resource } from '@/entities/demo/node';
-defineProps<{ variant: Variant; house: boolean; port?: Resource; sailed: number }>();
+import type { Scenario, Resource } from '@/entities/demo/node';
+defineProps<{ variant: Scenario; port?: Resource; sailed: number }>();
 
 // Fixed scenery keeps landmarks under the same buttons at every viewport width.
 function forest(left: number, top: number, count: number, step: number) {
   return Array.from({ length: count }, (_, i) =>
     `translate(${left + step * i} ${top + i * 27 % 37}) scale(${0.65 + (i * 13 % 21) / 40})`);
 }
-const border = [...forest(-5, 65, 27, 31), ...forest(0, 94, 19, 44),
-  ...forest(-10, 178, 4, 28), ...forest(0, 367, 6, 32), ...forest(-5, 420, 10, 29),
-  ...forest(665, 352, 6, 29), ...forest(565, 415, 10, 29)];
 const groves = [...forest(41, 118, 5, 30), ...forest(80, 148, 3, 34)];
 const waves = Array.from({ length: 64 }, (_, i) => `translate(${i * 309 % 795} ${i * 203 % 438}) scale(${0.4 + (i % 5) / 6})`);
 </script>
 <template lang="pug">
 svg.landscape(viewBox="0 0 800 440" aria-hidden="true" focusable="false")
   demo-scenery
-  g(v-if="variant === 'settlement'")
-    rect(width="800" height="440" fill="url(#demo-ground)")
-    rect(width="800" height="440" fill="url(#demo-grass)")
-    path(d="M220-32Q230 79 328 118T358 278Q313 337 188 343T-29 414" stroke="#303d30" stroke-width="77" fill="none")
-    path(d="M220-32Q230 79 328 118T358 278Q313 337 188 343T-29 414" stroke="#36747a" stroke-width="61" fill="none")
-    path(d="M217-32Q227 79 325 118T355 278Q310 337 185 343T-32 414" stroke="#6bafa8" stroke-dasharray="30 14 62 70" stroke-width="3" fill="none")
-    path(d="M-15 231Q137 272 203 207T395 178T630 159M793 304Q693 274 579 307T387 362Q312 398 360 461M473 53Q470 147 496 192T472 335" fill="none" stroke="#a68b59" stroke-width="31" stroke-linecap="round")
-    path(d="M-15 231Q137 272 203 207T395 178T630 159M793 304Q693 274 579 307T387 362Q312 398 360 461M473 53Q470 147 496 192T472 335" fill="none" stroke="#c6a575" stroke-dasharray="15 18 37" stroke-width="3")
-    use(v-for="tree in border" :key="tree" href="#demo-pine" :transform="tree")
-    g(transform="translate(378 179) rotate(-8)")
-      rect(x="-57" y="-25" width="114" height="52" fill="#533c2a")
-      rect(v-for="i in 10" :key="i" :x="-66+i*11" y="-21" width="9" height="43" fill="#c18d53")
-    use(href="#demo-cabin" transform="translate(156 144) scale(.8)")
-    use(v-for="i in 3" :key="i" href="#demo-crate" :transform="'translate('+(184+i*25)+' 151) scale(.8)'")
-    use(href="#demo-rock" transform="translate(636 101) scale(1.34)")
-    use(href="#demo-rock" transform="translate(574 124) scale(.9)")
-    use(href="#demo-rock" transform="translate(690 131) scale(.87)")
-    use(href="#demo-ore" transform="translate(638 112)")
-    use(href="#demo-cabin" transform="translate(569 264) scale(.86)")
-    use(href="#demo-flag" transform="translate(619 268)")
-    use(href="#demo-pine" transform="translate(714 237) scale(1.37)")
-    use(href="#demo-pine" transform="translate(105 330) scale(1.3)")
-    use(href="#demo-pine" transform="translate(193 298)")
-    use(href="#demo-torch" transform="translate(508 267)")
-    use(v-if="house" href="#demo-cabin" transform="translate(417 342)")
-    g(v-else)
-      path(d="M337 310L419 276 492 308 414 349Z" fill="#48351fcc" stroke="#ffcd75" stroke-width="4" stroke-dasharray="10 6")
-      use(href="#demo-flag" transform="translate(414 314) scale(.82)")
-  g(v-else-if="variant === 'workshop'")
+  g(v-if="variant === 'workshop'")
     rect(width="800" height="184" fill="url(#demo-sky)")
     circle(cx="536" cy="85" r="44" fill="#ffda91")
     path(d="M0 88L92 48 215 137 407 25 506 117 647 68 800 125V177H0Z" fill="#5c4850")

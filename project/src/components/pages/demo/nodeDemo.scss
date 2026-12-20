@@ -40,9 +40,9 @@
   .location:before { content: ''; height: .4rem; width: .4rem; border-radius: 50%; background: currentColor; }
   .where svg, .route strong, .controls button:not(.primary) svg, h2 svg { color: var(--primary); }
   .route .primary, .route strong { flex: none; }
+  .login { display: grid; justify-items: start; gap: .75rem; }
+  .login a { padding: .8rem 1.5rem; border-radius: var(--control-radius); color: var(--text-on-acc); background: var(--primary); font-weight: 650; }
   .demo-grid { display: grid; gap: var(--gutter); align-items: start; min-width: 0; }
-  .training button, .training a { flex: none; }
-  .training a { display: inline-flex; align-items: center; min-height: 2.75rem; }
   .stage, .management { display: grid; gap: var(--gutter); min-width: 0; }
   .board { overflow: hidden; padding: 0; }
   .scene { position: relative; isolation: isolate; background: #18251f; }

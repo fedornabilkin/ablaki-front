@@ -3,7 +3,7 @@ import { onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { limitView, type Area, type View } from '@/entities/demo/settlement';
 
-const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; fixed?: boolean }>();
+const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number }>();
 const pane = ref<HTMLElement>();
 const view = shallowRef<View>({ width: 0, height: 0, x: 0, y: 0 });
 let pointer: { id: number; x: number; y: number; origin: View } | undefined;
@@ -90,15 +90,14 @@ function arrows(e: KeyboardEvent) {
 }
 </script>
 <template lang="pug">
-slot(v-if="fixed" :view="view")
-.pan-map(v-else ref="pane" tabindex="0" role="group" :class="{ dragging }" :aria-label="label + '. Двигайте карту пальцем, мышью или стрелками. Home — к выбранному объекту.'" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="arrows" @dragstart.prevent)
+.pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging }" :aria-label="label + '. Двигайте карту пальцем, мышью или стрелками. Home — к выбранному объекту.'" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="arrows" @dragstart.prevent)
   slot(:view="view")
 </template>
 <style scoped>
-.pan-map { position: relative; overflow: clip; isolation: isolate; height: clamp(14rem, 42svh, 27rem); background: #39462f; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.pan-map { position: relative; overflow: clip; isolation: isolate; aspect-ratio: 156/136; width: 100%; max-height: 27rem; background: #100e0e; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .pan-map:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .pan-map.dragging, .pan-map.dragging :deep(*) { cursor: grabbing; }
 .pan-map :deep(button > *), .pan-map :deep(svg) { pointer-events: none; }
-@media (min-width: 60rem) { .pan-map { height: clamp(24rem, 56svh, 32rem); } }
+@media (min-width: 60rem) { .pan-map { max-height: none; height: 25.5rem; } }
 @media (max-height: 31rem) { .pan-map { height: 56svh; } }
 </style>

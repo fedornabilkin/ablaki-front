@@ -3,10 +3,6 @@ defs
   linearGradient#demo-sea(x2="0" y2="1")
     stop(stop-color="#203d52")
     stop(offset="1" stop-color="#102839")
-  linearGradient#demo-ground(x2="0" y2="1")
-    stop(stop-color="#384533")
-    stop(offset=".55" stop-color="#687046")
-    stop(offset="1" stop-color="#293b31")
   linearGradient#demo-sky(x2="0" y2="1")
     stop(stop-color="#25324d")
     stop(offset=".65" stop-color="#c57854")
@@ -14,8 +10,6 @@ defs
   radialGradient#demo-fire
     stop(stop-color="#ff921d" stop-opacity=".65")
     stop(offset="1" stop-color="#ff7419" stop-opacity="0")
-  pattern#demo-grass(width="77" height="41" patternUnits="userSpaceOnUse")
-    path(d="M6 17l8 3 6-4M53 28l5-3 6 1M38 5l5 2" fill="none" stroke="#ccbb62" stroke-width="2" opacity=".3")
   g#demo-pine
     ellipse(rx="24" ry="8" fill="#121e1c" opacity=".44")
     path(d="M-4 0v-22h8V0z" fill="#59412a")
