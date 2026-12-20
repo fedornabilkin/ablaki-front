@@ -5,10 +5,16 @@ import MobileNav from '@/components/navbar/MobileNav.vue';
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
 import NaiveApiRegistrar from '@/components/NaiveApiRegistrar.vue';
 import { themeOverrides } from '@/theme/tokens';
+import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import RequestState from '@/components/RequestState.vue';
 const route = useRoute();
 const showDemos = useRouter().hasRoute('node-demo');
+const demoLink = computed(() => {
+  if (route.meta.nodeDemo) return '/';
+  return /^\/world\/nodes\/\d+\/?$/.test(route.path)
+    ? { name: 'node-demo', params: { variant: 'settlement' }, query: { node: route.params.id } } : '/demo';
+});
 </script>
 <template lang="pug">
 n-config-provider(:theme="darkTheme" :theme-overrides="themeOverrides" :locale="ruRU" :date-locale="dateRuRU")
@@ -26,7 +32,7 @@ n-config-provider(:theme="darkTheme" :theme-overrides="themeOverrides" :locale="
             router-view(v-else)
           footer.site-footer.container
             span Ablakin — каждый день!
-            router-link.demo-link(v-if="showDemos" :to="route.meta.nodeDemo ? '/' : '/demo'")
+            router-link.demo-link(v-if="showDemos" :to="demoLink")
               font-awesome-icon(:icon="route.meta.nodeDemo ? 'arrow-left' : 'map'" aria-hidden="true")
               | {{ route.meta.nodeDemo ? 'На сайт' : 'Демо' }}
           mobile-nav(v-if="!route.meta.nodeDemo")
