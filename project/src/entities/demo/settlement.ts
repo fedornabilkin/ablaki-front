@@ -21,6 +21,28 @@ export function zoomView(area: Area, view: View, factor: number, from: MapPoint,
   });
 }
 
+export interface MapLayer { bounds: View; scale: number }
+
+// Keep a small border around the viewport. The layer is independent of the full
+// world size, even if the nearest two buildings are millions of cells apart.
+export function mapLayer(view: View, scale: number, moving: boolean, previous?: MapLayer): MapLayer {
+  const { x, y, width, height } = view;
+  const dx = width * .3, dy = height * .3;
+  const bounds = { x: x - dx, y: y - dy, width: width + 2 * dx, height: height + 2 * dy };
+  if (previous) {
+    const b = previous.bounds;
+    const fitsX = x >= b.x && x + width <= b.x + b.width;
+    const fitsY = y >= b.y && y + height <= b.y + b.height;
+    // Reuse the bitmap during a gesture, then render at the final resolution.
+    if (fitsX && fitsY && (scale === previous.scale || moving && scale <= previous.scale * 1.75)
+      && b.width <= width * 3 && b.height <= height * 3) return previous;
+    // Crossing one edge need not evict cached rows or columns on the other axis.
+    if (fitsX && b.width === bounds.width) bounds.x = b.x;
+    if (fitsY && b.height === bounds.height) bounds.y = b.y;
+  }
+  return { scale, bounds };
+}
+
 export function settlementId(value: unknown): number | null {
   if (value === undefined) return null;
   if (typeof value !== 'string' || !/^[1-9]\d{0,9}$/.test(value) || Number(value) > 2147483647) {

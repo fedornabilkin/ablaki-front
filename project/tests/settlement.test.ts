@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeSettlement, landmark, limitView, rowHeight, settlementId, settlementMap, spacing, visibleMarkers, zoomView } from '../src/entities/demo/settlement';
+import { homeSettlement, landmark, limitView, mapLayer, rowHeight, settlementId, settlementMap, spacing, visibleMarkers, zoomView } from '../src/entities/demo/settlement';
 import { parseWorldNode, parseWorldScreen } from '../src/services/api/world';
 
 const node = (id: number, x: number, y: number) => parseWorldNode({
@@ -8,6 +8,23 @@ const node = (id: number, x: number, y: number) => parseWorldNode({
   permissions: { manage: false, administer: false, storage: false },
 });
 describe('settlement projection', () => {
+  it('moves a bounded layer until the viewport leaves it, then renders at the final zoom', () => {
+    const view = { x: 200, y: 120, width: 500, height: 400 };
+    const layer = mapLayer(view, 1, false);
+    expect(layer.bounds.width).toBeLessThan(2 * view.width);
+    expect(layer.bounds.height).toBeLessThan(2 * view.height);
+    const shifted = { ...view, x: 255, y: 110 };
+    expect(mapLayer(shifted, 1, true, layer)).toBe(layer);
+    expect(mapLayer(shifted, 1, false, layer)).toBe(layer);
+    const distant = { ...view, x: 10000000 };
+    const next = mapLayer(distant, 1, true, layer);
+    expect(next.bounds.x).toBeLessThanOrEqual(distant.x);
+    expect(next.bounds.x + next.bounds.width).toBeGreaterThanOrEqual(distant.x + distant.width);
+    const closer = { ...shifted, width: 400, height: 320 };
+    expect(mapLayer(closer, 1.25, true, layer)).toBe(layer);
+    expect(mapLayer(closer, 1.25, false, layer).scale).toBe(1.25);
+    expect(mapLayer({ ...view, width: 1000, height: 800 }, .5, true, layer).scale).toBe(.5);
+  });
   it('keeps the cursor anchored, follows a moving pinch centre and clamps at the edge', () => {
     const area = { width: 1200, height: 900 };
     const initial = { x: 200, y: 120, width: 500, height: 400 };
