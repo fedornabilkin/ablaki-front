@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { homeSettlement, landmark, limitView, mapLayer, plotAt, plotCenter, plotPaths, plotState, rowHeight, settlementId, settlementMap, spacing, visibleMarkers, zoomView } from '../src/entities/demo/settlement';
-import { linkedCell } from '../src/entities/world/mapSelection';
+import { linkedCell, mapRange, mapTargets } from '../src/entities/world/mapSelection';
 import { parseWorldNode, parseWorldScreen } from '../src/services/api/world';
 
 const node = (id: number, x: number, y: number) => parseWorldNode({
@@ -125,6 +125,18 @@ describe('settlement projection', () => {
       expect(linkedCell(value, bounds)).toBeUndefined();
     }
     expect(linkedCell('1,3')).toBeUndefined();
+  });
+  it('finds the exploration frontier and limits selections on a sparse board', () => {
+    const bounds = { x: -1000000, y: -1000000, width: 2000001, height: 2000001 };
+    const cells = mapTargets(bounds, [{ x: 999999, y: 1, state: 'open' }, { x: 0, y: 1000000, state: 'discovered' }]);
+    expect(cells).toHaveLength(15);
+    expect(cells).toContainEqual({ x: 1000000, y: 1 });
+    expect(cells).not.toContainEqual({ x: 1, y: 1000000 });
+    const a = { x: 1000000, y: 1000000 }, b = { x: -1000000, y: -1000000 };
+    expect(mapRange(a, b, null, p => p.x !== b.x, 2)).toEqual([
+      { x: -999999, y: b.y }, { x: -999998, y: b.y },
+    ]);
+    expect(mapRange(a, b, cells, p => p.y > 1, 100)).toEqual([{ x: 999999, y: 2 }, { x: 0, y: 1000000 }]);
   });
   it('matches player plots by their server resource, even with custom labels', () => {
     for (const resource of ['forest', 'meadow', 'stone', 'sand', 'clay', 'water']) {

@@ -13,6 +13,14 @@ const route = reactive({ query: {} as { node?: string } });
 vi.mock('vue-router', () => ({ useRoute: () => route }));
 vi.mock('naive-ui', () => ({ NModal: {}, NPopover: {} }));
 vi.mock('../src/services/api/world', async original => ({ ...await original<typeof import('../src/services/api/world')>(), loadWorldScreen: vi.fn() }));
+vi.mock('../src/components/pages/world/WorldPage.vue', async () => {
+  const { h, inject } = await import('vue');
+  const { mapViewKey } = await import('../src/components/pages/world/mapView');
+  return { default: { setup() {
+    const view = inject(mapViewKey)!;
+    return () => h('a', { to: view.link(view.id.value!) }, String(view.id.value));
+  } } };
+});
 vi.mock('../src/components/navbar/MobileNav.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/components/RequestState.vue', () => ({ default: { render: () => null } }));
 clientView(SettlementScene, 'components/pages/demo/SettlementScene.vue');
@@ -28,55 +36,23 @@ function sample(id: number, label: string) {
 }
 it('loads the home settlement and discards a late response from a previous map', async () => {
   const load = vi.mocked(loadWorldScreen);
-  const city = sample(10, 'Город');
   const home = sample(20, 'Дом');
-  home.navigation!.breadcrumbs.unshift(city.navigation!.node);
+  home.navigation!.breadcrumbs.unshift(sample(10, 'Город').navigation!.node);
   let resolve!: (value: WorldScreen) => void;
   load.mockResolvedValueOnce(home).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const { root, app } = mountView(SettlementWorld);
   await flushView();
-  expect(load.mock.calls).toEqual([[null], [10]]);
-  load.mockResolvedValueOnce(sample(33, 'Заречье'));
+  expect(findView(root, n => n.props.to === '/demo/settlement?node=10')).toBeDefined();
   route.query.node = '33';
   await flushView();
-  resolve(city);
+  delete route.query.node;
   await flushView();
-  expect(viewText(root)).toContain('Заречье');
-  expect(viewText(root)).not.toContain('Город');
-  expect(findView(root, n => n.props.to === '/world/nodes/34')).toBeDefined();
-  expect(findView(root, n => n.props.to?.query?.node === '34')).toBeDefined();
-  app.unmount();
-});
-
-it.each([true, false])('opens the selected land in the world and offers expansion only to the owner (owned %s)', async owned => {
-  const town = sample(10, 'Город');
-  town.navigation!.node.owned_by_me = owned;
-  Object.assign(town, { capabilities: { world_write: true } });
-  Object.assign(town.map!, {
-    node_id: 10, can_expand: true, bounds: { x: -1, y: -1, width: 3, height: 3 },
-    cells: [{ x: 0, y: 1, state: 'open' }, { x: 1, y: 1, state: 'discovered' }],
-    pricing: { paid_cells: 0, base_price: '10.0000', bulk_minimum: 3, discount_bps: 0 },
-    exploration: { allowed: true, level: 1 },
-  });
-  route.query.node = '10';
-  vi.mocked(loadWorldScreen).mockResolvedValueOnce(town);
-  const { root, app } = mountView(SettlementWorld);
+  route.query.node = '44';
   await flushView();
-  const board = findView(root, n => n.props.class?.includes('board'))!;
-  const step = async (key: string) => {
-    board.props.onKeydownCapture({ shiftKey: true, key, target: { closest: () => true }, preventDefault: vi.fn(), stopPropagation: vi.fn() });
-    await flushView();
-    return findView(root, n => n.props.to?.query?.cell)!;
-  };
-  expect(viewText(root)).toContain('Участок приобретён');
-  const buy = await step('ArrowRight');
-  expect(buy.props.to).toEqual({ path: '/world/nodes/10', query: { cell: '1,1' }, hash: '#map' });
-  expect(viewText(buy)).toContain(owned ? 'К покупке' : 'Открыть на карте');
-  expect(viewText(root).includes('Цена участка')).toBe(owned);
-  const explore = await step('ArrowDown');
-  expect(explore.props.to.query.cell).toBe('1,0');
-  expect(viewText(explore)).toContain(owned ? 'К исследованию' : 'Открыть на карте');
-  expect(viewText(root)).toContain('Не исследован');
+  resolve(home);
+  await flushView();
+  expect(load.mock.calls).toEqual([[null], [null]]);
+  expect(findView(root, n => n.props.to === '/demo/settlement?node=44')).toBeDefined();
   app.unmount();
   delete route.query.node;
 });
@@ -103,6 +79,30 @@ function mountMap() {
   pane.getBoundingClientRect = vi.fn(() => ({ left: 10, top: 20, width: 500, height: 400 }));
   return { root, app, pane, frames, paint };
 }
+
+it('draws a selection with Shift and cancels the frame when a second finger starts zooming', () => {
+  const range = vi.fn(), preview = vi.fn();
+  const { root, app } = mountView(PanMap, () => ({
+    label: 'Карта', area: { width: 1300, height: 900 }, focus: { x: 450, y: 360 }, onRange: range, onPreview: preview,
+  }));
+  const pane = findView(root, n => n.props.class?.includes('pan-map'))!;
+  pane.getBoundingClientRect = vi.fn(() => ({ left: 10, top: 20, width: 500, height: 400 }));
+  const start = { pointerId: 7, isPrimary: true, clientX: 120, clientY: 210, target: pane, button: 0, pointerType: 'touch', shiftKey: true };
+  const end = { ...start, clientX: 215, clientY: 263 };
+  pane.props.onPointerdown(start);
+  pane.props.onPointermove(end);
+  expect(preview).toHaveBeenCalledOnce();
+  pane.props.onPointerdown({ ...start, pointerId: 8, isPrimary: false });
+  pane.props.onPointerup({ ...end, type: 'pointerup' });
+  pane.props.onPointerup({ ...end, pointerId: 8, type: 'pointerup' });
+  expect(preview).toHaveBeenLastCalledWith();
+  expect(range).not.toHaveBeenCalled();
+  pane.props.onPointerdown(start);
+  pane.props.onPointermove(end);
+  pane.props.onPointerup({ ...end, type: 'pointerup' });
+  expect(range).toHaveBeenCalledOnce();
+  app.unmount();
+});
 
 it('pans only with the active pointer, swallows drag clicks, then allows a fresh tap', async () => {
   const { app, pane } = mountMap();
@@ -313,7 +313,7 @@ it('shares vector icons across real landmarks, with no textures, filters or plac
   { x: 0, y: 1, width: 3, height: 2 });
   const markers = reactive(scene.markers);
   const { root, app } = mountView(SettlementScene, () => ({
-    markers, grid: scene.grid, plot: camp.coordinates, view: { x: 0, y: 0, ...scene.area }, scale: 1, selected: camp.id,
+    markers, grid: scene.grid, selection: [camp.coordinates], view: { x: 0, y: 0, ...scene.area }, scale: 1, selected: camp.id,
   }));
   const items = (tag: string) => {
     const found: unknown[] = [];

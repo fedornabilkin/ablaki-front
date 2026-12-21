@@ -1,8 +1,38 @@
 import type { MapPoint } from './coordinates';
-import type { MapBounds } from './types';
+import type { MapBounds, WorldMapData } from './types';
 
 export function withinMap(p: MapPoint, bounds: MapBounds): boolean {
   return p.x >= bounds.x && p.x < bounds.x + bounds.width && p.y >= bounds.y && p.y < bounds.y + bounds.height;
+}
+
+// Outside the first ring an explorable cell always borders purchased land.
+// Shortcuts on a sparse board must never allocate width × height cells.
+export function mapTargets(bounds: MapBounds, cells: WorldMapData['cells']): MapPoint[] {
+  const points = new Map<string, MapPoint>();
+  const add = (x: number, y: number) => {
+    if (withinMap({ x, y }, bounds)) points.set(`${x},${y}`, { x, y });
+  };
+  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) add(x, y);
+  for (const { x, y, state } of cells) {
+    add(x, y);
+    if (state !== 'open') continue;
+    add(x - 1, y); add(x + 1, y); add(x, y - 1); add(x, y + 1);
+  }
+  return [...points.values()].sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+// Walk only as far as the selection limit for unknown land. For known land
+// the server already supplies the sparse list of matching coordinates.
+export function mapRange(from: MapPoint, to: MapPoint, known: MapPoint[] | null, accepts: (p: MapPoint) => boolean, limit: number) {
+  if (known) return mapAreaCells(from, to, known.filter(accepts), [], limit);
+  const result: MapPoint[] = [];
+  for (let y = Math.min(from.y, to.y); y <= Math.max(from.y, to.y); y++) {
+    for (let x = Math.min(from.x, to.x); x <= Math.max(from.x, to.x); x++) {
+      if (accepts({ x, y })) result.push({ x, y });
+      if (result.length >= limit) return result;
+    }
+  }
+  return result;
 }
 
 // A map link only preselects a coordinate. The loaded node determines access and state.
@@ -39,13 +69,10 @@ export function mapPurchase(pricing: MapPricing, cells: number | MapPoint[]) {
   });
   return { total: decimal(gross - discount), discount: decimal(discount), gross: decimal(gross), unitPrices };
 }
-export function selectMapCells(current: MapPoint[], point: MapPoint, anchor: MapPoint | null, mode: 'single' | 'toggle' | 'range', available: MapPoint[], limit = 100): MapPoint[] {
+export function selectMapCells(current: MapPoint[], point: MapPoint, mode: 'single' | 'toggle', limit = 100): MapPoint[] {
   const key = (p: MapPoint) => `${p.x}:${p.y}`;
   if (mode === 'single') return [point];
-  if (mode === 'toggle') return current.some(p => key(p) === key(point)) ? current.filter(p => key(p) !== key(point)) : [...current, point].slice(0, limit);
-  const from = anchor ?? point;
-  const rectangle = available.filter(p => p.x >= Math.min(from.x, point.x) && p.x <= Math.max(from.x, point.x) && p.y >= Math.min(from.y, point.y) && p.y <= Math.max(from.y, point.y));
-  return Array.from(new Map([...current, ...rectangle].map(p => [key(p), p])).values()).slice(0, limit);
+  return current.some(p => key(p) === key(point)) ? current.filter(p => key(p) !== key(point)) : [...current, point].slice(0, limit);
 }
 
 /** Only real, unoccupied cells are included; fog and objects are never purchased by a marquee. */
