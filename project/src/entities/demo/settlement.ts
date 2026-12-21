@@ -1,6 +1,8 @@
 import type { MapPoint } from '@/entities/world/coordinates';
 import { worldToPixel } from '@/entities/world/coordinates';
-import { worldMapIcon, type WorldMapData, type WorldNode, type WorldScreen } from '@/entities/world/types';
+import { worldMapIcon, type MapBounds, type WorldMapData, type WorldNode, type WorldScreen } from '@/entities/world/types';
+import { explorationPredecessors, mapPurchase, requiredExplorerLevel, withinMap } from '@/entities/world/mapSelection';
+import { formatCredits } from '@/entities/world/credits';
 
 export interface Area { width: number; height: number }
 export type View = Area & MapPoint;
@@ -123,18 +125,27 @@ export type Marker = MapPoint & { nodes: WorldNode[] };
 function project({ x, y }: MapPoint): MapPoint {
   return { x: x + y, y: y - x };
 }
-export function settlementMap(items: WorldNode[], ground: WorldMapData['cells'] = []) {
+export function settlementMap(items: WorldNode[], ground: WorldMapData['cells'] = [], bounds?: MapBounds) {
   // The world API has already projected the selected branch into map.items.
   // Leave two cells around the outermost buildings for moving the camera.
   const nodes = items.filter(node => node.status !== 'archived');
-  const { x, y } = project(nodes[0]?.coordinates ?? ground[0] ?? { x: 0, y: 0 });
+  const { x, y } = project(nodes[0]?.coordinates ?? ground[0] ?? bounds ?? { x: 0, y: 0 });
   let left = x, right = x, top = y, bottom = y;
   function include(p: MapPoint) {
     left = Math.min(left, p.x); right = Math.max(right, p.x);
     top = Math.max(top, p.y); bottom = Math.min(bottom, p.y);
   }
-  // Explored cells extend the camera bounds. Bare soil needs no individual markers.
-  for (const cell of ground) include(project(cell));
+  // Four corners suffice even when most of the world has never been explored.
+  if (bounds) {
+    for (const x of [bounds.x, bounds.x + bounds.width - 1]) {
+      for (const y of [bounds.y, bounds.y + bounds.height - 1]) include(project({ x, y }));
+    }
+  }
+  const states = new Map<string, 'open' | 'discovered'>();
+  for (const cell of ground) {
+    include(project(cell));
+    states.set(`${cell.x},${cell.y}`, cell.state);
+  }
   for (const node of nodes) include(project(node.coordinates));
   const span = (range: number, min: number) => Math.max(min, range + 5);
   const columns = span(right - left, 9), rows = span(top - bottom, 9);
@@ -150,7 +161,76 @@ export function settlementMap(items: WorldNode[], ground: WorldMapData['cells'] 
     return { node, marker, icon: settlementIcon(node) };
   });
   const first = entries.find(e => e.node.is_here) ?? entries.find(e => e.node.owned_by_me) ?? entries[0];
-  return { area, entries, markers, first };
+  return { area, entries, markers, first, grid: { origin, states, bounds } };
+}
+
+export type PlotGrid = ReturnType<typeof settlementMap>['grid'];
+export type PlotState = 'open' | 'discovered' | 'closed';
+
+export function plotState(grid: PlotGrid, point: MapPoint): PlotState | undefined {
+  const known = grid.states.get(`${point.x},${point.y}`);
+  return known ?? (grid.bounds && withinMap(point, grid.bounds) ? 'closed' : undefined);
+}
+
+// Only offer a shortcut. The world map requests the final quote and confirmation.
+export function plotDetails(screen: WorldScreen, grid: PlotGrid, cell: MapPoint) {
+  const data = screen.map, state = plotState(grid, cell);
+  if (!data || !state) return;
+  const plain = { action: 'Открыть на карте', hint: '' };
+  if (data.equipment_cells?.some(p => p.x === cell.x && p.y === cell.y)) return { ...plain, hint: 'Занят оборудованием' };
+  if (state === 'open') return { ...plain, hint: 'Свободный участок' };
+  if (!screen.navigation?.node.owned_by_me || !screen.capabilities.world_write || !data.can_expand) return plain;
+  if (state === 'discovered' && data.pricing) {
+    const price = mapPurchase(data.pricing, [cell]).total;
+    return { action: 'К покупке', hint: 'Цена участка · ' + formatCredits(price) + ' Cr' };
+  }
+  if (state !== 'closed' || !data.exploration?.allowed) return plain;
+  const missing = explorationPredecessors(cell).filter(p => plotState(grid, p) !== 'open');
+  if (missing.length) return { ...plain, hint: 'Сначала приобретите соседние участки ' + missing.map(p => `(${p.x}, ${p.y})`).join(' и ') };
+  return { action: 'К исследованию', hint: 'Нужен исследователь ' + requiredExplorerLevel(cell) + '-го уровня или эликсир' };
+}
+
+export function plotCenter(grid: PlotGrid, point: MapPoint): MapPoint {
+  const { x, y } = worldToPixel(project(point), grid.origin, 1);
+  return { x: (x + .5) * spacing, y: (y + .5) * rowHeight };
+}
+
+// Invert the projection, rounding on the two world axes to hit the exact diamond.
+export function plotAt(grid: PlotGrid, pixel: MapPoint): MapPoint | undefined {
+  const sum = pixel.x / spacing - .5 + grid.origin.minX;
+  const difference = grid.origin.maxY + .5 - pixel.y / rowHeight;
+  const point = { x: Math.floor((sum - difference + 1) / 2), y: Math.floor((sum + difference + 1) / 2) };
+  if (plotState(grid, point)) return point;
+}
+
+// Adjacent centres are separated by (±spacing, ±rowHeight). Their diamonds
+// share the exact same vertices, with no padding or independent rounding.
+export const diamond = `m0 -${rowHeight}l${spacing} ${rowHeight} -${spacing} ${rowHeight} -${spacing} -${rowHeight}Z`;
+
+export function plotPaths(grid: PlotGrid, view: View, offset: MapPoint) {
+  const paths = { open: '', discovered: '', closed: '', edges: '' };
+  const bounds = grid.bounds;
+  // Only enumerate the cached viewport, not the full rectangular world.
+  for (let row = Math.floor(view.y / rowHeight - .5); row < (view.y + view.height) / rowHeight + .5; row++) {
+    const difference = grid.origin.maxY - row;
+    for (let col = Math.floor(view.x / spacing - .5); col < (view.x + view.width) / spacing + .5; col++) {
+      const sum = grid.origin.minX + col;
+      if ((sum - difference) % 2 !== 0) continue;
+      const cell = { x: (sum - difference) / 2, y: (sum + difference) / 2 };
+      const state = plotState(grid, cell);
+      if (!state) continue;
+      const x = (col + .5) * spacing - offset.x, y = (row + .5) * rowHeight - offset.y;
+      paths[state] += `M${x} ${y}${diamond}`;
+      // Draw a shared dashed edge once. Overlapping reversed dashes turn solid
+      // at some zoom levels. Only the outer rim needs the two bottom edges.
+      if (state === 'closed' && bounds) {
+        paths.edges += `M${x - spacing} ${y}l${spacing} -${rowHeight} ${spacing} ${rowHeight}`;
+        if (cell.x === bounds.x + bounds.width - 1) paths.edges += `l-${spacing} ${rowHeight}`;
+        if (cell.y === bounds.y) paths.edges += `M${x} ${y + rowHeight}l-${spacing} -${rowHeight}`;
+      }
+    }
+  }
+  return paths;
 }
 
 export function visibleMarkers(markers: Map<string, Marker>, view: View) {
