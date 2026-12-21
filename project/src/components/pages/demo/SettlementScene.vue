@@ -3,15 +3,23 @@ let nextScene = 0;
 </script>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { landmark, rowHeight, settlementIcon, spacing, visibleMarkers, type Marker, type View } from '@/entities/demo/settlement';
+import type { MapPoint } from '@/entities/world/coordinates';
+import { diamond, landmark, plotAt, plotCenter, plotPaths, settlementIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/demo/settlement';
 
-const props = defineProps<{ markers: Map<string, Marker>; view: View; scale: number; selected?: number }>();
-const emit = defineEmits<{ choose: [id: number] }>();
+const props = defineProps<{ markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; plot?: MapPoint }>();
+const emit = defineEmits<{ choose: [id: number]; plot: [point: MapPoint] }>();
 const prefix = `settlement-${++nextScene}-`;
 const focused = ref<number>();
 
 // Keep SVG coordinates small on sparse maps without moving every marker on each pan.
 const frame = computed(() => ({ x: props.view.x % 1024, y: props.view.y % 1024 }));
+const offset = computed(() => ({ x: props.view.x - frame.value.x, y: props.view.y - frame.value.y }));
+const paths = computed(() => props.grid && plotPaths(props.grid, props.view, offset.value));
+const selectedPath = computed(() => {
+  if (!props.grid || !props.plot) return;
+  const { x, y } = plotCenter(props.grid, props.plot);
+  return `M${x - offset.value.x} ${y - offset.value.y}${diamond}`;
+});
 
 // Measure only displayed captions. SVG text remains in screen pixels after zoom settles.
 const metrics = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
@@ -40,7 +48,7 @@ const visible = computed(() => visibleMarkers(props.markers, props.view).map(mar
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
   const show = props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
-  const x = marker.x - (props.view.x - frame.value.x), y = marker.y - (props.view.y - frame.value.y);
+  const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
     key: marker.x + ':' + marker.y, x, y, node, kind, active, target,
     icon: settlementIcon(node, kind),
@@ -54,7 +62,15 @@ const icons = computed(() => [...new Set(visible.value.map(m => m.icon))]);
 // allocate a new set of listeners for each marker.
 function activate(e: KeyboardEvent | MouseEvent) {
   const button = (e.target as Element).closest<SVGGElement>('.landmark');
-  if (!button) return;
+  if (!button) {
+    if (!props.grid || 'key' in e) return;
+    const matrix = (e.currentTarget as SVGSVGElement).getScreenCTM();
+    if (!matrix) return;
+    const local = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    const point = plotAt(props.grid, { x: local.x + offset.value.x, y: local.y + offset.value.y });
+    if (point) emit('plot', point);
+    return;
+  }
   if ('key' in e) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
@@ -69,27 +85,39 @@ function focus(e: FocusEvent) {
 </script>
 <template lang="pug">
 svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.width, view.height].join(' ')" preserveAspectRatio="none"
-  role="group" tabindex="-1" aria-label="Объекты на карте" @click="activate" @keydown="activate" @focusin="focus" @focusout="focused = undefined")
+  role="group" tabindex="-1" aria-label="Участки и объекты на карте" @click="activate" @keydown="activate" @focusin="focus" @focusout="focused = undefined")
   defs
     g(v-for="icon in icons" :key="icon" :id="prefix + icon")
-      rect(:x="-spacing / 2" :y="-rowHeight" :width="spacing" :height="rowHeight * 2" fill="transparent")
-      circle.marker(r="35" vector-effect="non-scaling-stroke")
-      font-awesome-icon(:icon="icon" x="-17" y="-17" width="34" height="34" aria-hidden="true")
+      path(:d="diamond" fill="transparent")
+      circle.marker(cy="-7" r="32" vector-effect="non-scaling-stroke")
+      font-awesome-icon(:icon="icon" x="-17" y="-24" width="34" height="34" aria-hidden="true")
+  g.plots(v-if="paths" aria-hidden="true")
+    path.closed(v-if="paths.closed" :d="paths.closed")
+    path.edges(v-if="paths.edges" :d="paths.edges")
+    path.open(v-if="paths.open" :d="paths.open")
+    path.discovered(v-if="paths.discovered" :d="paths.discovered")
+    path.selected(v-if="selectedPath" :d="selectedPath")
   g.landmark(v-for="{ key, x, y, node, kind, icon, active, target, name, label } in visible" :key="key"
     :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active }]" role="button" tabindex="0"
     :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
     title {{ name }}
     use(:href="'#' + prefix + icon")
-    text.label(v-if="label" :transform="'translate(0 40) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
+    text.label(v-if="label" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
 </template>
 <style scoped>
 .terrain { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plots path { cursor: pointer; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.plots .closed { fill: #181819; }
+.plots .edges { fill: none; stroke: var(--plot-closed); stroke-dasharray: 4 5; pointer-events: none; }
+.plots .open { fill: #2b2118; stroke: var(--plot-open); }
+.plots .discovered { fill: #142a29; stroke: var(--plot-discovered); }
+.plots .selected { fill: #ff800012; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
 .landmark { cursor: pointer; outline: none; color: #e7ded2; }
 .landmark:is(.forest, .meadow, .garden, .greenhouse) { color: #9ac891; }
 .water { color: #85bde7; }
 .landmark:is(.fire, .forge, .site, .sand) { color: #ffba67; }
 .marker { fill: var(--marker-bg, #252525); stroke: var(--marker-border, #555); }
-.label { fill: #e7e7e7; pointer-events: none; }
+.label { fill: #e7e7e7; paint-order: stroke; stroke: #191716; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .landmark.active { --marker-bg: var(--primary); --marker-border: var(--primary); color: #19130a; }
 .landmark.active .label { fill: var(--primary); }
 .landmark:focus-visible { --marker-border: white; }

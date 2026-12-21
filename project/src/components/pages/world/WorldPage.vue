@@ -28,6 +28,7 @@ import { nodeLabels, worldMapIcon } from '@/entities/world/types';
 import { mapToolbarViews, nodeFeatures, tabForHash, tabsForNode, type NodeTab, type WorldView } from '@/entities/world/nodeLayout';
 import WorldNodeExtensions from './WorldNodeExtensions.vue';
 import WorldMap from './WorldMap.vue';
+import { linkedCell } from '@/entities/world/mapSelection';
 import WorldStartPanel from './WorldStartPanel.vue';
 import WorldStoragePanel from './WorldStoragePanel.vue';
 import WorldEconomyPanel from './WorldEconomyPanel.vue';
@@ -142,6 +143,13 @@ watch([nodeId, session], () => {
   void load();
 }, { immediate: true });
 watch([nodeId, session], () => { purchasedRoom.value = null; mapSelection.value = []; userListOpen.value = false; }, { flush: 'sync' });
+// Apply a linked coordinate once its own map is loaded. Later refreshes must
+// preserve any selection the player has made in the meantime.
+watch([nodeId, () => world.map?.node_id, () => route.query?.cell], ([id, loaded, value]) => {
+  if (!id || id !== loaded) return;
+  const cell = linkedCell(value, world.map?.bounds);
+  if (cell) mapSelection.value = [cell];
+}, { immediate: true });
 onScopeDispose(() => world.cancel());
 function changed(ids: number[]) { world.invalidate(ids, true); void load(true); void refreshActiveWork(); void auth.dispatch('auth/fetchData'); }
 

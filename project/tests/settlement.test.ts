@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { homeSettlement, landmark, limitView, mapLayer, rowHeight, settlementId, settlementMap, spacing, visibleMarkers, zoomView } from '../src/entities/demo/settlement';
+import { homeSettlement, landmark, limitView, mapLayer, plotAt, plotCenter, plotPaths, plotState, rowHeight, settlementId, settlementMap, spacing, visibleMarkers, zoomView } from '../src/entities/demo/settlement';
+import { linkedCell } from '../src/entities/world/mapSelection';
 import { parseWorldNode, parseWorldScreen } from '../src/services/api/world';
 
 const node = (id: number, x: number, y: number) => parseWorldNode({
@@ -73,7 +74,7 @@ describe('settlement projection', () => {
     expect(result.entries[1].marker.x - result.entries[0].marker.x).toBe(2000000 * spacing);
     expect(limitView(result.area, { x: -120, y: result.area.height, width: 490, height: 350 })).toMatchObject({ x: 0, y: result.area.height - 350 });
   });
-  it('uses unoccupied cells only for camera bounds, leaving the soil bare', () => {
+  it('includes unoccupied land in camera bounds without creating extra landmarks', () => {
     const result = settlementMap([node(2, 0, 0)], [
       { x: 0, y: 0, state: 'open' }, { x: 20, y: 1, state: 'discovered' },
     ]);
@@ -82,6 +83,48 @@ describe('settlement projection', () => {
     const marker = result.first!.marker;
     expect(visibleMarkers(result.markers, { x: marker.x, y: marker.y + rowHeight - 1, width: 10, height: 10 })).toEqual([marker]);
     expect(visibleMarkers(result.markers, { x: marker.x, y: marker.y + rowHeight + 1, width: 10, height: 10 })).toEqual([]);
+  });
+  it('tiles the whole map including a hole between purchased plots, with stable coordinates after exploration and purchase', () => {
+    const bounds = { x: -1, y: -1, width: 3, height: 3 };
+    const centre = { x: 0, y: 0 };
+    const ring = Array.from({ length: 9 }, (_, i) => ({ x: i % 3 - 1, y: Math.floor(i / 3) - 1, state: 'open' as const }))
+      .filter(p => p.x || p.y);
+    const { grid } = settlementMap([], ring, bounds);
+    const pixel = plotCenter(grid, centre);
+    for (const state of ['closed', 'discovered', 'open'] as const) {
+      const current = settlementMap([], state === 'closed' ? ring : [...ring, { ...centre, state }], bounds);
+      const paths = plotPaths(current.grid, { ...centre, ...current.area }, centre);
+      expect((paths.open + paths.discovered + paths.closed).match(/M/g)).toHaveLength(9);
+      expect(paths[state]).toContain(`M${pixel.x} ${pixel.y}m`);
+      expect(plotState(current.grid, centre)).toBe(state);
+      expect(plotAt(current.grid, pixel)).toEqual(centre);
+    }
+    for (const neighbour of [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }]) {
+      const next = plotCenter(grid, neighbour);
+      const along = (t: number) => ({ x: pixel.x + (next.x - pixel.x) * t, y: pixel.y + (next.y - pixel.y) * t });
+      expect(plotAt(grid, along(.4999))).toEqual(centre);
+      expect(plotAt(grid, along(.5001))).toEqual(neighbour);
+      expect([centre, neighbour]).toContainEqual(plotAt(grid, along(.5)));
+    }
+    expect(plotAt(grid, plotCenter(grid, { x: 2, y: 0 }))).toBeUndefined();
+  });
+  it('limits even an entirely unexplored world to the visible patch with local SVG coordinates', () => {
+    const { grid } = settlementMap([], [], { x: -1000000, y: -1000000, width: 2000001, height: 2000001 });
+    const centre = plotCenter(grid, { x: -970000, y: 999900 });
+    const view = { x: centre.x - 150, y: centre.y - 100, width: 300, height: 200 };
+    const paths = plotPaths(grid, view, view);
+    expect(paths.closed).toContain('M150 100m');
+    expect(paths.closed.match(/M/g)!.length).toBeLessThan(20);
+    expect(paths.edges).not.toBe('');
+    expect(paths.open + paths.discovered).toBe('');
+  });
+  it('only links a single integer coordinate inside the loaded map', () => {
+    const bounds = { x: -2, y: 3, width: 4, height: 2 };
+    expect(linkedCell('-2,4', bounds)).toEqual({ x: -2, y: 4 });
+    for (const value of ['2,4', '0,5', '-3,3', '0,2', '1.0,3', '0,3,4', ['1,3'], undefined]) {
+      expect(linkedCell(value, bounds)).toBeUndefined();
+    }
+    expect(linkedCell('1,3')).toBeUndefined();
   });
   it('matches player plots by their server resource, even with custom labels', () => {
     for (const resource of ['forest', 'meadow', 'stone', 'sand', 'clay', 'water']) {

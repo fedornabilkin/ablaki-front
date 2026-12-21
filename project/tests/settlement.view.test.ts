@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import SettlementWorld from '../src/components/pages/demo/SettlementWorld.vue';
 import SettlementScene from '../src/components/pages/demo/SettlementScene.vue';
-import { settlementMap } from '../src/entities/demo/settlement';
+import { plotCenter, settlementMap } from '../src/entities/demo/settlement';
 import { parseWorldNode } from '../src/services/api/world';
 import PanMap from '../src/components/pages/demo/PanMap.vue';
 import { loadWorldScreen } from '../src/services/api/world';
@@ -46,6 +46,39 @@ it('loads the home settlement and discards a late response from a previous map',
   expect(findView(root, n => n.props.to === '/world/nodes/34')).toBeDefined();
   expect(findView(root, n => n.props.to?.query?.node === '34')).toBeDefined();
   app.unmount();
+});
+
+it.each([true, false])('opens the selected land in the world and offers expansion only to the owner (owned %s)', async owned => {
+  const town = sample(10, 'Город');
+  town.navigation!.node.owned_by_me = owned;
+  Object.assign(town, { capabilities: { world_write: true } });
+  Object.assign(town.map!, {
+    node_id: 10, can_expand: true, bounds: { x: -1, y: -1, width: 3, height: 3 },
+    cells: [{ x: 0, y: 1, state: 'open' }, { x: 1, y: 1, state: 'discovered' }],
+    pricing: { paid_cells: 0, base_price: '10.0000', bulk_minimum: 3, discount_bps: 0 },
+    exploration: { allowed: true, level: 1 },
+  });
+  route.query.node = '10';
+  vi.mocked(loadWorldScreen).mockResolvedValueOnce(town);
+  const { root, app } = mountView(SettlementWorld);
+  await flushView();
+  const board = findView(root, n => n.props.class?.includes('board'))!;
+  const step = async (key: string) => {
+    board.props.onKeydownCapture({ shiftKey: true, key, target: { closest: () => true }, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    await flushView();
+    return findView(root, n => n.props.to?.query?.cell)!;
+  };
+  expect(viewText(root)).toContain('Участок приобретён');
+  const buy = await step('ArrowRight');
+  expect(buy.props.to).toEqual({ path: '/world/nodes/10', query: { cell: '1,1' }, hash: '#map' });
+  expect(viewText(buy)).toContain(owned ? 'К покупке' : 'Открыть на карте');
+  expect(viewText(root).includes('Цена участка')).toBe(owned);
+  const explore = await step('ArrowDown');
+  expect(explore.props.to.query.cell).toBe('1,0');
+  expect(viewText(explore)).toContain(owned ? 'К исследованию' : 'Открыть на карте');
+  expect(viewText(root)).toContain('Не исследован');
+  app.unmount();
+  delete route.query.node;
 });
 
 afterEach(() => {
@@ -191,6 +224,28 @@ it('coalesces pinch input into one frame and allows dragging after releasing eit
   app.unmount();
 });
 
+it('maps a tap through the zoom and local SVG offset, ignoring taps outside the map', () => {
+  const scene = settlementMap([], [], { x: -30, y: -30, width: 61, height: 61 });
+  const cell = { x: -30, y: 1 };
+  const pixel = plotCenter(scene.grid, cell);
+  const view = { x: pixel.x - 200, y: pixel.y - 150, width: 400, height: 300 };
+  const select = vi.fn();
+  const { root, app } = mountView(SettlementScene, () => ({
+    markers: scene.markers, grid: scene.grid, view, scale: 2, onPlot: select,
+  }));
+  const svg = findView(root, n => n.props.class === 'terrain')!;
+  const [left, top] = svg.props.viewBox.split(' ').map(Number);
+  vi.stubGlobal('DOMPoint', class {
+    constructor(public x: number, public y: number) {}
+    matrixTransform(scale: number) { return { x: left + this.x * scale, y: top + this.y * scale }; }
+  });
+  const event = { target: { closest: () => null }, currentTarget: { getScreenCTM: () => ({ inverse: () => .5 }) } };
+  svg.props.onClick({ ...event, clientX: 400, clientY: 300 });
+  svg.props.onClick({ ...event, clientX: 168, clientY: 160 });
+  expect(select.mock.calls).toEqual([[cell]]);
+  app.unmount();
+});
+
 it('keeps stacked SVG markers operable by tap, Enter and Space with a single scene handler', async () => {
   const camp = sample(10, 'Город').map!.items[0];
   const scene = settlementMap([camp, { ...camp, id: 12, label: 'Склад', details: { building_kind: 'warehouse' }, type: 'BUILDING' }]);
@@ -254,10 +309,11 @@ it('shares vector icons across real landmarks, with no textures, filters or plac
     { ...camp, id: 23, label: 'Неизвестный участок', coordinates: { x: 1, y: 1 }, details: {} },
     { ...camp, id: 24, label: 'Вторая стоянка', coordinates: { x: 2, y: 1 } },
     { ...camp, id: 25, label: 'Роща', coordinates: { x: 2, y: 2 }, details: { resource_kind: 'forest-plot' } },
-  ], [{ x: 2, y: 1, state: 'open' }]);
+  ], [{ x: 0, y: 1, state: 'open' }, { x: 2, y: 1, state: 'open' }, { x: 0, y: 2, state: 'discovered' }],
+  { x: 0, y: 1, width: 3, height: 2 });
   const markers = reactive(scene.markers);
   const { root, app } = mountView(SettlementScene, () => ({
-    markers, view: { x: 0, y: 0, ...scene.area }, scale: 1, selected: camp.id,
+    markers, grid: scene.grid, plot: camp.coordinates, view: { x: 0, y: 0, ...scene.area }, scale: 1, selected: camp.id,
   }));
   const items = (tag: string) => {
     const found: unknown[] = [];
@@ -268,6 +324,9 @@ it('shares vector icons across real landmarks, with no textures, filters or plac
   expect(items('button')).toHaveLength(0);
   for (const tag of ['image', 'pattern', 'filter', 'radialGradient']) expect(items(tag)).toHaveLength(0);
   expect(items('use')).toHaveLength(4);
+  const plots = findView(root, n => n.props.class === 'plots')!;
+  expect(plots.children.filter(n => n.tag === 'path').map(n => n.props.class))
+    .toEqual(['closed', 'edges', 'open', 'discovered', 'selected']);
   const icon = (id: number) => {
     const marker = findView(root, n => n.props['data-node-id'] === id)!;
     return findView(marker, n => n.tag === 'use')?.props.href;
