@@ -2,10 +2,10 @@ import { reactive } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import SettlementWorld from '../src/components/pages/demo/SettlementWorld.vue';
-import SettlementScene from '../src/components/pages/demo/SettlementScene.vue';
-import { plotCenter, settlementMap } from '../src/entities/demo/settlement';
+import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
+import { plotCenter, buildMapScene } from '../src/entities/world/mapScene';
 import { parseWorldNode } from '../src/services/api/world';
-import PanMap from '../src/components/pages/demo/PanMap.vue';
+import PanMap from '../src/components/pages/world/PanMap.vue';
 import { loadWorldScreen } from '../src/services/api/world';
 import type { WorldScreen } from '../src/entities/world/types';
 
@@ -23,8 +23,8 @@ vi.mock('../src/components/pages/world/WorldPage.vue', async () => {
 });
 vi.mock('../src/components/navbar/MobileNav.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/components/RequestState.vue', () => ({ default: { render: () => null } }));
-clientView(SettlementScene, 'components/pages/demo/SettlementScene.vue');
-clientView(PanMap, 'components/pages/demo/PanMap.vue');
+clientView(WorldMapScene, 'components/pages/world/WorldMapScene.vue');
+clientView(PanMap, 'components/pages/world/PanMap.vue');
 clientView(SettlementWorld, 'components/pages/demo/SettlementWorld.vue');
 
 function sample(id: number, label: string) {
@@ -225,12 +225,12 @@ it('coalesces pinch input into one frame and allows dragging after releasing eit
 });
 
 it('maps a tap through the zoom and local SVG offset, ignoring taps outside the map', () => {
-  const scene = settlementMap([], [], { x: -30, y: -30, width: 61, height: 61 });
+  const scene = buildMapScene([], [], { x: -30, y: -30, width: 61, height: 61 });
   const cell = { x: -30, y: 1 };
   const pixel = plotCenter(scene.grid, cell);
   const view = { x: pixel.x - 200, y: pixel.y - 150, width: 400, height: 300 };
   const select = vi.fn();
-  const { root, app } = mountView(SettlementScene, () => ({
+  const { root, app } = mountView(WorldMapScene, () => ({
     markers: scene.markers, grid: scene.grid, view, scale: 2, onPlot: select,
   }));
   const svg = findView(root, n => n.props.class === 'terrain')!;
@@ -248,10 +248,10 @@ it('maps a tap through the zoom and local SVG offset, ignoring taps outside the 
 
 it('keeps stacked SVG markers operable by tap, Enter and Space with a single scene handler', async () => {
   const camp = sample(10, 'Город').map!.items[0];
-  const scene = settlementMap([camp, { ...camp, id: 12, label: 'Склад', details: { building_kind: 'warehouse' }, type: 'BUILDING' }]);
+  const scene = buildMapScene([camp, { ...camp, id: 12, label: 'Склад', details: { building_kind: 'warehouse' }, type: 'BUILDING' }]);
   const selected = reactive({ id: camp.id });
   const choose = vi.fn((id: number) => { selected.id = id; });
-  const { root, app } = mountView(SettlementScene, () => ({
+  const { root, app } = mountView(WorldMapScene, () => ({
     markers: scene.markers, view: { x: 0, y: 0, ...scene.area }, scale: .6, selected: selected.id, onChoose: choose,
   }));
   const svg = findView(root, n => n.props.class === 'terrain')!;
@@ -278,10 +278,10 @@ it('keeps stacked SVG markers operable by tap, Enter and Space with a single sce
 it('keeps SVG positions local on sparse maps and shortens only the visible caption', async () => {
   const camp = sample(10, 'Город').map!.items[0];
   const name = 'Стоянка путешественников у подножия высокой горы';
-  const scene = settlementMap([camp, { ...camp, id: 12, label: name, coordinates: { x: 1000000, y: 1 } }]);
+  const scene = buildMapScene([camp, { ...camp, id: 12, label: name, coordinates: { x: 1000000, y: 1 } }]);
   const { x, y } = scene.entries[1].marker;
   const zoom = reactive({ scale: 1 });
-  const { root, app } = mountView(SettlementScene, () => ({
+  const { root, app } = mountView(WorldMapScene, () => ({
     markers: scene.markers, view: { x: x - 150, y: y - 100, width: 300, height: 200 }, scale: zoom.scale, selected: 12,
   }));
   const svg = findView(root, n => n.props.class === 'terrain')!;
@@ -304,7 +304,7 @@ it('shares vector icons across real landmarks, with no textures, filters or plac
   const camp = parseWorldNode({ id: 21, parent_id: 1, root_id: 1, type: 'PLOT', status: 'active', visibility: 'public',
     child_count: 0, name: 'У ручья', revision: 1, coordinates: { x: 0, y: 1 }, details: { plot_kind: 'campsite' },
     actions: [], permissions: { manage: false, administer: false, storage: false } });
-  const scene = settlementMap([camp,
+  const scene = buildMapScene([camp,
     { ...camp, id: 22, label: 'Закрытый архив', status: 'archived' },
     { ...camp, id: 23, label: 'Неизвестный участок', coordinates: { x: 1, y: 1 }, details: {} },
     { ...camp, id: 24, label: 'Вторая стоянка', coordinates: { x: 2, y: 1 } },
@@ -312,7 +312,7 @@ it('shares vector icons across real landmarks, with no textures, filters or plac
   ], [{ x: 0, y: 1, state: 'open' }, { x: 2, y: 1, state: 'open' }, { x: 0, y: 2, state: 'discovered' }],
   { x: 0, y: 1, width: 3, height: 2 });
   const markers = reactive(scene.markers);
-  const { root, app } = mountView(SettlementScene, () => ({
+  const { root, app } = mountView(WorldMapScene, () => ({
     markers, grid: scene.grid, selection: [camp.coordinates], view: { x: 0, y: 0, ...scene.area }, scale: 1, selected: camp.id,
   }));
   const items = (tag: string) => {

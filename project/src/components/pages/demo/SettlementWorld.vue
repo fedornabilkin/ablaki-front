@@ -7,12 +7,11 @@ import MobileNav from '@/components/navbar/MobileNav.vue';
 import RequestState from '@/components/RequestState.vue';
 import WorldPage from '../world/WorldPage.vue';
 import { mapViewKey } from '../world/mapView';
-import SettlementBoard from './SettlementBoard.vue';
 
 const route = useRoute();
 const id = ref<number>();
 const error = ref('');
-provide(mapViewKey, { id, board: SettlementBoard, link: node => '/demo/settlement?node=' + node });
+provide(mapViewKey, { id, link: node => '/demo/settlement?node=' + node });
 let generation = 0;
 async function load() {
   const key = ++generation;

@@ -2,6 +2,9 @@
 export interface BoardProps {
   node: WorldNode;
   map: WorldMapData;
+  bounds: MapBounds;
+  occupied: (point: MapPoint) => boolean;
+  equipment: (point: MapPoint) => PlacedWorldItem | undefined;
   selection: MapPoint[];
   selectedNode?: WorldNode;
   presence?: Record<number, number>;
@@ -18,16 +21,16 @@ export interface BoardProps {
 }
 </script>
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
-import { plotAt, plotCenter, plotOutline, plotState, settlementMap, spacing } from '@/entities/demo/settlement';
+import { computed, ref, watch } from 'vue';
+import { plotAt, plotCenter, plotOutline, plotState, buildMapScene, spacing } from '@/entities/world/mapScene';
 import type { MapPoint } from '@/entities/world/coordinates';
-import type { WorldMapData, WorldNode } from '@/entities/world/types';
-import type { Modifiers } from '../world/mapView';
+import type { MapBounds, PlacedWorldItem, WorldMapData, WorldNode } from '@/entities/world/types';
+import type { Modifiers } from './mapView';
 import PanMap from './PanMap.vue';
-import SettlementScene from './SettlementScene.vue';
+import WorldMapScene from './WorldMapScene.vue';
 
 const props = defineProps<BoardProps>();
-const scene = computed(() => settlementMap(props.map.items, props.map.cells, props.map.bounds));
+const scene = computed(() => buildMapScene(props.map.items, props.map.cells, props.bounds));
 const pan = ref<InstanceType<typeof PanMap>>();
 const selecting = ref(false), outline = ref<MapPoint[]>([]);
 const filter = ref(''), shown = ref(50);
@@ -39,16 +42,14 @@ watch(filter, () => { shown.value = 50; });
 const point = computed(() => props.selection.at(-1));
 const target = computed(() => point.value ? plotCenter(scene.value.grid, point.value)
   : scene.value.first?.marker ?? { x: scene.value.area.width / 2, y: scene.value.area.height / 2 });
-const focus = ref<MapPoint>(target.value);
-watch(target, value => {
-  if (!selecting.value && props.selection.length === 1 && (focus.value.x !== value.x || focus.value.y !== value.y)) focus.value = value;
-});
-onMounted(() => {
-  if (!point.value && scene.value.first) props.selectMarker(scene.value.first.node);
-});
-function centre() {
-  if (focus.value.x === target.value.x && focus.value.y === target.value.y) pan.value?.center();
-  else focus.value = target.value;
+function locate(point: MapPoint) {
+  pan.value?.center(plotCenter(scene.value.grid, point));
+}
+defineExpose({ locate });
+function showObject(node: WorldNode) {
+  selecting.value = false;
+  props.selectMarker(node);
+  locate(node.coordinates);
 }
 function pick(p: MapPoint, event?: Modifiers) {
   props.choose(p, selecting.value ? { ctrlKey: true } : event);
@@ -60,9 +61,7 @@ function marker(id: number, event?: Modifiers) {
     pick(item.node.coordinates);
     return;
   }
-  if (selecting.value) return;
-  if (props.selectedNode?.id === id && !event?.shiftKey && !event?.ctrlKey && !event?.metaKey) centre();
-  else props.selectMarker(item.node, event);
+  if (!selecting.value) props.selectMarker(item.node, event);
 }
 function toggle() {
   selecting.value = !selecting.value;
@@ -71,10 +70,9 @@ function toggle() {
 function step(delta: number) {
   const entries = scene.value.entries;
   if (!entries.length) return;
-  selecting.value = false;
   const index = entries.findIndex(e => e.node.id === props.selectedNode?.id);
   const next = index < 0 ? (delta > 0 ? 0 : entries.length - 1) : (index + delta + entries.length) % entries.length;
-  marker(entries[next].node.id);
+  showObject(entries[next].node);
 }
 function preview(a?: MapPoint, b?: MapPoint) {
   const from = a && plotAt(scene.value.grid, a), to = b && plotAt(scene.value.grid, b, true);
@@ -92,26 +90,26 @@ function keys(e: KeyboardEvent) {
   const dy = Number(e.key === 'ArrowUp') - Number(e.key === 'ArrowDown');
   if (!dx && !dy) return;
   e.preventDefault(); e.stopPropagation();
-  const p = point.value ?? plotAt(scene.value.grid, focus.value);
+  const p = point.value ?? plotAt(scene.value.grid, target.value);
   if (!p) return;
   const next = { x: p.x + dx, y: p.y + dy };
   if (!plotState(scene.value.grid, next)) return;
   if (selecting.value || e.ctrlKey || e.metaKey) props.choose(next, { ctrlKey: true });
   else props.choose(next);
-  focus.value = plotCenter(scene.value.grid, next);
+  locate(next);
 }
 </script>
 <template lang="pug">
 .stage
   section.pane.board(@keydown.capture="keys")
-    pan-map(ref="pan" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="5 * spacing" :area="scene.area" :focus="focus" :selecting="selecting" @preview="preview" @range="range")
+    pan-map(ref="pan" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="5 * spacing" :area="scene.area" :focus="target" :selecting="selecting" @preview="preview" @range="range")
       template(#default="{ view, scale }")
-        settlement-scene(:markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="pick")
+        world-map-scene(:markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" :selecting="selecting" @choose="marker" @plot="pick")
       template(#navigation)
         .line.locate
           button.sq(aria-label="Предыдущий объект" :disabled="scene.entries.length < 2" @click="step(-1)")
             font-awesome-icon(icon="arrow-left" aria-hidden="true")
-          button.center(@click="centre" aria-label="Показать выбор на карте" title="Показать на карте")
+          button.center(@click="pan?.center()" aria-label="Показать выбор на карте" title="Показать на карте")
             font-awesome-icon(icon="crosshairs" aria-hidden="true")
             span {{ selectedNode?.label ?? (point ? point.x + ', ' + point.y : 'Центр') }}
           button.sq(aria-label="Следующий объект" :disabled="scene.entries.length < 2" @click="step(1)")
@@ -124,10 +122,10 @@ function keys(e: KeyboardEvent) {
     button.multi(:aria-pressed="selecting" @click="toggle")
       font-awesome-icon(icon="list-check" aria-hidden="true")
       | Несколько
-    button.count(:disabled="!selection.length" aria-live="polite" title="К действиям с выбранными участками" @click="showActions")
+    button.count(v-if="selection.length" aria-live="polite" title="К действиям с выбранными участками" @click="showActions")
       | Выбрано · {{ selection.length }}
       font-awesome-icon(icon="arrow-down" aria-hidden="true")
-    button.sq(aria-label="Сбросить выбор участков" title="Снять выбор" :disabled="!selection.length" @click="clearSelection")
+    button.sq(v-if="selection.length" aria-label="Сбросить выбор участков" title="Снять выбор" @click="clearSelection")
       font-awesome-icon(icon="times" aria-hidden="true")
   .note(v-if="selecting") Касайтесь участков одного типа или обведите их рамкой. Повторное касание снимает выбор. Для перемещения карты выключите «Несколько».
   .note(v-else) Масштаб — колесо или два пальца. Ctrl — выбор, Shift — диапазон или рамка.
@@ -135,7 +133,7 @@ function keys(e: KeyboardEvent) {
     summary Объекты · {{ scene.entries.length }}
     input(v-if="scene.entries.length > 6" v-model="filter" type="search" aria-label="Найти объект" placeholder="Поиск по названию")
     .places
-      button(v-for="{ node: item, icon } in listing.slice(0, shown)" :key="item.id" :aria-pressed="item.id === selectedNode?.id" @click="selecting = false; marker(item.id)")
+      button(v-for="{ node: item, icon } in listing.slice(0, shown)" :key="item.id" :aria-pressed="item.id === selectedNode?.id" @click="showObject(item)")
         font-awesome-icon(:icon="icon" aria-hidden="true")
         span {{ item.label }}
         small {{ item.coordinates.x }}, {{ item.coordinates.y }}
@@ -144,7 +142,21 @@ function keys(e: KeyboardEvent) {
   .note(v-else) На этом уровне нет видимых объектов
 </template>
 <style scoped>
-.stage { --plot-open: #b8834f; --plot-discovered: #5ebdb0; --plot-closed: #686a72; gap: .55rem; }
+.stage { display: grid; min-width: 0; font-size: .875rem; --plot-open: #b8834f; --plot-discovered: #5ebdb0; --plot-closed: #686a72; gap: .55rem; }
+.pane { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--panel-radius); min-width: 0; }
+.board { overflow: hidden; }
+.directory { padding: var(--panel-inset); }
+.line { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; }
+.note { color: var(--text-muted); font-size: .8125rem; }
+.stage :deep(button) {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 2.75rem;
+  padding: 0 .75rem; gap: .5rem; font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text);
+  cursor: pointer; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--bg-surface-2);
+}
+.stage :deep(button.sq) { width: 2.75rem; flex: none; padding: 0; }
+.stage :deep(button:hover:not(:disabled)) { color: var(--primary-hover); border-color: #9c5420; }
+.stage :deep(button:disabled) { cursor: default; opacity: .56; }
+.stage :deep(button svg) { flex: none; }
 .legend { display: flex; justify-content: center; flex-wrap: wrap; gap: .35rem 1rem; }
 .legend span { display: inline-flex; gap: .5rem; align-items: center; }
 .legend span::before { content: ''; width: .65rem; height: .65rem; transform: scaleY(.72) rotate(45deg); border: 1.5px solid var(--plot-open); background: #2b2118; }
@@ -169,7 +181,7 @@ function keys(e: KeyboardEvent) {
 .directory summary { cursor: pointer; font-weight: 600; }
 .directory input { background: var(--bg-base); color: var(--text); padding: 0 .75rem; width: 100%; min-width: 0; height: 2.75rem; border: 1px solid var(--border); border-radius: var(--control-radius); font: inherit; margin-top: .5rem; }
 .places { display: grid; gap: .25rem; max-height: 17.75rem; overflow: auto; margin-top: .5rem; }
-.places button { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; gap: .625rem; text-align: left; }
+.stage .places button { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; gap: .625rem; text-align: left; }
 .places span { overflow-wrap: anywhere; }
 .places small { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>

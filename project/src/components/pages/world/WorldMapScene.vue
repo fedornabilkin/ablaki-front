@@ -4,13 +4,13 @@ let nextScene = 0;
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
-import type { BoardProps } from './SettlementBoard.vue';
-import type { Modifiers } from '../world/mapView';
-import { diamond, landmark, plotAt, plotCenter, plotPaths, settlementIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/demo/settlement';
+import type { BoardProps } from './WorldMapBoard.vue';
+import type { Modifiers } from './mapView';
+import { diamond, landmark, markerDetails, plotAt, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
+const props = defineProps<{ markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[]; selecting?: boolean }>();
 const emit = defineEmits<{ choose: [id: number, event?: Modifiers]; plot: [point: MapPoint, event?: Modifiers] }>();
-const prefix = `settlement-${++nextScene}-`;
+const prefix = `world-map-${++nextScene}-`;
 const focused = ref<number>();
 
 // Keep SVG coordinates small on sparse maps without moving every marker on each pan.
@@ -34,17 +34,21 @@ function polygon(points: MapPoint[]) {
   }).join(' ');
 }
 const footprints = computed(() => props.board?.map.items.filter(n => n.status !== 'archived' && n.footprint?.length));
-const equipment = computed(() => new Map(props.board?.map.equipment_cells?.map(p => [`${p.x},${p.y}`, p])));
 const annotations = computed(() => {
   const board = props.board;
   if (!board || !paths.value) return [];
-  return paths.value.cells.map(({ cell, x, y, state }) => {
-    const key = `${cell.x},${cell.y}`, item = equipment.value.get(key);
-    const icon = item ? item.icon || 'cube' : state === 'closed' && board.canExploreCell(cell) ? 'compass' : '';
-    const price = !item && state === 'discovered' && props.scale >= .5 ? board.cellPrice(cell) : '';
-    const label = item?.name || (price ? price + ' Cr' : '');
-    return { key, x, y, icon, label };
-  }).filter(a => a.icon || a.label);
+  return paths.value.cells.flatMap(({ cell, x, y, state }) => {
+    const key = `${cell.x},${cell.y}`, item = board.equipment(cell);
+    if (!item && board.occupied(cell)) return [];
+    const explore = state === 'closed' && !item && board.canExploreCell(cell);
+    if (state === 'closed' && !explore && !item) return [];
+    const free = !item && state === 'open';
+    const icon = item ? item.icon || 'cube' : explore ? 'compass' : '';
+    const price = !item && state === 'discovered' ? board.cellPrice(cell) : '';
+    const hint = item ? item.name || 'Предмет' : free ? 'Свободно' : explore ? 'Можно исследовать' : 'К покупке';
+    const label = item ? hint : price ? price + ' Cr' : state === 'discovered' ? hint : '';
+    return [{ key, x, y, icon, label, free, hint, title: `Ячейка ${cell.x}, ${cell.y} · ${hint}` }];
+  });
 });
 
 // Measure only displayed captions. SVG text remains in screen pixels after zoom settles.
@@ -68,26 +72,30 @@ function caption(name: string, suffix: string) {
 }
 const visible = computed(() => visibleMarkers(props.markers, props.view).map(marker => {
   const index = marker.nodes.findIndex(n => n.id === props.selected);
-  const node = marker.nodes[Math.max(0, index)];
+  const board = props.board;
+  const here = marker.nodes.find(n => board?.locationId === undefined ? n.is_here : n.id === board.locationId);
+  const node = marker.nodes[index] ?? here ?? marker.nodes[0];
+  const details = board && markerDetails(node, board.node, board.presence, here === node);
   const kind = landmark(node);
-  const target = marker.nodes[index + 1] ?? marker.nodes[0];
+  const target = index < 0 ? node : marker.nodes[index + 1] ?? marker.nodes[0];
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
   const show = props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
   const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
-    key: marker.x + ':' + marker.y, x, y, node, kind, active, target,
-    icon: settlementIcon(node, kind),
-    name: node.label + suffix,
+    key: marker.x + ':' + marker.y, x, y, node, kind, active, target, details, here,
+    icon: sceneIcon(node, kind),
+    name: node.label + suffix + (details ? ' · ' + details.description : ''),
     label: show ? caption(node.label, suffix) : null,
   };
 }));
 const icons = computed(() => [...new Set(visible.value.map(m => m.icon))]);
+const badgeScale = computed(() => Math.min(1.7, Math.max(.85, 1 / props.scale)));
 
 // Delegate interaction to the scene so entering/leaving the viewport doesn't
 // allocate a new set of listeners for each marker.
 function activate(e: KeyboardEvent | MouseEvent) {
-  const button = (e.target as Element).closest<SVGGElement>('.landmark');
+  const button = (e.target as Element).closest<SVGGElement>('.landmark, .footprint');
   if (!button) {
     if (!props.grid || 'key' in e) return;
     const matrix = (e.currentTarget as SVGSVGElement).getScreenCTM();
@@ -104,12 +112,14 @@ function activate(e: KeyboardEvent | MouseEvent) {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
     if (e.repeat) return;
+    if (e.key === 'Enter' && props.board) { landmarkAction(e); return; }
   }
   if (e.shiftKey || e.ctrlKey || e.metaKey) emit('choose', Number(button.dataset.targetId), e);
   else emit('choose', Number(button.dataset.targetId));
 }
-function landmarkAction(event: MouseEvent | DragEvent) {
-  const id = (event.target as Element).closest<SVGGElement>('.landmark')?.dataset.nodeId;
+function landmarkAction(event: MouseEvent | DragEvent | KeyboardEvent) {
+  if (props.selecting || event.ctrlKey || event.shiftKey || event.metaKey) return;
+  const id = (event.target as Element).closest<SVGGElement>('.landmark, .footprint')?.dataset.nodeId;
   const node = id && props.board?.map.items.find(n => n.id === Number(id));
   if (!node) return;
   if ('dataTransfer' in event) props.board?.dropSeed(event, node);
@@ -128,25 +138,36 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       path(:d="diamond" fill="transparent")
       circle.marker(cy="-7" r="32" vector-effect="non-scaling-stroke")
       font-awesome-icon(:icon="icon" x="-17" y="-24" width="34" height="34" aria-hidden="true")
-  g.plots(v-if="paths" aria-hidden="true")
+  g.plots(v-if="paths")
     path.closed(v-if="paths.closed" :d="paths.closed")
     path.edges(v-if="paths.edges" :d="paths.edges")
     path.open(v-if="paths.open" :d="paths.open")
     path.discovered(v-if="paths.discovered" :d="paths.discovered")
-    polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])")
+    polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
     path.selected(v-if="selectedPath" :d="selectedPath")
-    g.annotation(v-for="a in annotations" :key="a.key" :transform="'translate(' + a.x + ' ' + a.y + ')'")
+    g.annotation(v-for="a in annotations" :key="a.key" :transform="'translate(' + a.x + ' ' + a.y + ')'" :aria-label="a.hint")
+      title {{ a.title }}
+      path(:d="diamond" fill="transparent")
+      path.map-free(v-if="a.free" d="M-7 0H7 M0 -7V7")
       font-awesome-icon(v-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
-      text.label(v-if="a.label" :y="a.icon ? 34 : 5" text-anchor="middle" :style="{ font }") {{ a.label.slice(0, 13) }}
-  g.landmark(v-for="{ key, x, y, node, kind, icon, active, target, name, label } in visible" :key="key"
-    :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active }]" role="button" tabindex="0"
+      text.label(v-if="a.label && scale >= .45" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
+  g.landmark(v-for="{ key, x, y, node, kind, icon, active, target, name, label, details, here } in visible" :key="key"
+    :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active, owned: node.owned_by_me, campsite: details?.home, locked: details?.locked }]" role="button" tabindex="0"
     :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
     title {{ name }}
     use(:href="'#' + prefix + icon")
-    template(v-if="board")
-      circle.here(v-if="board.locationId ? board.locationId === node.id : node.is_here" cx="-25" cy="-27" r="6")
-      font-awesome-icon.status-icon(v-if="node.type === 'BED' && !node.details.unlocked || node.status === 'constructing' || node.details.is_lodging || node.type === 'PLOT' && node.owned_by_me" :icon="node.type === 'BED' && !node.details.unlocked ? 'lock' : node.status === 'constructing' ? 'hammer' : node.details.is_lodging ? 'bed' : 'flag'" x="20" y="-33" width="18" height="18")
-      text.population(v-if="scale >= .8 && (board.presence?.[node.id] ?? node.presence_count)" x="39" y="6" :style="{ font }") {{ board.presence?.[node.id] ?? node.presence_count }}
+    template(v-if="details")
+      g.here(v-if="here" :transform="'translate(-34 -6) scale(' + badgeScale + ')'" aria-label="Вы здесь")
+        circle(r="10")
+        font-awesome-icon(icon="user" x="-5" y="-6" width="10" height="12" aria-hidden="true")
+      g.status-icon(v-for="([symbol, title], i) in details.signs" :key="title" :transform="'translate(' + (26 - i * 26) + ' -34)'" :aria-label="title")
+        circle(r="11")
+        font-awesome-icon(:icon="symbol" x="-7" y="-7" width="14" height="14" aria-hidden="true")
+      g.population(v-if="details.count" :transform="'translate(23 -4) scale(' + badgeScale + ')'" :aria-label="'Персонажей в объекте и его ветке: ' + details.count")
+        rect(y="-9" :width="22 + String(details.count).length * 7" height="18" rx="8")
+        font-awesome-icon(icon="users" x="4" y="-5" width="12" height="10" aria-hidden="true")
+        text(x="18" y="4") {{ details.count }}
+      text.coordinates(v-if="scale >= 1.2" y="54" text-anchor="middle") {{ node.coordinates.x }}, {{ node.coordinates.y }}
     text.label(v-if="label" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
   polygon.range(v-if="outline?.length" :points="polygon(outline)")
 </template>
@@ -158,18 +179,28 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .plots .open { fill: #2b2118; stroke: var(--plot-open); }
 .plots .discovered { fill: #142a29; stroke: var(--plot-discovered); }
 .plots .selected { fill: #ff800012; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
-.annotation, .here, .status-icon, .footprint, .range { pointer-events: none; }
-.annotation { color: var(--plot-discovered); }
-.here { fill: #74d9a1; stroke: #222; stroke-width: 2; }
-.status-icon { color: #ffac4e; }
+.here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
+.annotation { color: var(--plot-discovered); cursor: pointer; }
+.plots .map-free { fill: none; stroke: var(--plot-open); stroke-width: 1.5; }
+.here { color: #12221c; }
+.here circle { fill: #77ecb0; stroke: #132d25; stroke-width: 1.5; }
+.status-icon, .population { color: #ffac4e; }
+.status-icon circle, .population rect { fill: #1d1b19; stroke: #78634c; }
+.population text, .coordinates { fill: #fff3dc; font: 600 11px Inter, system-ui, sans-serif; }
+.coordinates { fill: #cbbba9; font-size: 9px; }
 .range, .footprint { stroke: #ffa64d; fill: #ff800024; vector-effect: non-scaling-stroke; }
+.footprint { cursor: pointer; }
+.footprint.locked { stroke: #939393; stroke-dasharray: 4 3; }
 .range { stroke-width: 2; stroke-dasharray: 6 3; }
 .landmark { cursor: pointer; outline: none; color: #e7ded2; }
 .landmark:is(.forest, .meadow, .garden, .greenhouse) { color: #9ac891; }
 .water { color: #85bde7; }
 .landmark:is(.fire, .forge, .site, .sand) { color: #ffba67; }
 .marker { fill: var(--marker-bg, #252525); stroke: var(--marker-border, #555); }
-.label, .population { fill: #e7e7e7; paint-order: stroke; stroke: #191716; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.label { fill: #e7e7e7; paint-order: stroke; stroke: #191716; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.landmark.owned { --marker-border: var(--primary); }
+.landmark.campsite { --marker-bg: #1d4336; --marker-border: #8bd2ae; color: #b8f0d1; }
+.landmark.locked { color: #aaa; --marker-border: #888; }
 .landmark.active { --marker-bg: var(--primary); --marker-border: var(--primary); color: #19130a; }
 .landmark.active .label { fill: var(--primary); }
 .landmark:focus-visible { --marker-border: white; }
