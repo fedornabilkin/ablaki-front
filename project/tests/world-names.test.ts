@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editableWorldName, mapNameLines, normalizeWorldName, worldNameError, worldNameLength, WORLD_NAME_MAX_LENGTH } from '../src/entities/world/names';
+import { editableWorldName, normalizeWorldName, worldNameError, worldNameLength, WORLD_NAME_MAX_LENGTH } from '../src/entities/world/names';
 
 describe('player world names', () => {
   it('counts Unicode code points consistently with PHP and rejects the next character', () => {
@@ -22,14 +22,5 @@ describe('player world names', () => {
     }
     expect(editableWorldName('Шахта №87', 87)).toBe('');
     expect(editableWorldName('Шахта', 87)).toBe('Шахта');
-  });
-  it('uses two complete lines for current names and safely shortens old names', () => {
-    expect(mapNameLines('Очаг')).toEqual(['Очаг']);
-    const numbered = mapNameLines('Ремесленная мастерская №90');
-    expect(numbered[1]).toMatch(/№90$/);
-    expect(numbered.every(line => worldNameLength(line) <= 12)).toBe(true);
-    expect(mapNameLines('Ремесленная мастерская')).toEqual(['Ремесленная', 'мастерская']);
-    expect(mapNameLines('Я'.repeat(24))).toEqual(['Я'.repeat(12), 'Я'.repeat(12)]);
-    expect(mapNameLines('🌲'.repeat(25))).toEqual(['🌲'.repeat(12), '🌲'.repeat(11) + '…']);
   });
 });

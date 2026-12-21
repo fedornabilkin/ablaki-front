@@ -8,7 +8,7 @@ import { NAlert, NButton, NSpin } from 'naive-ui';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import type { WorldMapData, WorldNode } from '@/entities/world/types';
 import { occupiesCell } from '@/entities/world/coordinates';
-import { mapNameLines } from '@/entities/world/names';
+import WorldMapBoard from './WorldMapBoard.vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { nodeLabels, worldMapIcon } from '@/entities/world/types';
 import { discountedCredits, formatCredits, creditCost, needsPersonalTopUp } from '@/entities/world/credits';
@@ -36,6 +36,7 @@ const auth = useStore(), owner = computed(() => Number(auth.getters['auth/user']
 const router = useRouter();
 const mapView = inject(mapViewKey, null);
 const inspector = ref<HTMLElement>();
+const board = ref<InstanceType<typeof WorldMapBoard>>();
 function showActions() {
   inspector.value?.scrollIntoView({ block: 'center' });
 }
@@ -65,13 +66,8 @@ watch([() => props.map?.exploration?.allowed && props.node.owned_by_me, () => pr
   try { const result = await loadExplorer(); if (current === explorerGeneration) explorer.value = result; }
   catch { /* The map still provides authoritative exploration requirements. */ }
 }, { immediate: true });
-const size = 88, key = (p: MapPoint) => `${p.x}:${p.y}`;
-const myCampsite = (child: WorldNode) => props.node.type === 'SETTLEMENT' && child.type === 'PLOT' && child.owned_by_me;
-const statuses: Record<string, string> = { active: '', archived: 'Архив', planned: 'Запланирован', constructing: 'Строится', paused: 'На паузе', damaged: 'Повреждён', destroyed: 'Разрушен' };
-const drag = ref<{ start: MapPoint; end: MapPoint; x: number; y: number; moved: boolean; additive: boolean } | null>(null);
-let suppressClick = false;
+const key = (p: MapPoint) => `${p.x}:${p.y}`;
 const bounds = computed(() => props.map?.bounds ?? props.node.map ?? { x: -2, y: -2, width: 5, height: 5 });
-const width = computed(() => bounds.value.width * size), height = computed(() => bounds.value.height * size);
 const nodes = computed(() => (props.map?.items ?? []).filter(node => node.status !== 'archived'));
 const selectedNode = computed(() => {
   if (selected.value.length !== 1) return;
@@ -85,17 +81,19 @@ const point = computed(() => selected.value.length === 1 ? selected.value[0] : n
 const lockedBed = (node: WorldNode) => node.type === 'BED' && !node.details.unlocked;
 const visibleState = (cell: MapPoint) => nodes.value.some(node => lockedBed(node) && occupiesCell(node, cell)) ? 'closed' : state(cell);
 const selectedState = computed(() => point.value ? state(point.value) : null);
-const gridCells = computed(() => mapView ? mapTargets(bounds.value, props.map?.cells ?? [])
-  : Array.from({ length: bounds.value.width * bounds.value.height }, (_, i) => ({ x: bounds.value.x + i % bounds.value.width, y: bounds.value.y + Math.floor(i / bounds.value.width) })));
-const equipment = (p: MapPoint) => props.map?.equipment_cells?.find(cell => cell.x === p.x && cell.y === p.y);
+const targets = computed(() => mapTargets(bounds.value, props.map?.cells ?? []));
+const equipmentByCell = computed(() => new Map(props.map?.equipment_cells?.map(item => [key(item), item])));
+const equipment = (p: MapPoint) => equipmentByCell.value.get(key(p));
 const selectedItem = computed(() => point.value ? equipment(point.value) : undefined);
-const occupied = (p: MapPoint) => nodes.value.some(n => occupiesCell(n, p)) || equipment(p);
-const freeCells = computed(() => gridCells.value.filter(cell => state(cell) === 'open' && !occupied(cell)));
+const occupiedCells = computed(() => new Set(nodes.value.map(n => key(n.coordinates))));
+const footprints = computed(() => nodes.value.filter(n => n.footprint?.length));
+const occupied = (p: MapPoint) => occupiedCells.value.has(key(p)) || !!equipment(p) || footprints.value.some(n => occupiesCell(n, p));
+const freeCells = computed(() => targets.value.filter(cell => state(cell) === 'open' && !occupied(cell)));
 const shortcuts = computed<WorldAction[]>(() => {
   const actions: WorldAction[] = [];
   if (props.mode === 'map' && cellActionsAllowed.value) {
-    actions.push({ id: 'explore', label: 'Исследовать', icon: 'compass', disabled: !gridCells.value.some(canExploreCell), hint: 'Выбрана ближайшая доступная для исследования ячейка. Подтвердите действие в панели рядом с картой.' });
-    actions.push({ id: 'buy', label: 'Купить', icon: 'coins', disabled: !gridCells.value.some(cell => state(cell) === 'discovered' && !occupied(cell)), hint: 'Выбрана исследованная ячейка. Проверьте стоимость и подтвердите покупку.' });
+    actions.push({ id: 'explore', label: 'Исследовать', icon: 'compass', disabled: !targets.value.some(canExploreCell), hint: 'Выбрана ближайшая доступная для исследования ячейка. Подтвердите действие в панели рядом с картой.' });
+    actions.push({ id: 'buy', label: 'Купить', icon: 'coins', disabled: !targets.value.some(cell => state(cell) === 'discovered' && !occupied(cell)), hint: 'Выбрана исследованная ячейка. Проверьте стоимость и подтвердите покупку.' });
   }
   if (props.canBuild || props.canPlace) actions.push({ id: 'free', label: 'Свободное место', icon: 'plus', disabled: !freeCells.value.length, hint: 'Выбрана свободная ячейка для постройки или предмета. Покупки и размещения пока не происходит.' });
   if (props.mode !== 'map') actions.push({ id: 'map', label: 'К карте', icon: 'map' });
@@ -106,9 +104,9 @@ function shortcut(action: string) {
   if (action === 'clear') { clearSelection(); return; }
   if (action === 'map' || action === 'build' || action === 'items') { emit('change-mode', action); return; }
   const origin = point.value ?? { x: 0, y: 0 };
-  const candidates = action === 'free' ? freeCells.value : gridCells.value.filter(cell => action === 'explore' ? canExploreCell(cell) : state(cell) === 'discovered' && !occupied(cell));
+  const candidates = action === 'free' ? freeCells.value : targets.value.filter(cell => action === 'explore' ? canExploreCell(cell) : state(cell) === 'discovered' && !occupied(cell));
   const nearest = [...candidates].sort((a, b) => Math.abs(a.x - origin.x) + Math.abs(a.y - origin.y) - Math.abs(b.x - origin.x) - Math.abs(b.y - origin.y))[0];
-  if (nearest) choose(nearest);
+  if (nearest) { choose(nearest); board.value?.locate(nearest); }
 }
 const selectedFacts = computed(() => selectedNode.value ? [
   { key: 'coordinates', label: 'Координаты', icon: 'crosshairs', value: `${selectedNode.value.coordinates.x}, ${selectedNode.value.coordinates.y}` },
@@ -139,13 +137,6 @@ const cellActionsAllowed = computed(() => props.writable && props.node.owned_by_
 const canExploreCell = (p: MapPoint) => cellActionsAllowed.value && !isGarden.value && !!props.map?.exploration?.allowed && state(p) === 'closed' && !missingPredecessors(p).length && !occupied(p) && (explorerLevel.value >= requiredExplorerLevel(p) || (props.map.exploration?.elixir_quantity ?? 0) > 0);
 const blocked = computed(() => props.refreshing || calculating.value || gardenLoading.value || props.command.busy.value || !!props.command.pending.value || !props.writable);
 const canBuy = computed(() => !!price.value && (gardenSelection.value ? !!garden.value?.can_expand : !!props.map?.can_expand));
-const position = (p: MapPoint) => ({ x: (p.x - bounds.value.x) * size, y: (bounds.value.y + bounds.value.height - 1 - p.y) * size });
-const polygon = (node: WorldNode) => (node.footprint ?? []).map(p => `${(p.x - bounds.value.x) * size},${(bounds.value.y + bounds.value.height - p.y) * size}`).join(' ');
-const marquee = computed(() => {
-  if (!drag.value?.moved) return null;
-  const a = position(drag.value.start), b = position(drag.value.end);
-  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x) + size, height: Math.abs(a.y - b.y) + size };
-});
 const selectedPrices = computed(() => {
   const prices = new Map<string, string>();
   const units = allDiscovered.value && price.value?.unitPrices;
@@ -186,7 +177,7 @@ function selectArea(from: MapPoint, to: MapPoint, additive: boolean) {
   const origin = areaOrigin(from, to), kind = visibleState(origin);
   const matches = (cell: MapPoint) => withinMap(cell, bounds.value) && visibleState(cell) === kind && areaEligible(cell);
   const limit = props.map?.pricing?.max_quantity ?? 100;
-  const cells = mapRange(from, to, kind === 'closed' ? null : gridCells.value, matches, limit + 1);
+  const cells = mapRange(from, to, kind === 'closed' ? null : targets.value, matches, limit + 1);
   if (!cells.length) return;
   const keep = additive ? selected.value.filter(areaEligible) : [];
   if (keep.some(p => visibleState(p) !== kind)) {
@@ -199,56 +190,14 @@ function selectArea(from: MapPoint, to: MapPoint, additive: boolean) {
   if (group.length > limit) error.value = `Достигнут лимит. Выбрано участков — ${limit}.`;
   anchor.value = from;
 }
-function pointerCell(event: MouseEvent) {
-  const svg = event.currentTarget as SVGSVGElement, matrix = svg.getScreenCTM();
-  if (!matrix) return;
-  const cursor = svg.createSVGPoint(); cursor.x = event.clientX; cursor.y = event.clientY;
-  const local = cursor.matrixTransform(matrix.inverse());
-  if (local.x < 0 || local.y < 0 || local.x >= width.value || local.y >= height.value) return;
-  return { x: bounds.value.x + Math.floor(local.x / size), y: bounds.value.y + bounds.value.height - 1 - Math.floor(local.y / size) };
-}
-function clickMap(event: MouseEvent) {
-  if (suppressClick) { suppressClick = false; return; }
-  const cell = pointerCell(event); if (cell) choose(cell, event);
-}
-function startArea(event: PointerEvent) {
-  suppressClick = false;
-  if (event.button !== 0) return;
-  const cell = pointerCell(event); if (!cell) return;
-  drag.value = { start: cell, end: cell, x: event.clientX, y: event.clientY, moved: false, additive: event.ctrlKey || event.metaKey || event.shiftKey };
-  // Keep native click/double-click targets on objects; capture only a map-area drag.
-  if (!(event.target as Element | null)?.closest?.('.map-object, .map-footprint')) (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
-}
-function moveArea(event: PointerEvent) {
-  if (!drag.value) return;
-  const cell = pointerCell(event); if (cell) drag.value.end = cell;
-  if (Math.hypot(event.clientX - drag.value.x, event.clientY - drag.value.y) > 6) drag.value.moved = true;
-}
-function finishArea() {
-  if (!drag.value) return;
-  if (drag.value.moved) {
-    selectArea(drag.value.start, drag.value.end, drag.value.additive);
-    suppressClick = true;
-  }
-  drag.value = null;
-}
 function areaEligible(cell: MapPoint) {
   return !equipment(cell) && (!occupied(cell) || (isGarden.value && nodes.value.some(node => lockedBed(node) && occupiesCell(node, cell))));
 }
 function areaOrigin(from: MapPoint, to: MapPoint) {
   if (areaEligible(from)) return from;
   if (areaEligible(to)) return to;
-  return mapAreaCells(from, to, gridCells.value.filter(areaEligible), [])[0] ?? from;
+  return mapAreaCells(from, to, targets.value.filter(areaEligible), [])[0] ?? from;
 }
-function moveSelection(event: KeyboardEvent) {
-  if (event.key === 'Escape') { suppressClick = !!drag.value; drag.value = null; selected.value = []; return; }
-  const delta: Record<string, MapPoint> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: 1 }, ArrowDown: { x: 0, y: -1 } };
-  if (!delta[event.key]) return;
-  event.preventDefault(); const current = selectedNode.value?.coordinates ?? point.value ?? { x: Math.max(bounds.value.x, Math.min(0, bounds.value.x + bounds.value.width - 1)), y: Math.max(bounds.value.y, Math.min(0, bounds.value.y + bounds.value.height - 1)) };
-  const next = { x: Math.max(bounds.value.x, Math.min(bounds.value.x + bounds.value.width - 1, current.x + delta[event.key].x)), y: Math.max(bounds.value.y, Math.min(bounds.value.y + bounds.value.height - 1, current.y + delta[event.key].y)) };
-  choose(next, event);
-}
-function selectNode(node: WorldNode, event?: MouseEvent) { if (suppressClick) { suppressClick = false; return; } choose(node.coordinates, event); }
 const openingNode = ref<number | null>(null);
 let openingGeneration = 0;
 watch([() => props.node.id, () => props.session], () => { openingGeneration++; openingNode.value = null; }, {flush: 'sync'});
@@ -326,58 +275,14 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 <template lang="pug">
 .world-map-layout
   .world-map-main
-    component(v-if="mapView && map" :is="mapView.board" :key="node.id" :node="node" :map="map" :selection="selected" :selected-node="selectedNode" :presence="presence" :location-id="locationId"
-      :choose="choose" :select-marker="selectMarker" :select-area="selectArea" :clear-selection="clearSelection" :show-actions="showActions" :open-node="openNode" :drop-seed="dropSeed" :cell-price="cellPrice" :can-explore-cell="canExploreCell")
-    .world-map-window(v-else)
+    .world-map-window(v-if="map")
       .world-map-owner(v-if="node.owner?.user" role="group" aria-label="Владелец карты")
         user-avatar(:user="node.owner.user" :size="30" :show-rating="false")
       .map-opening-indicator(v-if="openingNode !== null" role="status" aria-live="polite" aria-busy="true")
         n-spin(size="small")
         span Открываем объект…
-      svg.world-map-board(:viewBox="`0 0 ${width} ${height}`" preserveAspectRatio="xMidYMid meet" role="group" tabindex="0" :aria-label="`Карта ${node.label}. Выделите ячейки рамкой. Стрелки — выбор ячейки, Shift или Ctrl — несколько ячеек, Escape — снять выделение.`" @pointerdown="startArea" @pointermove="moveArea" @pointerup="finishArea" @pointerleave="drag = null" @pointercancel="drag = null" @lostpointercapture="drag = null" @click="clickMap" @keydown="moveSelection")
-        defs
-          pattern(:id="`world-fog-${node.id}`" width="10" height="10" patternUnits="userSpaceOnUse")
-            rect(width="10" height="10" class="map-closed")
-            path(d="M-2 2 L2 -2 M0 10 L10 0 M8 12 L12 8" class="map-fog-stripe")
-          pattern(:id="`world-grid-${node.id}`" :width="size" :height="size" patternUnits="userSpaceOnUse")
-            rect(:width="size" :height="size" class="map-closed")
-            path(:d="`M ${size} 0 L 0 0 0 ${size}`" class="map-grid")
-        rect(:width="width" :height="height" :fill="`url(#world-grid-${node.id})`")
-        g(v-for="cell in gridCells" :key="key(cell)" :transform="`translate(${position(cell).x},${position(cell).y})`" class="map-cell")
-          rect(:width="size" :height="size" :class="visibleState(cell) === 'closed' ? 'map-fog' : `map-${visibleState(cell)}`" :fill="visibleState(cell) === 'closed' ? `url(#world-fog-${node.id})` : undefined")
-          template(v-if="!occupied(cell)")
-            title Ячейка {{ cell.x }}, {{ cell.y }}{{ state(cell) === 'open' ? ' · Свободно' : '' }}
-            path.map-free(v-if="state(cell) === 'open'" :transform="`translate(${size / 2} ${size / 2})`" d="M-5 0H5 M0 -5V5")
-            template(v-else-if="state(cell) === 'discovered'")
-              g(:transform="`translate(${size - 45}, 2)`")
-                font-awesome-icon(icon="coins" :x="0" :y="4" :width="10" :height="10" aria-hidden="true")
-                text(x="40" y="13" text-anchor="end" class="map-price") {{ cellPrice(cell) }}
-              text(:x="size / 2" y="49" text-anchor="middle" class="map-cell-status") К покупке
-            font-awesome-icon(v-else-if="canExploreCell(cell)" icon="compass" :x="size / 2 - 10" y="12" width="20" height="20" aria-label="Можно исследовать")
-            text(x="6" :y="size - 7" class="map-coordinate") {{ cell.x }}, {{ cell.y }}
-          title(v-else) Ячейка {{ cell.x }}, {{ cell.y }}
-          rect.map-equipment-surface(v-if="equipment(cell)" x="3" y="3" :width="size - 6" :height="size - 6" rx="6")
-          font-awesome-icon.map-equipment-icon(v-if="equipment(cell)" :icon="equipment(cell)?.icon || 'cube'" x="32" y="16" width="24" height="24" aria-hidden="true")
-          text(v-if="equipment(cell)" :x="size / 2" y="57" text-anchor="middle" class="map-object-label map-equipment-label") {{ (equipment(cell)?.name || 'Предмет').slice(0, 12) }}
-        rect(v-for="cell in selected" :key="`selected-${key(cell)}`" :x="position(cell).x + 2" :y="position(cell).y + 2" :width="size - 4" :height="size - 4" class="map-selected")
-        polygon(v-for="child in nodes.filter(n => n.footprint)" :key="`shape-${child.id}`" :points="polygon(child)" class="map-footprint" :class="{ locked: lockedBed(child) }" @click.stop="selectNode(child, $event)" @dblclick.stop="openNode(child)")
-        g(v-for="child in nodes" :key="child.id" :transform="`translate(${position(child.coordinates).x},${position(child.coordinates).y})`" class="map-object" :class="{ owned: child.owned_by_me, campsite: myCampsite(child), locked: lockedBed(child), active: selected.some(p => occupiesCell(child, p)) }" role="button" tabindex="0" :aria-label="`${nodeLabels[child.type]}: ${child.label}${myCampsite(child) ? '. Ваша стоянка' : ''}${lockedBed(child) ? '. Закрыта' : statuses[child.status] ? '. ' + statuses[child.status] : ''}`" @click.stop="selectNode(child, $event)" @dblclick.stop="openNode(child)" @keydown.enter.stop="openNode(child)" @keydown.space.prevent.stop="selectNode(child)" @dragover.prevent @drop.prevent.stop="dropSeed($event, child)")
-          rect(x="3" y="3" :width="size - 6" :height="size - 6" rx="6")
-          font-awesome-icon(v-if="myCampsite(child)" icon="flag" x="9" y="8" width="14" height="14" aria-label="Ваша стоянка")
-          font-awesome-icon(v-if="child.details.is_lodging" icon="bed" x="65" y="7" width="14" height="14" aria-label="Ваш ночлег")
-          font-awesome-icon(:icon="worldMapIcon(child)" x="32" y="8" width="24" height="24" aria-hidden="true")
-          font-awesome-icon(v-if="child.status === 'constructing'" icon="hammer" x="64" y="8" width="16" height="16" aria-hidden="true")
-          text(v-for="(line, index) in mapNameLines(child.label)" :key="index" :x="size / 2" :y="mapNameLines(child.label).length === 1 ? 53 : 46 + index * 12" text-anchor="middle" :textLength="Array.from(line).length >= 12 ? 72 : undefined" lengthAdjust="spacingAndGlyphs" class="map-object-label") {{ line }}
-          font-awesome-icon(v-if="lockedBed(child)" icon="lock" x="64" y="8" width="14" height="14" aria-label="Недоступно")
-          text(v-else-if="myCampsite(child)" :x="size / 2" y="69" text-anchor="middle" class="map-home-label") Ваша стоянка
-          text(v-else-if="statuses[child.status]" :x="size / 2" y="69" text-anchor="middle" class="map-cell-status") {{ statuses[child.status] }}
-          text(x="7" y="82" class="map-coordinate") {{ child.coordinates.x }}, {{ child.coordinates.y }}
-          g(v-if="(presence?.[child.id] ?? child.presence_count) !== undefined" :aria-label="`Персонажей в объекте и его ветке: ${presence?.[child.id] ?? child.presence_count}`")
-            font-awesome-icon(icon="users" x="56" y="72" width="12" height="12" aria-hidden="true")
-            text(x="70" y="82" class="map-coordinate") {{ presence?.[child.id] ?? child.presence_count }}
-          circle(v-if="locationId === undefined ? child.is_here : locationId === child.id" cx="12" cy="13" r="5" class="map-location" aria-label="Вы здесь")
-          title {{ child.label }} · {{ child.coordinates.x }}, {{ child.coordinates.y }}
-        rect(v-if="marquee" v-bind="marquee" class="map-marquee")
+      world-map-board(:key="node.id" ref="board" :node="node" :map="map" :bounds="bounds" :selection="selected" :selected-node="selectedNode" :presence="presence" :location-id="locationId"
+        :choose="choose" :select-marker="selectMarker" :select-area="selectArea" :clear-selection="clearSelection" :show-actions="showActions" :open-node="openNode" :drop-seed="dropSeed" :cell-price="cellPrice" :can-explore-cell="canExploreCell" :occupied="occupied" :equipment="equipment")
     world-action-bar.world-map-shortcuts(:items="shortcuts" label="Действия с картой" @select="shortcut")
   .world-map-side
     world-panel.world-map-inspector(as="aside" aria-live="polite")
@@ -431,7 +336,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
             n-button(:theme-overrides="worldActionButtonTheme" type="primary" :loading="calculating" :disabled="blocked || !canBuy" @click="act('buy')") Купить {{ selected.length }}#[world-credits(:value="price?.total ?? '0'" cost)]
           n-button(:theme-overrides="worldActionButtonTheme" v-if="explorer && !isGarden && allClosed && !levelAllowed && !elixirAllowed && (!explorer.enrolled || explorer.next?.available)" :disabled="blocked" @click="progress") {{ explorer.enrolled ? `Повысить уровень до ${explorer.next?.level}` : 'Открыть профессию «Исследователь»' }}
         world-help-hint.map-selection-help(v-else-if="!selected.length && node.status !== 'constructing' && !node.extensions?.some(feature => ['mining', 'cultivation'].includes(feature))" label="Как выбрать ячейки" symbol="!")
-          p Нажмите на ячейку или выделите несколько рамкой, с Shift или Ctrl. Доступные действия и стоимость появятся здесь.
+          p Нажмите на ячейку, чтобы увидеть действия и стоимость. Для группы включите «Несколько» и отметьте участки касанием или обведите их рамкой. Двойное нажатие открывает объект.
         n-alert(closable v-if="error || gardenError" type="error" role="alert") {{ error || gardenError }}
         n-alert(closable v-if="professionNotice" type="success" role="status") {{ professionNotice }}
         n-button(:theme-overrides="worldActionButtonTheme" v-if="gardenError" :disabled="blocked" @click="refreshGarden") Обновить карту
@@ -445,8 +350,9 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 
 <style scoped>
 .map-cultivation { padding-top: .75rem; border-top: 1px solid var(--border); }.map-predecessor-notice { font-size: .8rem; color: var(--text-muted); }
-.world-map-owner { grid-row: 1; justify-self: start; font-size: .8125rem; }
-.world-map-window { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); }.map-opening-indicator { position: absolute; z-index: 2; top: .65rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; padding: .6rem .9rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); color: var(--text); box-shadow: 0 4px 16px #0003; white-space: nowrap; pointer-events: none; }
+.world-map-owner { justify-self: start; font-size: .8125rem; }
+.world-map-window { position: relative; display: grid; gap: .5rem; min-width: 0; }
+.map-opening-indicator { position: absolute; z-index: 2; top: .65rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; padding: .6rem .9rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); color: var(--text); box-shadow: 0 4px 16px #0003; white-space: nowrap; pointer-events: none; }
 .map-cell-information :deep(.map-selection-help) { position: absolute; right: 0; top: 0; }.map-cell-information:has(.map-selection-help) { padding-right: 2.75rem; min-height: 2.75rem; align-items: center; }
 .world-map-layout { display: grid; gap: var(--gutter); align-items: start; min-width: 0; }
 .world-map-side { display: grid; gap: var(--gutter); min-width: 0; }
@@ -454,48 +360,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .map-cell-actions { display: grid; gap: .75rem; min-width: 0; }
 .map-cell-actions h4 { margin: 0; }
 .world-map-main { min-width: 0; display: grid; gap: .65rem; }
-.world-map-window { height: auto; aspect-ratio: 1; max-height: 32rem; padding: .5rem; border: 1px solid var(--border); border-radius: var(--panel-radius); background: linear-gradient(145deg, var(--bg-base), var(--bg-surface)); overflow: hidden; }
-
-.world-map-board { grid-row: 2; min-height: 0; display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; user-select: none; }
-.world-map-board:focus, .map-object:focus { outline: none; }
-.world-map-board:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.map-object:focus-visible rect { stroke-width: 4; }
 .explore-action { display: flex; flex-wrap: wrap; align-items: start; gap: .5rem; }
-.world-map-tools { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: .6rem; }
-.map-marquee { fill: var(--primary-soft); fill-opacity: .4; stroke: var(--primary); stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
-.map-cell-status { fill: var(--text-muted); font-size: 10px; pointer-events: none; }
-.world-object-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: .5rem; max-height: 15rem; overflow: auto; padding: 3px; }
-.world-object-tile { display: grid; gap: .35rem; justify-items: start; padding: .7rem; border: 1px solid var(--border); border-radius: .5rem; color: var(--text); background: var(--bg-surface); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
-.world-object-tile > svg { color: var(--primary); font-size: 1.4rem; }
-.world-object-tile small { color: var(--text-muted); }
-.world-object-tile.active, .world-object-tile:focus-visible { outline: 2px solid var(--primary); background: var(--primary-soft); }
-.map-location { fill: var(--primary); stroke: var(--bg-base); stroke-width: 2; }
-.map-object { color: var(--text); cursor: pointer; }
-.map-closed { fill: var(--bg-base); }
-.map-grid { fill: none; stroke: var(--border); stroke-width: 1; }
-.map-fog-stripe { stroke: var(--text-muted); stroke-opacity: .06; stroke-width: 3; }
-.map-coordinate { fill: var(--text-muted); font-size: 10px; }
-.map-free { stroke: var(--primary); stroke-opacity: .45; stroke-width: 1.5; }
-.map-open { fill: color-mix(in srgb, var(--primary) 9%, var(--bg-surface)); stroke: color-mix(in srgb, var(--primary) 20%, var(--border)); }
-.map-discovered { fill: var(--bg-surface); stroke: var(--border); }
-.map-price { fill: var(--primary); font-size: 12px; font-weight: 700; }
-.map-selected { fill: var(--primary-soft); fill-opacity: .35; stroke: var(--primary); stroke-width: 3; pointer-events: none; }
-.map-footprint { fill: var(--bg-surface-2, #242424); stroke: var(--text-muted); }
-.map-object rect { fill: var(--bg-surface); stroke: var(--text-muted); }
-.map-object.owned rect { fill: color-mix(in srgb, var(--primary) 10%, var(--bg-surface)); stroke: color-mix(in srgb, var(--primary) 45%, var(--border)); }
-.map-object.owned { color: var(--primary); }
-.map-footprint.locked { fill: var(--bg-base); stroke: var(--border); stroke-dasharray: 5 3; }
-.map-object.locked { color: var(--text-muted); }
-.map-object.locked rect { fill: var(--bg-base); stroke: var(--border); stroke-dasharray: 4 3; }
-.map-object.locked text { fill: var(--text-muted); }
-.map-object.active rect { stroke: var(--primary); stroke-width: 3; fill: var(--primary-soft); }.map-object.active { color: var(--primary); }
-.map-object text { fill: var(--text); pointer-events: none; }
-.map-object-symbol { font-size: 27px; }
-.map-object-label { font-size: 11px; fill: var(--text); }
-.map-equipment-surface { fill: var(--primary-soft); stroke: var(--primary); }
-.map-equipment-icon { color: white; }
-.map-equipment-label { fill: white; }
-.world-map-hint { margin: .55rem 0; color: var(--text-muted); font-size: .8rem; }
 .world-map-inspector { font-size: .875rem; position: relative; }
 
 .map-cell-actions > .n-button { justify-self: start; max-width: 100%; }
@@ -510,12 +375,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 .world-map-inspector dt { color: var(--text-muted); }
 .world-map-inspector dd { margin: 0; text-align: right; }
 .world-map-open { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; justify-self: start; padding: .65rem .85rem; border-radius: .5rem; border: 1px solid var(--border); color: var(--text); min-height: 2.75rem; text-align: center; }
-.map-total { font-size: 1.5rem; font-weight: 700; }
-
-.map-object.campsite > rect { fill: #1d4336; stroke: #8bd2ae; stroke-width: 3; }
-.map-object.campsite { color: #b8f0d1; }.map-home-label { fill: #b8f0d1; font-size: 10px; font-weight: 700; }
 @media(min-width: 48rem) {
   .world-map-layout { grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr); }
-  .world-map-window { height: clamp(22rem, 56vh, 34rem); aspect-ratio: auto; }
 }
 </style>

@@ -1,5 +1,6 @@
+import { homeSettlement, settlementId } from '../src/entities/demo/settlement';
 import { describe, expect, it } from 'vitest';
-import { homeSettlement, landmark, limitView, mapLayer, plotAt, plotCenter, plotPaths, plotState, rowHeight, settlementId, settlementMap, spacing, visibleMarkers, zoomView } from '../src/entities/demo/settlement';
+import { landmark, limitView, mapLayer, plotAt, plotCenter, plotPaths, plotState, rowHeight, buildMapScene, spacing, visibleMarkers, zoomView } from '../src/entities/world/mapScene';
 import { linkedCell, mapRange, mapTargets } from '../src/entities/world/mapSelection';
 import { parseWorldNode, parseWorldScreen } from '../src/services/api/world';
 
@@ -55,7 +56,7 @@ describe('settlement projection', () => {
     expect(homeSettlement(parseWorldScreen({ ...data, focus_id: 1 }, null))).toBeNull();
   });
   it('projects both world axes onto diagonals and groups coincident sites without changing world coordinates', () => {
-    const result = settlementMap([node(2, -3, 5), { ...node(3, 0, 4), owned_by_me: true },
+    const result = buildMapScene([node(2, -3, 5), { ...node(3, 0, 4), owned_by_me: true },
       { ...node(4, -3, 5), is_here: true }, { ...node(5, 1, 1), status: 'archived' }]);
     expect(result.entries.map(e => e.node.id)).toEqual([2, 3, 4]);
     expect(result.first?.node.id).toBe(4);
@@ -68,14 +69,14 @@ describe('settlement projection', () => {
     expect(visibleMarkers(result.markers, { x: left.x - 100, y: left.y, width: 200, height: 140 })).toEqual([left]);
   });
   it('works on empty and sparse levels without enumerating empty cells', () => {
-    expect(settlementMap([]).markers.size).toBe(0);
-    const result = settlementMap([node(2, -1000000, 0), node(3, 1000000, 0)]);
+    expect(buildMapScene([]).markers.size).toBe(0);
+    const result = buildMapScene([node(2, -1000000, 0), node(3, 1000000, 0)]);
     expect(result.markers.size).toBe(2);
     expect(result.entries[1].marker.x - result.entries[0].marker.x).toBe(2000000 * spacing);
     expect(limitView(result.area, { x: -120, y: result.area.height, width: 490, height: 350 })).toMatchObject({ x: 0, y: result.area.height - 350 });
   });
   it('includes unoccupied land in camera bounds without creating extra landmarks', () => {
-    const result = settlementMap([node(2, 0, 0)], [
+    const result = buildMapScene([node(2, 0, 0)], [
       { x: 0, y: 0, state: 'open' }, { x: 20, y: 1, state: 'discovered' },
     ]);
     expect(result.area.width).toBeGreaterThan(21 * spacing);
@@ -89,10 +90,10 @@ describe('settlement projection', () => {
     const centre = { x: 0, y: 0 };
     const ring = Array.from({ length: 9 }, (_, i) => ({ x: i % 3 - 1, y: Math.floor(i / 3) - 1, state: 'open' as const }))
       .filter(p => p.x || p.y);
-    const { grid } = settlementMap([], ring, bounds);
+    const { grid } = buildMapScene([], ring, bounds);
     const pixel = plotCenter(grid, centre);
     for (const state of ['closed', 'discovered', 'open'] as const) {
-      const current = settlementMap([], state === 'closed' ? ring : [...ring, { ...centre, state }], bounds);
+      const current = buildMapScene([], state === 'closed' ? ring : [...ring, { ...centre, state }], bounds);
       const paths = plotPaths(current.grid, { ...centre, ...current.area }, centre);
       expect((paths.open + paths.discovered + paths.closed).match(/M/g)).toHaveLength(9);
       expect(paths[state]).toContain(`M${pixel.x} ${pixel.y}m`);
@@ -109,7 +110,7 @@ describe('settlement projection', () => {
     expect(plotAt(grid, plotCenter(grid, { x: 2, y: 0 }))).toBeUndefined();
   });
   it('limits even an entirely unexplored world to the visible patch with local SVG coordinates', () => {
-    const { grid } = settlementMap([], [], { x: -1000000, y: -1000000, width: 2000001, height: 2000001 });
+    const { grid } = buildMapScene([], [], { x: -1000000, y: -1000000, width: 2000001, height: 2000001 });
     const centre = plotCenter(grid, { x: -970000, y: 999900 });
     const view = { x: centre.x - 150, y: centre.y - 100, width: 300, height: 200 };
     const paths = plotPaths(grid, view, view);

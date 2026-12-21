@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
-import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/demo/settlement';
+import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/world/mapScene';
 
 const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; selecting?: boolean }>();
 const emit = defineEmits<{ range: [start: MapPoint, end: MapPoint, additive: boolean]; preview: [start?: MapPoint, end?: MapPoint] }>();
@@ -67,13 +67,13 @@ function move(x: number, y: number) {
   view = limitView(props.area, { ...view, x, y });
   redraw();
 }
-function center() {
-  move(props.focus.x - view.width / 2, props.focus.y - view.height / 2);
+function center(point: MapPoint = props.focus) {
+  move(point.x - view.width / 2, point.y - view.height / 2);
 }
 // Tab can reach a button in the reserved border outside the clipped viewport.
 function reveal(e: FocusEvent) {
   const target = e.target as Element;
-  if (target === pane.value || !target.matches(':focus-visible')) return;
+  if (points.size || target === pane.value || !target.matches(':focus-visible')) return;
   const box = pane.value!.getBoundingClientRect(), item = target.getBoundingClientRect();
   const dx = Math.min(0, item.left - box.left) + Math.max(0, item.right - box.right);
   const dy = Math.min(0, item.top - box.top) + Math.max(0, item.bottom - box.bottom);
@@ -104,7 +104,8 @@ onScopeDispose(() => {
   clearTimeout(wheelTimer);
   clearTimeout(readoutTimer);
 });
-watch([() => props.area.width, () => props.area.height, () => props.focus], center);
+// Selection updates the Home target without moving the viewport.
+watch([() => props.area.width, () => props.area.height], () => center());
 defineExpose({ center });
 
 function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {

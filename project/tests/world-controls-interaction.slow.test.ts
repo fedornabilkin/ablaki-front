@@ -1,10 +1,10 @@
 // @module-tag slow
 // Broad component/rendering checks: use test:slow or test:full.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { h, markRaw, provide, reactive, ref } from 'vue';
-import { mapViewKey } from '../src/components/pages/world/mapView';
-import SettlementBoard from '../src/components/pages/demo/SettlementBoard.vue';
-import PanMap from '../src/components/pages/demo/PanMap.vue';
+import { h, markRaw, reactive, ref } from 'vue';
+import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
+import WorldMapBoard from '../src/components/pages/world/WorldMapBoard.vue';
+import PanMap from '../src/components/pages/world/PanMap.vue';
 import { readFileSync } from 'node:fs';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 import postcss from 'postcss';
@@ -98,8 +98,9 @@ clientView(WorldPlacedItemPanel, 'components/pages/world/WorldPlacedItemPanel.vu
 clientView(WorldStoragePanel, 'components/pages/world/WorldStoragePanel.vue');
 clientView(WorldHarvestPanel, 'components/pages/world/WorldHarvestPanel.vue');
 clientView(WorldMap, 'components/pages/world/WorldMap.vue');
-clientView(SettlementBoard, 'components/pages/demo/SettlementBoard.vue');
-clientView(PanMap, 'components/pages/demo/PanMap.vue');
+clientView(WorldMapScene, 'components/pages/world/WorldMapScene.vue');
+clientView(WorldMapBoard, 'components/pages/world/WorldMapBoard.vue');
+clientView(PanMap, 'components/pages/world/PanMap.vue');
 clientView(WorldPresenceBadge, 'components/pages/world/WorldPresenceBadge.vue');
 clientView(WorldWorkspace, 'components/pages/world/WorldWorkspace.vue');
 clientView(WorldGardenPanel, 'components/pages/world/WorldGardenPanel.vue');
@@ -130,7 +131,34 @@ clientView(WorldActivityPanel, 'components/pages/world/WorldActivityPanel.vue');
 const quote = { quote_id: 'a'.repeat(32), expected_revisions: {}, server_time: 1, expires_at: 99999999, terms: {} };
 const node: WorldNode = { id: 1, type: 'PLOT', label: 'Усадьба', name: 'Усадьба', code: '', root_id: 1, parent_id: null, status: 'active', visibility: 'private', revision: 1, portable: false, coordinates: { x: 0, y: 0 }, child_count: 0, descendant_count: 0, population_total: 0, owned_by_me: true, footprint: null, details: {}, permissions: { administer: false, manage: true, storage: true }, actions: [] };
 let apps: { unmount: () => void }[] = [];
-function mount(component: any, props?: () => Record<string, unknown>) { const result = mountView(component, props); apps.push(result.app); return result; }
+function mount(component: any, props?: () => Record<string, unknown>) {
+  if (component === WorldMap) {
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private resize: () => void) {}
+      observe(el: any) {
+        if (!el.props.class?.includes('pan-map')) return;
+        Object.assign(el, { clientWidth: 580, clientHeight: 420, setPointerCapture: vi.fn(),
+          getBoundingClientRect: () => ({ left: 0, top: 0, width: 580, height: 420 }) });
+        this.resize();
+      }
+      disconnect() {}
+    });
+  }
+  const result = mountView(component, props);
+  apps.push(result.app);
+  return result;
+}
+type MapView = ReturnType<typeof mountView>;
+function boardKey(view: MapView, key: string) {
+  findView(view.root, n => n.props.class?.includes('board'))!.props.onKeydownCapture({
+    key, shiftKey: true, target: { closest: () => true }, preventDefault: vi.fn(), stopPropagation: vi.fn(),
+  });
+}
+function markerEvent(view: MapView, type: 'onClick' | 'onDblclick') {
+  const tile = findView(view.root, n => n.tag === 'g' && n.props.role === 'button')!;
+  const dataset = { nodeId: tile.props['data-node-id'], targetId: tile.props['data-target-id'] };
+  findView(view.root, n => n.props.class === 'terrain')!.props[type]({ target: { closest: () => ({ dataset }) } });
+}
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.navigation.mockResolvedValue([{name: 'Объект', id: 1,label: 'Home'}]);
@@ -847,21 +875,74 @@ describe('map controls', () => {
     button.props.onClick();
     expect(show).toHaveBeenCalledOnce();
   });
-  it('shows the live count inside a map object without a separate dialog control', async () => {
-    const child = { ...node, id: 2, label: 'Лес', presence_count: 7 };
+  it('hides an empty live count independently of the character marker and never opens a map dialog', async () => {
+    const child = { ...node, id: 2, label: 'Лес', presence_count: 7, is_here: true };
     const presence = reactive<Record<number, number>>({});
+    const locationId = ref<number | null>();
     const view = mount(WorldMap, () => ({ node, map: { node_id: 1, items: [child], cells: [], can_expand: false },
-      presence, writable: false, command: mocks.runner }));
+      presence, locationId: locationId.value, writable: false, command: mocks.runner }));
     await flushView();
     expect(findView(view.root, n => n.tag === 'g' && n.props['aria-haspopup'] === 'dialog')).toBeUndefined();
     const tile = findView(view.root, n => n.tag === 'g' && n.props.role === 'button' && n.props['aria-label']?.includes('Лес'))!;
-    const counter = findView(tile, n => n.tag === 'g' && n.props['aria-label']?.includes('Персонажей'))!;
-    expect(counter.props.onClick).toBeUndefined();
-    expect(counter.props.tabindex).toBeUndefined();
-    expect(viewText(counter).trim()).toBe('7');
+    const counter = () => findView(tile, n => n.props.class === 'population');
+    const here = () => findView(tile, n => n.props.class === 'here');
+    expect(counter()!.props.onClick).toBeUndefined();
+    expect(counter()!.props.tabindex).toBeUndefined();
+    expect(viewText(counter()!).trim()).toBe('7');
+    expect(here()).toBeDefined();
     presence[child.id] = 0;
     await flushView();
-    expect(viewText(counter).trim()).toBe('0');
+    expect(counter()).toBeUndefined();
+    expect(tile.props['aria-label']).not.toContain('Персонажей');
+    expect(here()).toBeDefined();
+    presence[child.id] = 3;
+    locationId.value = null;
+    await flushView();
+    expect(viewText(counter()!).trim()).toBe('3');
+    expect(here()).toBeUndefined();
+    locationId.value = child.id;
+    await flushView();
+    expect(here()).toBeDefined();
+  });
+  it('shows the campsite, lodging, construction and placed item without a zero badge', async () => {
+    const camp = { ...node, id: 2, status: 'constructing', details: { is_lodging: true }, presence_count: 0 };
+    const map = { node_id: 1, items: [camp], can_expand: false, cells: [{ x: 1, y: 0, state: 'open' }],
+      equipment_cells: [{ x: 1, y: 0, name: 'Фонарь', icon: 'lightbulb' }] };
+    const { root } = mount(WorldMap, () => ({ node: { ...node, type: 'SETTLEMENT' }, map, writable: false, command: mocks.runner }));
+    await flushView();
+    for (const label of ['Ваша стоянка', 'Ваш ночлег', 'Строится', 'Фонарь']) {
+      expect(findView(root, n => n.props['aria-label'] === label)).toBeDefined();
+    }
+    expect(findView(root, n => n.props.class === 'population')).toBeUndefined();
+    expect(findView(root, n => n.props.class === 'map-free')).toBeUndefined();
+  });
+  it('keeps the camera still on selection and centres only on request', async () => {
+    const selection = ref<{ x: number; y: number }[]>([]);
+    const child = { ...node, id: 2, coordinates: { x: 1, y: 0 } };
+    const map = { node_id: 1, items: [child], cells: [], bounds: { x: -5, y: -5, width: 11, height: 11 }, can_expand: true };
+    const view = mount(WorldMap, () => ({ node, map, writable: false, command: mocks.runner, selection: selection.value,
+      'onUpdate:selection': (value: typeof selection.value) => { selection.value = value; } }));
+    await flushView();
+    const camera = () => [
+      findView(view.root, n => n.props.class === 'map-plane')!.style.transform,
+      findView(view.root, n => n.props.class === 'terrain')!.props.viewBox,
+    ];
+    expect(viewText(view.root)).not.toContain('Выбрано · 0');
+    selection.value = [{ x: 0, y: 0 }];
+    await flushView();
+    const center = findView(view.root, n => n.props.class === 'center')!;
+    center.props.onClick();
+    await flushView();
+    const initial = camera();
+    for (let i = 0; i < 2; i++) {
+      markerEvent(view, 'onClick');
+      await flushView();
+      expect(selection.value).toEqual([child.coordinates]);
+      expect(camera()).toEqual(initial);
+    }
+    center.props.onClick();
+    await flushView();
+    expect(camera()).not.toEqual(initial);
   });
   it('distinguishes locked beds from available beds and shows how to open them', async () => {
     const open = { ...node, id: 2, type: 'BED', label: 'Грядка 1', details: { unlocked: 1 } };
@@ -955,18 +1036,25 @@ describe('map controls', () => {
     const selection = ref<any[]>([]);
     const cells = [{ x: 0, y: 0, state: 'discovered' }, { x: 1, y: 0, state: 'discovered' }, { x: 0, y: 1, state: 'open' }];
     const view = mount(WorldMap, () => ({ node, writable: true, command: mocks.runner, selection: selection.value, 'onUpdate:selection': (value: any) => { selection.value = value; }, map: { node_id: 1, items: [{ ...node, id: 2, coordinates: { x: 0, y: 1 } }], can_expand: true, bounds: { x: 0, y: 0, width: 2, height: 2 }, cells } }));
-    const svg = findView(view.root, node => node.tag === 'svg')!;
-    const screen = { setPointerCapture() {}, getScreenCTM: () => ({ inverse: () => ({}) }), createSVGPoint: () => ({ x: 0, y: 0, matrixTransform() { return { x: this.x, y: this.y }; } }) };
-    const event = (x: number, y: number) => ({ button: 0, pointerId: 1, clientX: x, clientY: y, currentTarget: screen, target: { closest: () => null } });
-    svg.props.onPointerdown(event(1, 1)); svg.props.onPointermove(event(175, 175)); svg.props.onPointerup(); svg.props.onClick(event(175, 175)); await flushView();
+    await flushView();
+    const pane = findView(view.root, n => n.props.class?.includes('pan-map'))!;
+    // Drag from (0,0) to (1,1), relative to the object at (0,1).
+    const event = (clientX: number) => ({ button: 0, pointerId: 1, clientX, clientY: 280, isPrimary: true, shiftKey: true, target: pane });
+    pane.props.onPointerdown(event(174));
+    pane.props.onPointermove(event(406));
+    pane.props.onPointerup({ ...event(406), type: 'pointerup' });
+    const stop = vi.fn();
+    pane.props.onClickCapture({ detail: 1, preventDefault: vi.fn(), stopPropagation: stop });
+    expect(stop).toHaveBeenCalledOnce();
+    await flushView();
     expect(selection.value).toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }]);
-    svg.props.onKeydown({ key: 'Escape' }); await flushView(); expect(selection.value).toEqual([]);
+    boardKey(view, 'Escape'); await flushView(); expect(selection.value).toEqual([]);
   });
   it('allows selection in read-only mode and never buys at a changed price', async () => {
     const writable = ref(false), selection = ref([{ x: 0, y: 0 }]);
     const view = mount(WorldMap, () => ({ node, writable: writable.value, command: mocks.runner, selection: selection.value, 'onUpdate:selection': (value: any) => { selection.value = value; }, map: { node_id: 1, items: [], can_expand: true, bounds: { x: 0, y: 0, width: 2, height: 1 }, cells: [{ x: 0, y: 0, state: 'discovered' }, { x: 1, y: 0, state: 'discovered' }], pricing: { paid_cells: 0, base_price: '10.0000', next_price: '10.0000', bulk_minimum: 3, discount_bps: 500, max_quantity: 100, currency: 'Cr' } } }));
-    const svg = findView(view.root, node => node.tag === 'svg')!;
-    svg.props.onKeydown({ key: 'ArrowRight', preventDefault() {} }); await flushView(); expect(selection.value).toEqual([{ x: 1, y: 0 }]);
+    await flushView();
+    boardKey(view, 'ArrowRight'); await flushView(); expect(selection.value).toEqual([{ x: 1, y: 0 }]);
     writable.value = true; await flushView(); mocks.mapPreview.mockResolvedValue({ ...quote, terms: { price: '11.0000' } });
     const buy = findView(view.root, node => node.tag === 'button' && viewText(node).includes('Купить 1'))!;
     buy.props.onClick(); await flushView(); expect(mocks.runner.submit).not.toHaveBeenCalled(); expect(viewText(view.root)).toContain('Цена изменилась');
@@ -976,16 +1064,13 @@ describe('interactive settlement board', () => {
   it.each([true, false])('uses the world commands for a group on the same board (owner %s)', async owned => {
     const selection = ref<{ x: number; y: number }[]>([]);
     const cells = ref<{ x: number; y: number; state: 'discovered' | 'open' }[]>([]);
-    const root = mount({ setup() {
-      provide(mapViewKey, { id: ref(1), board: SettlementBoard, link: id => '/demo/settlement?node=' + id });
-      return () => h(WorldMap, {
-        node: { ...node, owned_by_me: owned }, session: 1, writable: true, command: mocks.runner,
-        selection: selection.value, 'onUpdate:selection': (value: typeof selection.value) => { selection.value = value; },
-        map: { node_id: 1, items: [], cells: cells.value, can_expand: true, bounds: { x: -1, y: -1, width: 3, height: 3 },
-          equipment_cells: [{ x: 1, y: 1 }], exploration: { allowed: true, level: 1, elixir_quantity: 0, max_level_per_node: 3, reason: '' },
-          pricing: { paid_cells: 0, base_price: '10.0000', next_price: '10.0000', curve: 'rings', bulk_minimum: 3, discount_bps: 500, max_quantity: 100, currency: 'Cr' } },
-      });
-    } }).root;
+    const root = mount(WorldMap, () => ({
+      node: { ...node, owned_by_me: owned }, session: 1, writable: true, command: mocks.runner,
+      selection: selection.value, 'onUpdate:selection': (value: typeof selection.value) => { selection.value = value; },
+      map: { node_id: 1, items: [], cells: cells.value, can_expand: true, bounds: { x: -1, y: -1, width: 3, height: 3 },
+        equipment_cells: [{ x: 1, y: 1 }], exploration: { allowed: true, level: 1, elixir_quantity: 0, max_level_per_node: 3, reason: '' },
+        pricing: { paid_cells: 0, base_price: '10.0000', next_price: '10.0000', curve: 'rings', bulk_minimum: 3, discount_bps: 500, max_quantity: 100, currency: 'Cr' } },
+    })).root;
     await flushView();
     const button = (text: string) => findView(root, n => n.tag === 'button' && viewText(n).includes(text));
     const board = findView(root, n => n.props.class?.includes('board'))!;
@@ -993,7 +1078,7 @@ describe('interactive settlement board', () => {
       board.props.onKeydownCapture({ key, target: { closest: () => true }, preventDefault: vi.fn(), stopPropagation: vi.fn() });
       await flushView();
     };
-    expect(findView(root, n => n.props.class === 'world-map-board')).toBeUndefined();
+    expect(findView(root, n => n.props.class === 'terrain')).toBeDefined();
     button('Несколько')!.props.onClick();
     await flushView();
     await move('ArrowRight');
@@ -1452,38 +1537,38 @@ describe('settlement reserve follow-up controls', () => {
     mocks.object.mockResolvedValue({...child, name: 'Шахта'}); mocks.builds.mockResolvedValue({items: [project]});
     const props = reactive({node, map: {node_id: 1, items: [child], cells: [{x: 0, y: 0, state: 'open'}, {x: 1, y: 0, state: 'open'}], can_expand: true}, writable: true, session: 1, command: mocks.runner, workingNodeId: null as number | null});
     const view = mount(WorldMap, () => props); await flushView();
-    findView(view.root, n => n.tag === 'g' && n.props.role === 'button')!.props.onClick({stopPropagation() {}}); await flushView();
+    markerEvent(view, 'onClick'); await flushView();
     const start = () => findView(view.root, n => n.tag === 'button' && viewText(n).trim() === 'Строить');
     expect(start()).toBeDefined(); mocks.runner.submit.mockResolvedValue({build: project, work: {ended_at: null}}); start()!.props.onClick(); await flushView();
     expect(mocks.runner.submit).toHaveBeenCalledWith('builds/5/start', {}); expect(mocks.push).not.toHaveBeenCalled();
     props.workingNodeId = 2;
-    findView(view.root, n => n.tag === 'svg' && n.props.role === 'group')!.props.onKeydown({key: 'ArrowRight', preventDefault() {}}); await flushView();
+    boardKey(view, 'ArrowRight'); await flushView();
     expect(findView(view.root, n => n.props['aria-label'] === 'Строительство')).toBeDefined();
     expect(findView(view.root, n => n.props.class === 'map-construction-session')!.style.display).toBe('none');
-    findView(view.root, n => n.tag === 'g' && n.props.role === 'button')!.props.onClick({stopPropagation() {}}); await flushView();
+    markerEvent(view, 'onClick'); await flushView();
     expect(findView(view.root, n => n.props.class === 'map-construction-session')!.style.display).not.toBe('none');
   });
   it('opens an object on a double click while a single click only selects it', async () => {
     const child = {...node, id: 2, parent_id: 1, type: 'BUILDING', status: 'active', coordinates: {x: 0, y: 0}};
     const view = mount(WorldMap, () => ({node, map: {node_id: 1, items: [child], cells: [], can_expand: false}, writable: true, session: 1, command: mocks.runner})); await flushView();
-    const object = () => findView(view.root, n => n.tag === 'g' && n.props.role === 'button')!;
-    const capture = vi.fn(), svg = findView(view.root, n => n.tag === 'svg' && n.props.role === 'group')!;
-    const screen = {setPointerCapture: capture, getScreenCTM: () => ({inverse: () => ({})}), createSVGPoint: () => ({x: 0, y: 0, matrixTransform() {return {x: this.x, y: this.y};}})};
-    svg.props.onPointerdown({button: 0, pointerId: 1, clientX: 1, clientY: 1, currentTarget: screen, target: {closest: () => ({})}}); svg.props.onPointerup();
-    expect(capture).not.toHaveBeenCalled();
-    object().props.onClick({stopPropagation() {}}); await flushView(); expect(mocks.push).not.toHaveBeenCalled();
-    object().props.onDblclick({stopPropagation() {}}); await flushView(); expect(mocks.push).toHaveBeenCalledWith('/world/nodes/2');
+    const pane = findView(view.root, n => n.props.class?.includes('pan-map'))!;
+    const target = { setPointerCapture: vi.fn() };
+    pane.props.onPointerdown({ button: 0, pointerId: 1, isPrimary: true, clientX: 1, clientY: 1, target });
+    pane.props.onPointerup({ pointerId: 1, type: 'pointerup' });
+    expect(target.setPointerCapture).toHaveBeenCalledWith(1);
+    expect((pane as any).setPointerCapture).not.toHaveBeenCalled();
+    markerEvent(view, 'onClick'); await flushView(); expect(mocks.push).not.toHaveBeenCalled();
+    markerEvent(view, 'onDblclick'); await flushView(); expect(mocks.push).toHaveBeenCalledWith('/world/nodes/2');
   });
   it('shows a pending double-click transition without moving content and prevents duplicate navigation', async () => {
     const navigation = deferred<any>(); mocks.push.mockReturnValue(navigation.promise);
     const child = {...node, id: 2, parent_id: 1, type: 'BUILDING', coordinates: {x: 0, y: 0}};
     const view = mount(WorldMap, () => ({node, map: {node_id: 1, items: [child], cells: [], can_expand: false}, writable: true, session: 1, command: mocks.runner})); await flushView();
-    const object = findView(view.root, n => n.tag === 'g' && n.props.role === 'button')!;
-    object.props.onDblclick({stopPropagation() {}}); await flushView();
+    markerEvent(view, 'onDblclick'); await flushView();
     expect(viewText(view.root)).toContain('Открываем объект…');
     expect(findView(view.root, n => n.props['aria-busy'] === 'true')).toBeDefined();
-    object.props.onDblclick({stopPropagation() {}}); await flushView(); expect(mocks.push).toHaveBeenCalledOnce();
-    object.props.onClick({stopPropagation() {}}); await flushView();
+    markerEvent(view, 'onDblclick'); await flushView(); expect(mocks.push).toHaveBeenCalledOnce();
+    markerEvent(view, 'onClick'); await flushView();
     navigation.resolve(false); await flushView(); expect(viewText(view.root)).not.toContain('Открываем объект…');
   });
   it('marks researchable cells and removes those marks when write access is absent', async () => {

@@ -6,7 +6,7 @@
   .note { color: var(--text-muted); font-weight: 450; font-size: .8125rem; }
   .line, .identity, .options { display: flex; align-items: center; gap: .5rem; min-width: 0; }
   .line { justify-content: space-between; }
-  button:not(.world-presence, .world-page *), .world-page .stage button, .sq, .variants a {
+  button:not(.world-presence, .world-page *), .sq:not(.world-page *), .variants a {
     cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
     color: var(--text); font-weight: 600; font-size: .875rem; line-height: 1.25;
     background: var(--bg-surface-2); border: 1px solid var(--border); border-radius: var(--control-radius);

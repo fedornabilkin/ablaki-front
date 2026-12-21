@@ -56,7 +56,16 @@ clientView(WorldCatalogGrid, 'components/pages/world/WorldCatalogGrid.vue');
 clientView(WorldSlotGrid, 'components/pages/world/WorldSlotGrid.vue');
 clientView(WorldStat, 'components/pages/world/WorldStat.vue');
 export interface ViewNode { tag: string; props: Record<string, any>; style: Record<string, string>; children: ViewNode[]; parent: ViewNode | null; text?: string; setPointerCapture: (id: number) => void; getBoundingClientRect: () => { height: number } }
-function element(tag: string): ViewNode { return { tag, props: {}, style: { display: '' }, children: [], parent: null, setPointerCapture() {}, getBoundingClientRect: () => ({ height: 0 }) }; }
+function element(tag: string): ViewNode {
+  const node: ViewNode = { tag, props: {}, style: { display: '' }, children: [], parent: null, setPointerCapture() {}, getBoundingClientRect: () => ({ height: 0 }) };
+  // Vue registers native input listeners for v-model when the element is created.
+  if (tag === 'input') Object.assign(node, {
+    addEventListener(event: string, handler: EventListener) {
+      node.props['on' + event[0].toUpperCase() + event.slice(1)] = handler;
+    },
+  });
+  return node;
+}
 const renderer = createRenderer<ViewNode, ViewNode>({
   createElement: element, createText: text => ({ ...element('#text'), text }), createComment: () => element('#comment'),
   setText: (node, text) => { node.text = text; }, setElementText: (node, text) => { node.text = text; node.children = []; },
