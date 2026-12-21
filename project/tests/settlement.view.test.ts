@@ -138,20 +138,22 @@ it('shares zoom limits and reset between the buttons, wheel and keyboard', async
   app.unmount();
 });
 
-it('cancels the scheduled frame and final wheel update on leaving the map', () => {
+it('cancels the frame, zoom readout and final wheel update on leaving the map', () => {
   vi.useFakeTimers();
-  const { app, pane, frames } = mountMap();
+  const { app, pane, frames, paint } = mountMap();
   const wheel = { deltaY: 10, deltaMode: 0, clientX: 120, clientY: 210, preventDefault: vi.fn() };
   pane.props.onWheel(wheel);
+  paint();
   pane.props.onWheel(wheel);
   expect(frames.size).toBe(1);
-  expect(vi.getTimerCount()).toBe(1);
+  expect(vi.getTimerCount()).toBe(2);
   app.unmount();
   expect(frames.size).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
 });
 
 it('coalesces pinch input into one frame and allows dragging after releasing either touch', async () => {
+  vi.useFakeTimers();
   const { root, app, pane, frames, paint } = mountMap();
   const first = { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: 120, clientY: 210, target: pane, button: 0 };
   const second = { ...first, pointerId: 8, clientX: 220, isPrimary: false };
@@ -165,11 +167,20 @@ it('coalesces pinch input into one frame and allows dragging after releasing eit
   await flushView();
   expect(viewText(root)).toContain('200%');
   expect(frames.size).toBe(0);
+  pane.props.onPointermove({ ...second, clientX: 330 });
+  paint();
+  await flushView();
+  expect(viewText(root)).toContain('200%');
+  vi.advanceTimersByTime(100);
+  await flushView();
+  expect(viewText(root)).toContain('210%');
+  pane.props.onPointermove({ ...second, clientX: 340 });
   pane.props.onPointerup(first);
   pane.props.onPointermove({ ...second, clientX: 280 });
   await flushView();
   expect(pane.props.class).toContain('dragging');
-  expect(viewText(root)).toContain('200%');
+  expect(viewText(root)).toContain('220%');
+  expect(vi.getTimerCount()).toBe(0);
   pane.props.onPointercancel(second);
   expect(frames.size).toBe(0);
   const click = { detail: 1, preventDefault: vi.fn(), stopPropagation: vi.fn() };
@@ -234,7 +245,7 @@ it('keeps SVG positions local on sparse maps and shortens only the visible capti
   app.unmount();
 });
 
-it('draws real landmarks in a single SVG with shared atlas patterns and retains bare soil when empty', async () => {
+it('shares vector icons across real landmarks, with no textures, filters or placeholder objects', async () => {
   const camp = parseWorldNode({ id: 21, parent_id: 1, root_id: 1, type: 'PLOT', status: 'active', visibility: 'public',
     child_count: 0, name: 'У ручья', revision: 1, coordinates: { x: 0, y: 1 }, details: { plot_kind: 'campsite' },
     actions: [], permissions: { manage: false, administer: false, storage: false } });
@@ -255,25 +266,27 @@ it('draws real landmarks in a single SVG with shared atlas patterns and retains 
   };
   expect(root.children.filter(n => n.tag === 'svg')).toHaveLength(1);
   expect(items('button')).toHaveLength(0);
-  expect(items('pattern')).toHaveLength(3); // soil, both camps together and one forest
-  const fill = (id: number) => {
+  for (const tag of ['image', 'pattern', 'filter', 'radialGradient']) expect(items(tag)).toHaveLength(0);
+  expect(items('use')).toHaveLength(4);
+  const icon = (id: number) => {
     const marker = findView(root, n => n.props['data-node-id'] === id)!;
-    return findView(marker, n => n.props.class === 'art')?.props.fill;
+    return findView(marker, n => n.tag === 'use')?.props.href;
   };
-  expect(fill(21)).toMatch(/-camp\)$/);
-  expect(fill(24)).toBe(fill(21));
-  expect(fill(25)).toMatch(/-forest\)$/);
-  expect(fill(23)).toBe('transparent');
-  expect(findView(root, n => n.props.href?.includes('resources'))).toBeDefined();
+  expect(icon(21)).toBe(icon(24));
+  expect(scene.entries.map(e => e.icon)).toEqual(['tent', 'seedling', 'tent', 'tree']);
+  for (const { node, icon: name } of scene.entries) {
+    const ref = icon(node.id);
+    expect(ref).toMatch(/^#/);
+    const definition = findView(root, n => n.props.id === ref.slice(1))!;
+    expect(findView(definition, n => n.props.icon === name)).toBeDefined();
+  }
   expect(viewText(root)).toContain('У ручья');
   expect(viewText(root)).toContain('Неизвестный участок');
   expect(viewText(root)).not.toContain('Закрытый архив');
   markers.clear();
   await flushView();
   expect(findView(root, n => n.props.role === 'button')).toBeUndefined();
-  expect(items('pattern')).toHaveLength(1);
-  expect(items('image')).toHaveLength(1);
-  expect(items('rect')).toHaveLength(1);
-  expect(findView(root, n => n.props.class === 'soil')).toBeDefined();
+  expect(items('use')).toHaveLength(0);
+  expect(items('image')).toHaveLength(0);
   app.unmount();
 });
