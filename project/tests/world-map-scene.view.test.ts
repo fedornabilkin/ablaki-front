@@ -1,62 +1,17 @@
 import { reactive } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
-import SettlementWorld from '../src/components/pages/demo/SettlementWorld.vue';
 import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
-import { plotCenter, buildMapScene } from '../src/entities/world/mapScene';
+import { plotCenter, buildMapScene, sceneIcon } from '../src/entities/world/mapScene';
 import { parseWorldNode } from '../src/services/api/world';
 import PanMap from '../src/components/pages/world/PanMap.vue';
-import { loadWorldScreen } from '../src/services/api/world';
-import type { WorldScreen } from '../src/entities/world/types';
 
-const route = reactive({ query: {} as { node?: string } });
-vi.mock('vue-router', () => ({ useRoute: () => route }));
-vi.mock('naive-ui', () => ({ NModal: {}, NPopover: {} }));
-vi.mock('../src/services/api/world', async original => ({ ...await original<typeof import('../src/services/api/world')>(), loadWorldScreen: vi.fn() }));
-vi.mock('../src/components/pages/world/WorldPage.vue', async () => {
-  const { h, inject } = await import('vue');
-  const { mapViewKey } = await import('../src/components/pages/world/mapView');
-  return { default: { setup() {
-    const view = inject(mapViewKey)!;
-    return () => h('a', { to: view.link(view.id.value!) }, String(view.id.value));
-  } } };
-});
-vi.mock('../src/components/navbar/MobileNav.vue', () => ({ default: { render: () => null } }));
-vi.mock('../src/components/RequestState.vue', () => ({ default: { render: () => null } }));
 clientView(WorldMapScene, 'components/pages/world/WorldMapScene.vue');
 clientView(PanMap, 'components/pages/world/PanMap.vue');
-clientView(SettlementWorld, 'components/pages/demo/SettlementWorld.vue');
 
-function sample(id: number, label: string) {
-  const town = { id, label, type: 'SETTLEMENT', parent_id: null };
-  return {
-    navigation: { node: town, breadcrumbs: [town] },
-    map: { items: [{ id: id + 1, type: 'PLOT', label: 'Стоянка', details: {}, coordinates: { x: 0, y: 1 }, child_count: 2 }] },
-  } as unknown as WorldScreen;
-}
-it('loads the home settlement and discards a late response from a previous map', async () => {
-  const load = vi.mocked(loadWorldScreen);
-  const home = sample(20, 'Дом');
-  home.navigation!.breadcrumbs.unshift(sample(10, 'Город').navigation!.node);
-  let resolve!: (value: WorldScreen) => void;
-  load.mockResolvedValueOnce(home).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
-  const { root, app } = mountView(SettlementWorld);
-  await flushView();
-  expect(findView(root, n => n.props.to === '/demo/settlement?node=10')).toBeDefined();
-  route.query.node = '33';
-  await flushView();
-  delete route.query.node;
-  await flushView();
-  route.query.node = '44';
-  await flushView();
-  resolve(home);
-  await flushView();
-  expect(load.mock.calls).toEqual([[null], [null]]);
-  expect(findView(root, n => n.props.to === '/demo/settlement?node=44')).toBeDefined();
-  app.unmount();
-  delete route.query.node;
-});
-
+const camp = parseWorldNode({ id: 11, parent_id: 1, root_id: 1, type: 'PLOT', status: 'active', visibility: 'public',
+  child_count: 2, name: 'Стоянка', revision: 1, coordinates: { x: 0, y: 1 }, details: {},
+  actions: [], permissions: { manage: false, administer: false, storage: false } });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -79,6 +34,41 @@ function mountMap() {
   pane.getBoundingClientRect = vi.fn(() => ({ left: 10, top: 20, width: 500, height: 400 }));
   return { root, app, pane, frames, paint };
 }
+
+it('uses a touch hold for a rectangle, leaving quick taps, pans and pinches alone', () => {
+  vi.useFakeTimers();
+  const range = vi.fn(), preview = vi.fn();
+  const { root, app } = mountView(PanMap, () => ({
+    label: 'Карта', area: { width: 1300, height: 900 }, focus: { x: 450, y: 360 }, onRange: range, onPreview: preview,
+  }));
+  const pane = findView(root, n => n.props.class?.includes('pan-map'))!;
+  pane.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 500, height: 400 }));
+  const start = { pointerId: 7, isPrimary: true, clientX: 120, clientY: 210, target: pane, button: 0, pointerType: 'touch' };
+  const end = { ...start, clientX: 215, clientY: 263, type: 'pointerup' };
+  pane.props.onPointerdown(start);
+  pane.props.onPointerup(end);
+  vi.advanceTimersByTime(600);
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  pane.props.onPointerdown(start);
+  pane.props.onPointermove(end);
+  vi.advanceTimersByTime(600);
+  pane.props.onPointerup(end);
+  expect(preview).not.toHaveBeenCalled();
+  expect(range).not.toHaveBeenCalled();
+  pane.props.onPointerdown(start);
+  vi.advanceTimersByTime(600);
+  expect(preview).toHaveBeenCalledOnce();
+  pane.props.onPointermove(end);
+  pane.props.onPointerup(end);
+  expect(range).toHaveBeenCalledOnce();
+  preview.mockClear();
+  pane.props.onPointerdown(start);
+  pane.props.onPointerdown({ ...end, pointerId: 8, isPrimary: false });
+  vi.advanceTimersByTime(600);
+  expect(preview).not.toHaveBeenCalled();
+  app.unmount();
+});
 
 it('draws a selection with Shift and cancels the frame when a second finger starts zooming', () => {
   const range = vi.fn(), preview = vi.fn();
@@ -242,12 +232,11 @@ it('maps a tap through the zoom and local SVG offset, ignoring taps outside the 
   const event = { target: { closest: () => null }, currentTarget: { getScreenCTM: () => ({ inverse: () => .5 }) } };
   svg.props.onClick({ ...event, clientX: 400, clientY: 300 });
   svg.props.onClick({ ...event, clientX: 168, clientY: 160 });
-  expect(select.mock.calls).toEqual([[cell]]);
+  expect(select.mock.calls).toEqual([[cell, 'tap']]);
   app.unmount();
 });
 
 it('keeps stacked SVG markers operable by tap, Enter and Space with a single scene handler', async () => {
-  const camp = sample(10, 'Город').map!.items[0];
   const scene = buildMapScene([camp, { ...camp, id: 12, label: 'Склад', details: { building_kind: 'warehouse' }, type: 'BUILDING' }]);
   const selected = reactive({ id: camp.id });
   const choose = vi.fn((id: number) => { selected.id = id; });
@@ -271,12 +260,11 @@ it('keeps stacked SVG markers operable by tap, Enter and Space with a single sce
   await flushView();
   svg.props.onKeydown({ target, key: ' ', preventDefault, repeat: true });
   svg.props.onKeydown({ target, key: ' ', preventDefault });
-  expect(choose.mock.calls).toEqual([[12], [camp.id], [12]]);
+  expect(choose.mock.calls).toEqual([[12, 'tap'], [camp.id, 'tap'], [12, 'tap']]);
   app.unmount();
 });
 
 it('keeps SVG positions local on sparse maps and shortens only the visible caption', async () => {
-  const camp = sample(10, 'Город').map!.items[0];
   const name = 'Стоянка путешественников у подножия высокой горы';
   const scene = buildMapScene([camp, { ...camp, id: 12, label: name, coordinates: { x: 1000000, y: 1 } }]);
   const { x, y } = scene.entries[1].marker;
@@ -332,12 +320,12 @@ it('shares vector icons across real landmarks, with no textures, filters or plac
     return findView(marker, n => n.tag === 'use')?.props.href;
   };
   expect(icon(21)).toBe(icon(24));
-  expect(scene.entries.map(e => e.icon)).toEqual(['tent', 'seedling', 'tent', 'tree']);
-  for (const { node, icon: name } of scene.entries) {
+  expect(scene.entries.map(e => sceneIcon(e.node))).toEqual(['tent', 'seedling', 'tent', 'tree']);
+  for (const { node } of scene.entries) {
     const ref = icon(node.id);
     expect(ref).toMatch(/^#/);
     const definition = findView(root, n => n.props.id === ref.slice(1))!;
-    expect(findView(definition, n => n.props.icon === name)).toBeDefined();
+    expect(findView(definition, n => n.props.icon === sceneIcon(node))).toBeDefined();
   }
   expect(viewText(root)).toContain('У ручья');
   expect(viewText(root)).toContain('Неизвестный участок');

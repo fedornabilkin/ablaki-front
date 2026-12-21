@@ -84,9 +84,6 @@ export default defineConfig(({mode}) => {
   const socketPort = Number(env.WORLD_SOCKET_PORT || 5275);
 
   return {
-  define: {
-    'import.meta.env.NODE_DEMOS': JSON.stringify(mode === 'development' || mode === 'test' || env.DEPLOY_TARGET === 'test'),
-  },
   test: {
     // Keep per-file isolation: API mocks and Vue singletons must not leak.
     pool: 'threads',

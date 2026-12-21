@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, inject } from 'vue';
-import { mapViewKey } from './mapView';
+import { defineAsyncComponent } from 'vue';
 import WorldHero from './WorldHero.vue';
 import WorldObjectNameEditor from './WorldObjectNameEditor.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
@@ -45,9 +44,8 @@ import { worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 
 const route = useRoute(), router = useRouter(), auth = useStore(), world = useWorldStore();
-const mapView = inject(mapViewKey, null);
-const nodeId = computed(() => mapView ? mapView.id.value ?? null : route.params.id === undefined ? null : Number(route.params.id));
-const nodeLink = (id: number) => mapView?.link(id) ?? `/world/nodes/${id}`;
+const nodeId = computed(() => route.params.id === undefined ? null : Number(route.params.id));
+const nodeLink = (id: number) => `/world/nodes/${id}`;
 const invalidId = computed(() => nodeId.value !== null && (!Number.isSafeInteger(nodeId.value) || nodeId.value < 1 || nodeId.value > 2147483647));
 const session = computed(() => Number(auth.state.auth.revision));
 const owner = computed(() => Number(auth.getters['auth/user']?.id ?? 0));
@@ -57,7 +55,7 @@ const presenceNode = computed(() => {
   if (place.status === 'constructing') return place.parent_id;
   return place.status === 'active' ? place.id : null;
 });
-const presence = useWorldPresence(presenceNode, session, { enter: !mapView, onWorkBlocked: blockedDeparture });
+const presence = useWorldPresence(presenceNode, session, { onWorkBlocked: blockedDeparture });
 const userListOpen = ref(false);
 const mapSelection = ref<{ x: number; y: number }[]>([]);
 const purchasedRoom = ref<number | null>(null);
@@ -84,15 +82,14 @@ async function refreshActiveWork() {
   catch (cause) { if (current === session.value) workError.value = worldError(cause); }
 }
 async function checkWork(to: RouteLocationNormalized) {
-  const sameObject = mapView ? to.path === route.path && to.query.node === route.query.node
-    : to.path === route.path || (to.matched[0] === route.matched[0] && to.params.id === route.params.id);
+  const sameObject = to.path === route.path || (to.matched[0] === route.matched[0] && to.params.id === route.params.id);
   if (!owner.value || !world.capabilities?.world_write || sameObject) return true;
   const current = session.value;
   try {
     const active = await activeBuild();
     if (current !== session.value) return true;
     activeWork.value = active;
-    if (active && ![active.node_id, active.parent_id].some(id => id && (to.path === `/world/nodes/${id}` || (mapView && to.fullPath.split('#')[0] === nodeLink(id))))) {
+    if (active && ![active.node_id, active.parent_id].some(id => id && to.path === nodeLink(id))) {
       promptToPause(() => router.push(to.fullPath));
       return false;
     }
@@ -137,7 +134,7 @@ async function load(preserve = false) {
   if (invalidId.value) { world.cancel(); return; }
   const requested = nodeId.value;
   await world.load(requested, preserve);
-  if (!mapView && requested === null && nodeId.value === null && world.node) {
+  if (requested === null && nodeId.value === null && world.node) {
     homeRedirect = world.node.id;
     void router.replace({ path: `/world/nodes/${world.node.id}`, hash: route.hash }).finally(() => { homeRedirect = null; });
   }
@@ -225,7 +222,6 @@ const facts = computed(() => {
 });
 const extensionProps = computed(() => ({ node: world.node!, isHere: isHere.value, owner: owner.value, session: session.value, revision: world.dataRevision, writable: Boolean(world.capabilities?.world_write), command }));
 function tabLink(tab: WorldView) {
-  if (mapView) return { path: route.path, query: route.query, hash: `#${tab}` };
   return { path: `/world/nodes/${world.node?.id}`, query: game.value ? {} : route.query, hash: `#${tab}` };
 }
 const objectActions = computed(() => [
@@ -262,9 +258,8 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     template(v-if="world.closedTest")
       p Можно сообщить на форуме о желании принять участие в тестировании.
       router-link(to="/forum") Участие в тестировании →
-    n-button(v-if="mapView" @click="load()") Обновить карту
-    router-link(v-else to="/world") Вернуться к карте мира
-  n-spin(v-else-if="world.loading && (!world.node || (mapView && nodeId !== world.node.id))" size="large" aria-label="Загрузка мира")
+    router-link(to="/world") Вернуться к карте мира
+  n-spin(v-else-if="world.loading && !world.node" size="large" aria-label="Загрузка мира")
   n-alert(closable v-else-if="!world.capabilities?.world_read" type="info")
     p Мир пока закрыт. Ваши вещи и кредиты доступны в мастерской и профиле.
     p Можно сообщить на форуме о желании принять участие в тестировании.

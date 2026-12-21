@@ -165,7 +165,7 @@ export function buildMapScene(items: WorldNode[], ground: WorldMapData['cells'] 
     const marker: Marker = markers.get(key) ?? { x: (x + .5) * spacing, y: (y + .5) * rowHeight, nodes: [] };
     markers.set(key, marker);
     marker.nodes.push(node);
-    return { node, marker, icon: sceneIcon(node) };
+    return { node, marker };
   });
   const first = entries.find(e => e.node.is_here) ?? entries.find(e => e.node.owned_by_me) ?? entries[0];
   return { area, entries, markers, first, grid: { origin, states, bounds } };

@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { inject, onScopeDispose, ref, watch } from 'vue';
-import { mapViewKey } from './mapView';
+import { onScopeDispose, ref, watch } from 'vue';
 import type { WorldNode } from '@/entities/world/types';
 import { nodeIcons } from '@/entities/world/types';
 import { loadWorldChildren } from '@/services/api/world';
 const props = withDefaults(defineProps<{ node: WorldNode; session?: number; active?: boolean }>(), { session: 0, active: true });
-const mapView = inject(mapViewKey, null);
 const children = ref<WorldNode[]>([]), total = ref(0), error = ref(false);
 let generation = 0;
 async function refresh() {
@@ -26,10 +24,10 @@ onScopeDispose(() => { generation++; });
 <template lang="pug">
 section.object-preview(v-if="children.length" aria-label="Дочерние объекты")
   .object-preview-grid
-    router-link.object-preview-child(v-for="child in children" :key="child.id" :to="mapView?.link(child.id) ?? `/world/nodes/${child.id}`" :title="`${child.label} · №${child.id}`")
+    router-link.object-preview-child(v-for="child in children" :key="child.id" :to="`/world/nodes/${child.id}`" :title="`${child.label} · №${child.id}`")
       font-awesome-icon(:icon="nodeIcons[child.type]" aria-hidden="true")
       span {{ child.label }}
-  router-link.object-preview-more(v-if="total > children.length" :to="mapView?.link(node.id) ?? `/world/nodes/${node.id}#map`") Все объекты ({{ total }}) →
+  router-link.object-preview-more(v-if="total > children.length" :to="`/world/nodes/${node.id}#map`") Все объекты ({{ total }}) →
 button.object-preview-retry(v-else-if="error" type="button" @click="refresh") Не удалось загрузить дочерние объекты. Повторить
 </template>
 <style scoped>

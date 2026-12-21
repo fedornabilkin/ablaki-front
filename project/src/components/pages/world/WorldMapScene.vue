@@ -5,11 +5,11 @@ let nextScene = 0;
 import { computed, ref } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import type { BoardProps } from './WorldMapBoard.vue';
-import type { Modifiers } from './mapView';
+import { mapPick, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, plotAt, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[]; selecting?: boolean }>();
-const emit = defineEmits<{ choose: [id: number, event?: Modifiers]; plot: [point: MapPoint, event?: Modifiers] }>();
+const props = defineProps<{ markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
+const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
 const prefix = `world-map-${++nextScene}-`;
 const focused = ref<number>();
 
@@ -17,14 +17,15 @@ const focused = ref<number>();
 const frame = computed(() => ({ x: props.view.x % 1024, y: props.view.y % 1024 }));
 const offset = computed(() => ({ x: props.view.x - frame.value.x, y: props.view.y - frame.value.y }));
 const paths = computed(() => props.grid && plotPaths(props.grid, props.view, offset.value));
-const selectedPath = computed(() => {
+const selectedPlots = computed(() => {
   const grid = props.grid;
-  if (!grid) return;
-  return props.selection?.map(p => {
+  if (!grid) return [];
+  return (props.selection ?? []).map(p => {
     const { x, y } = plotCenter(grid, p);
-    return `M${x - offset.value.x} ${y - offset.value.y}${diamond}`;
-  }).join('');
+    return { x: x - offset.value.x, y: y - offset.value.y };
+  });
 });
+const selectedPath = computed(() => selectedPlots.value.map(({ x, y }) => `M${x} ${y}${diamond}`).join(''));
 function polygon(points: MapPoint[]) {
   const grid = props.grid;
   if (!grid) return '';
@@ -102,10 +103,7 @@ function activate(e: KeyboardEvent | MouseEvent) {
     if (!matrix) return;
     const local = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
     const point = plotAt(props.grid, { x: local.x + offset.value.x, y: local.y + offset.value.y });
-    if (point) {
-      if (e.shiftKey || e.ctrlKey || e.metaKey) emit('plot', point, e);
-      else emit('plot', point);
-    }
+    if (point) emit('plot', point, mapPick(e));
     return;
   }
   if ('key' in e) {
@@ -114,11 +112,10 @@ function activate(e: KeyboardEvent | MouseEvent) {
     if (e.repeat) return;
     if (e.key === 'Enter' && props.board) { landmarkAction(e); return; }
   }
-  if (e.shiftKey || e.ctrlKey || e.metaKey) emit('choose', Number(button.dataset.targetId), e);
-  else emit('choose', Number(button.dataset.targetId));
+  emit('choose', Number(button.dataset.targetId), mapPick(e));
 }
 function landmarkAction(event: MouseEvent | DragEvent | KeyboardEvent) {
-  if (props.selecting || event.ctrlKey || event.shiftKey || event.metaKey) return;
+  if (event.ctrlKey || event.shiftKey || event.metaKey) return;
   const id = (event.target as Element).closest<SVGGElement>('.landmark, .footprint')?.dataset.nodeId;
   const node = id && props.board?.map.items.find(n => n.id === Number(id));
   if (!node) return;
@@ -169,6 +166,10 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
         text(x="18" y="4") {{ details.count }}
       text.coordinates(v-if="scale >= 1.2" y="54" text-anchor="middle") {{ node.coordinates.x }}, {{ node.coordinates.y }}
     text.label(v-if="label" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
+  g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
+    g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
+      circle(r="10")
+      path(d="M-4 0l3 3 6-7")
   polygon.range(v-if="outline?.length" :points="polygon(outline)")
 </template>
 <style scoped>
@@ -178,7 +179,9 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .plots .edges { fill: none; stroke: var(--plot-closed); stroke-dasharray: 4 5; pointer-events: none; }
 .plots .open { fill: #2b2118; stroke: var(--plot-open); }
 .plots .discovered { fill: #142a29; stroke: var(--plot-discovered); }
-.plots .selected { fill: #ff800012; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
+.checks { pointer-events: none; fill: var(--primary); }
+.checks path { fill: none; stroke: #19130a; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
 .here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
 .annotation { color: var(--plot-discovered); cursor: pointer; }
 .plots .map-free { fill: none; stroke: var(--plot-open); stroke-width: 1.5; }

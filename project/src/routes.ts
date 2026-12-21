@@ -20,11 +20,6 @@ const casinoRoutes: RouteRecordRaw[] = [
 ];
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: () => import('./components/pages/Main.vue') },
-  ...(import.meta.env.NODE_DEMOS ? [
-    { path: '/demo', redirect: '/demo/settlement' },
-    { path: '/demo/:variant(settlement|workshop|islands)', name: 'node-demo', sensitive: true, props: true,
-      component: () => import('./components/pages/demo/NodeDemo.vue'), meta: { hideBreadcrumbs: true, nodeDemo: true } },
-  ] : []),
   { path: '/games/:kind(orel|saper|duel|five)?/:section(my|history)?', component: () => import('./components/pages/games/CasinoRedirect.vue'), meta: { requiresAuth: true } },
   { path: '/users', component: () => import('./components/pages/user/Members.vue') },
   { path: '/users/registration', component: () => import('./components/pages/user/Registration.vue') },
