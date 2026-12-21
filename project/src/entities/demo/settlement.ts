@@ -58,17 +58,20 @@ export function homeSettlement(screen: WorldScreen) {
   return town && town.id !== nav?.node.id ? town.id : null;
 }
 
-// The first four rows are in settlement.webp, the remaining rows in resources.webp.
-export const artwork = {
-  camp: [0, 0], cabin: [1, 0], market: [2, 0], square: [3, 0],
-  mine: [0, 1], forge: [1, 1], warehouse: [2, 1], garden: [3, 1],
-  chest: [0, 2], kitchen: [1, 2], site: [2, 2], shelter: [3, 2],
-  town: [0, 3], dump: [1, 3], greenhouse: [2, 3], casino: [3, 3],
-  forest: [0, 4], stone: [1, 4], water: [2, 4], meadow: [3, 4],
-  clay: [0, 5], sand: [1, 5], fire: [2, 5], trap: [3, 5],
-  workshop: [0, 6], drill: [1, 6], room: [2, 6], planned: [1, 7],
+const icons = {
+  camp: 'tent', cabin: 'house', market: 'store', square: 'comments',
+  mine: 'mountain', forge: 'industry', warehouse: 'cubes', garden: 'carrot',
+  chest: 'box', kitchen: 'utensils', site: 'hammer', shelter: 'tent',
+  town: 'city', dump: 'trash-can', greenhouse: 'seedling', casino: 'dice',
+  forest: 'tree', stone: 'gem', water: 'bottle-water', meadow: 'leaf',
+  clay: 'cube', sand: 'sun', fire: 'fire', trap: 'bullseye',
+  workshop: 'toolbox', drill: 'cogs', room: 'door-open', planned: 'flag',
 } as const;
-type Landmark = keyof typeof artwork;
+type Landmark = keyof typeof icons;
+
+export function settlementIcon(node: WorldNode, kind = landmark(node)) {
+  return kind ? icons[kind] : worldMapIcon(node);
+}
 // Some older public sites only expose their fixed registry code, not a kind.
 const registered = new Map<string, Landmark>([
   ['npc-bot-forest', 'forest'], ['npc-bot-stone', 'stone'], ['npc-bot-water', 'water'],
@@ -144,7 +147,7 @@ export function settlementMap(items: WorldNode[], ground: WorldMapData['cells'] 
     const marker: Marker = markers.get(key) ?? { x: (x + .5) * spacing, y: (y + .5) * rowHeight, nodes: [] };
     markers.set(key, marker);
     marker.nodes.push(node);
-    return { node, marker, icon: worldMapIcon(node) };
+    return { node, marker, icon: settlementIcon(node) };
   });
   const first = entries.find(e => e.node.is_here) ?? entries.find(e => e.node.owned_by_me) ?? entries[0];
   return { area, entries, markers, first };
@@ -152,7 +155,7 @@ export function settlementMap(items: WorldNode[], ground: WorldMapData['cells'] 
 
 export function visibleMarkers(markers: Map<string, Marker>, view: View) {
   const visible: Marker[] = [];
-  // A miniature spans two half-rows. Paint distant objects first.
+  // The target area and caption span two half-rows.
   for (let y = Math.floor(view.y / rowHeight - .5); y < (view.y + view.height) / rowHeight + .5; y++) {
     for (let x = Math.floor(view.x / spacing); x < (view.x + view.width) / spacing; x++) {
       const marker = markers.get(`${x},${y}`);

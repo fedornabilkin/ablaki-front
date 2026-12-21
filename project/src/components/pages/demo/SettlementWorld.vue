@@ -2,7 +2,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { homeSettlement, settlementId, settlementMap, spacing } from '@/entities/demo/settlement';
-import { nodeLabels, worldMapIcon, type WorldScreen } from '@/entities/world/types';
+import { nodeLabels, type WorldScreen } from '@/entities/world/types';
 import { loadWorldScreen, worldError } from '@/services/api/world';
 import MobileNav from '@/components/navbar/MobileNav.vue';
 import RequestState from '@/components/RequestState.vue';
@@ -101,7 +101,7 @@ request-state(v-if="loading || error" :loading="loading" :error="error" @retry="
   .management
     section.pane.inspector(v-if="chosen")
       .line
-        h2 #[font-awesome-icon(:icon="worldMapIcon(chosen)" aria-hidden="true")] {{ chosen.label }}
+        h2 #[font-awesome-icon(:icon="current.icon" aria-hidden="true")] {{ chosen.label }}
         span.coords {{ chosen.coordinates.x }}, {{ chosen.coordinates.y }}
       .note
         | {{ nodeLabels[chosen.type] }}

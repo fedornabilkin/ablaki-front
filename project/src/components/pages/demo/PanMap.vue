@@ -5,34 +5,45 @@ import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/
 
 const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number }>();
 const pane = ref<HTMLElement>();
+const plane = ref<HTMLElement>();
 let view: View = { width: 0, height: 0, x: 0, y: 0 };
 const minZoom = .5, maxZoom = 2.5, step = .25;
 let zoom = 1, baseScale = 1;
-const scene = shallowRef({ layer: mapLayer(view, 1, false), view, scale: 1, zoom });
-const percent = computed(() => Math.round(scene.value.zoom * 100) + '%');
+const layer = shallowRef(mapLayer(view, 1, false));
+const displayedZoom = ref(1);
+const percent = computed(() => Math.round(displayedZoom.value * 100) + '%');
 const planeStyle = computed(() => {
-  const { layer, view, scale } = scene.value;
-  const { x, y, width, height } = layer.bounds;
-  return {
-    width: width * layer.scale + 'px', height: height * layer.scale + 'px',
-    transform: `translate3d(${(x - view.x) * scale}px, ${(y - view.y) * scale}px, 0) scale(${scale / layer.scale})`,
-  };
+  const { bounds, scale } = layer.value;
+  return { width: bounds.width * scale + 'px', height: bounds.height * scale + 'px' };
 });
 const points = new Map<number, MapPoint>();
 const dragging = ref(false);
 let blockClick = false;
 let pinch: { distance: number; point: MapPoint; view: View; zoom: number; rect: DOMRect } | undefined;
 let frame: number | undefined, wheelTimer: ReturnType<typeof setTimeout> | undefined;
+let readoutTimer: ReturnType<typeof setTimeout> | undefined;
 
-// Input can arrive several times per frame. Keep the latest camera position
-// immediately for gesture maths, but publish only one update to Vue per frame.
+// Updating the text triggers layout. Sample it during continuous zoom and
+// always show the exact value as soon as the gesture ends.
+function showZoom() {
+  clearTimeout(readoutTimer);
+  readoutTimer = undefined;
+  if (displayedZoom.value === zoom) return;
+  displayedZoom.value = zoom;
+  if (pinch || wheelTimer !== undefined) readoutTimer = setTimeout(showZoom, 100);
+}
+
+// Most frames only translate the cached layer. Updating its transform directly
+// keeps panning out of the Vue render cycle until the visible region changes.
 function paint() {
   frame = undefined;
   const scale = baseScale * zoom;
-  const layer = mapLayer(view, scale, dragging.value || wheelTimer !== undefined, scene.value.layer);
-  const old = scene.value;
-  if (old.layer === layer && old.scale === scale && old.zoom === zoom && old.view.x === view.x && old.view.y === view.y) return;
-  scene.value = { layer, view, scale, zoom };
+  layer.value = mapLayer(view, scale, dragging.value || wheelTimer !== undefined, layer.value);
+  if (readoutTimer === undefined || (!pinch && wheelTimer === undefined)) showZoom();
+  const { x, y } = layer.value.bounds;
+  if (plane.value) {
+    plane.value.style.transform = `translate3d(${(x - view.x) * scale}px, ${(y - view.y) * scale}px, 0) scale(${scale / layer.value.scale})`;
+  }
 }
 function redraw() {
   if (dragging.value || wheelTimer !== undefined) {
@@ -81,6 +92,7 @@ onScopeDispose(() => {
   observer?.disconnect();
   if (frame !== undefined) cancelAnimationFrame(frame);
   clearTimeout(wheelTimer);
+  clearTimeout(readoutTimer);
 });
 watch([() => props.area, () => props.focus], center);
 defineExpose({ center });
@@ -155,6 +167,7 @@ function end(e: PointerEvent) {
   if (e.type === 'lostpointercapture' && pane.value?.hasPointerCapture(e.pointerId)) return;
   if (!points.delete(e.pointerId)) return;
   pinch = undefined;
+  showZoom();
   // If one finger remains, continue panning from its last position.
   if (!points.size && dragging.value) {
     dragging.value = false;
@@ -192,17 +205,17 @@ function keys(e: KeyboardEvent) {
 </script>
 <template lang="pug">
 .pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging }" :aria-label="label + '. Движение стрелками, плюс и минус меняют масштаб, 0 возвращает 100%, Home показывает выбранный объект.'" @wheel="wheel" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="keys" @focusin="reveal" @dragstart.prevent)
-  .map-plane(:style="planeStyle")
-    slot(:view="scene.layer.bounds" :scale="scene.layer.scale")
+  .map-plane(ref="plane" :style="planeStyle")
+    slot(:view="layer.bounds" :scale="layer.scale")
 .map-tools
   slot(name="navigation")
   .zoom(role="group" aria-label="Масштаб карты")
-    button.sq(type="button" aria-label="Отдалить карту" title="Отдалить (−)" :disabled="scene.zoom <= minZoom" @click="stepZoom(-step)") −
+    button.sq(type="button" aria-label="Отдалить карту" title="Отдалить (−)" :disabled="displayedZoom <= minZoom" @click="stepZoom(-step)") −
     button.percent(type="button" :aria-label="'Масштаб ' + percent + '. Вернуть 100%'" title="Вернуть 100% (0)" @click="stepZoom(0)") {{ percent }}
-    button.sq(type="button" aria-label="Приблизить карту" title="Приблизить (+)" :disabled="scene.zoom >= maxZoom" @click="stepZoom(step)") +
+    button.sq(type="button" aria-label="Приблизить карту" title="Приблизить (+)" :disabled="displayedZoom >= maxZoom" @click="stepZoom(step)") +
 </template>
 <style scoped>
-.pan-map { position: relative; overflow: clip; isolation: isolate; aspect-ratio: 1.08; width: 100%; max-height: 27rem; background: #493426; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.pan-map { position: relative; overflow: clip; isolation: isolate; aspect-ratio: 1.08; width: 100%; max-height: 27rem; background: var(--bg-base); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .pan-map:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .map-plane { position: absolute; top: 0; left: 0; contain: layout paint; transform-origin: 0 0; will-change: transform; }
 @media (hover: hover) { .pan-map.dragging, .pan-map.dragging :deep([role="button"]) { cursor: grabbing; } }
