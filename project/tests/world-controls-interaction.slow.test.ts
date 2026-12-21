@@ -1,7 +1,10 @@
 // @module-tag slow
 // Broad component/rendering checks: use test:slow or test:full.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { h, markRaw, reactive, ref } from 'vue';
+import { h, markRaw, provide, reactive, ref } from 'vue';
+import { mapViewKey } from '../src/components/pages/world/mapView';
+import SettlementBoard from '../src/components/pages/demo/SettlementBoard.vue';
+import PanMap from '../src/components/pages/demo/PanMap.vue';
 import { readFileSync } from 'node:fs';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 import postcss from 'postcss';
@@ -95,6 +98,8 @@ clientView(WorldPlacedItemPanel, 'components/pages/world/WorldPlacedItemPanel.vu
 clientView(WorldStoragePanel, 'components/pages/world/WorldStoragePanel.vue');
 clientView(WorldHarvestPanel, 'components/pages/world/WorldHarvestPanel.vue');
 clientView(WorldMap, 'components/pages/world/WorldMap.vue');
+clientView(SettlementBoard, 'components/pages/demo/SettlementBoard.vue');
+clientView(PanMap, 'components/pages/demo/PanMap.vue');
 clientView(WorldPresenceBadge, 'components/pages/world/WorldPresenceBadge.vue');
 clientView(WorldWorkspace, 'components/pages/world/WorldWorkspace.vue');
 clientView(WorldGardenPanel, 'components/pages/world/WorldGardenPanel.vue');
@@ -967,6 +972,57 @@ describe('map controls', () => {
     buy.props.onClick(); await flushView(); expect(mocks.runner.submit).not.toHaveBeenCalled(); expect(viewText(view.root)).toContain('Цена изменилась');
   });
 });
+describe('interactive settlement board', () => {
+  it.each([true, false])('uses the world commands for a group on the same board (owner %s)', async owned => {
+    const selection = ref<{ x: number; y: number }[]>([]);
+    const cells = ref<{ x: number; y: number; state: 'discovered' | 'open' }[]>([]);
+    const root = mount({ setup() {
+      provide(mapViewKey, { id: ref(1), board: SettlementBoard, link: id => '/demo/settlement?node=' + id });
+      return () => h(WorldMap, {
+        node: { ...node, owned_by_me: owned }, session: 1, writable: true, command: mocks.runner,
+        selection: selection.value, 'onUpdate:selection': (value: typeof selection.value) => { selection.value = value; },
+        map: { node_id: 1, items: [], cells: cells.value, can_expand: true, bounds: { x: -1, y: -1, width: 3, height: 3 },
+          equipment_cells: [{ x: 1, y: 1 }], exploration: { allowed: true, level: 1, elixir_quantity: 0, max_level_per_node: 3, reason: '' },
+          pricing: { paid_cells: 0, base_price: '10.0000', next_price: '10.0000', curve: 'rings', bulk_minimum: 3, discount_bps: 500, max_quantity: 100, currency: 'Cr' } },
+      });
+    } }).root;
+    await flushView();
+    const button = (text: string) => findView(root, n => n.tag === 'button' && viewText(n).includes(text));
+    const board = findView(root, n => n.props.class?.includes('board'))!;
+    const move = async (key: string) => {
+      board.props.onKeydownCapture({ key, target: { closest: () => true }, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+      await flushView();
+    };
+    expect(findView(root, n => n.props.class === 'world-map-board')).toBeUndefined();
+    button('Несколько')!.props.onClick();
+    await flushView();
+    await move('ArrowRight');
+    await move('ArrowUp'); // equipment
+    await move('ArrowDown');
+    const expected = [{ x: 1, y: 0 }, { x: 1, y: -1 }];
+    expect(selection.value).toEqual(expected);
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+    if (!owned) {
+      expect(button('Исследовать 2')).toBeUndefined();
+      cells.value = expected.map(p => ({ ...p, state: 'discovered' as const }));
+      await flushView();
+      expect(button('Купить 2')).toBeUndefined();
+      return;
+    }
+    for (const [action, title, price] of [['explore', 'Исследовать 2', '0.0000'], ['buy', 'Купить 2', '20.0000']] as const) {
+      const offer = { ...quote, terms: { price } };
+      mocks.mapPreview.mockResolvedValue(offer);
+      button(title)!.props.onClick();
+      await flushView();
+      expect(mocks.runner.submit).toHaveBeenLastCalledWith('/nodes/1/map-' + action, expect.objectContaining({ cells: expected }), offer);
+      cells.value = expected.map(p => ({ ...p, state: action === 'buy' ? 'open' : 'discovered' }));
+      await flushView();
+    }
+    expect(viewText(root)).toContain('Участки приобретены');
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+});
+
 describe('map control pointer events', () => {
   it.each(['explore', 'buy'] as const)('keeps %s controls outside pointer-disabled containers and submits the action', async action => {
     const source = readFileSync(new URL('../src/components/pages/world/WorldMap.vue', import.meta.url), 'utf8');

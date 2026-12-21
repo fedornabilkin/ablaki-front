@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { defineAsyncComponent, inject } from 'vue';
+import { mapViewKey } from './mapView';
 import WorldHero from './WorldHero.vue';
 import WorldObjectNameEditor from './WorldObjectNameEditor.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
@@ -44,7 +45,9 @@ import { worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 
 const route = useRoute(), router = useRouter(), auth = useStore(), world = useWorldStore();
-const nodeId = computed(() => route.params.id === undefined ? null : Number(route.params.id));
+const mapView = inject(mapViewKey, null);
+const nodeId = computed(() => mapView ? mapView.id.value ?? null : route.params.id === undefined ? null : Number(route.params.id));
+const nodeLink = (id: number) => mapView?.link(id) ?? `/world/nodes/${id}`;
 const invalidId = computed(() => nodeId.value !== null && (!Number.isSafeInteger(nodeId.value) || nodeId.value < 1 || nodeId.value > 2147483647));
 const session = computed(() => Number(auth.state.auth.revision));
 const owner = computed(() => Number(auth.getters['auth/user']?.id ?? 0));
@@ -54,7 +57,7 @@ const presenceNode = computed(() => {
   if (place.status === 'constructing') return place.parent_id;
   return place.status === 'active' ? place.id : null;
 });
-const presence = useWorldPresence(presenceNode, session, { onWorkBlocked: blockedDeparture });
+const presence = useWorldPresence(presenceNode, session, { enter: !mapView, onWorkBlocked: blockedDeparture });
 const userListOpen = ref(false);
 const mapSelection = ref<{ x: number; y: number }[]>([]);
 const purchasedRoom = ref<number | null>(null);
@@ -81,13 +84,15 @@ async function refreshActiveWork() {
   catch (cause) { if (current === session.value) workError.value = worldError(cause); }
 }
 async function checkWork(to: RouteLocationNormalized) {
-  if (!owner.value || !world.capabilities?.world_write || to.path === route.path || (to.matched[0] === route.matched[0] && to.params.id === route.params.id)) return true;
+  const sameObject = mapView ? to.path === route.path && to.query.node === route.query.node
+    : to.path === route.path || (to.matched[0] === route.matched[0] && to.params.id === route.params.id);
+  if (!owner.value || !world.capabilities?.world_write || sameObject) return true;
   const current = session.value;
   try {
     const active = await activeBuild();
     if (current !== session.value) return true;
     activeWork.value = active;
-    if (active && to.path !== `/world/nodes/${active.node_id}` && to.path !== `/world/nodes/${active.parent_id}`) {
+    if (active && ![active.node_id, active.parent_id].some(id => id && (to.path === `/world/nodes/${id}` || (mapView && to.fullPath.split('#')[0] === nodeLink(id))))) {
       promptToPause(() => router.push(to.fullPath));
       return false;
     }
@@ -121,7 +126,7 @@ const command = useWorldCommand(session, owner, result => {
   if (result.room_id) purchasedRoom.value = result.room_id;
   if (result.return_node_id && nodeId.value === result.changed_node_ids[0] && result.changed_node_ids.includes(result.return_node_id)) {
     world.invalidate(result.changed_node_ids);
-    void router.push(`/world/nodes/${result.return_node_id}`).catch(() => load());
+    void router.push(nodeLink(result.return_node_id)).catch(() => load());
     void auth.dispatch('auth/fetchData');
   } else changed(result.changed_node_ids);
 });
@@ -132,7 +137,7 @@ async function load(preserve = false) {
   if (invalidId.value) { world.cancel(); return; }
   const requested = nodeId.value;
   await world.load(requested, preserve);
-  if (requested === null && nodeId.value === null && world.node) {
+  if (!mapView && requested === null && nodeId.value === null && world.node) {
     homeRedirect = world.node.id;
     void router.replace({ path: `/world/nodes/${world.node.id}`, hash: route.hash }).finally(() => { homeRedirect = null; });
   }
@@ -220,6 +225,7 @@ const facts = computed(() => {
 });
 const extensionProps = computed(() => ({ node: world.node!, isHere: isHere.value, owner: owner.value, session: session.value, revision: world.dataRevision, writable: Boolean(world.capabilities?.world_write), command }));
 function tabLink(tab: WorldView) {
+  if (mapView) return { path: route.path, query: route.query, hash: `#${tab}` };
   return { path: `/world/nodes/${world.node?.id}`, query: game.value ? {} : route.query, hash: `#${tab}` };
 }
 const objectActions = computed(() => [
@@ -256,8 +262,9 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     template(v-if="world.closedTest")
       p Можно сообщить на форуме о желании принять участие в тестировании.
       router-link(to="/forum") Участие в тестировании →
-    router-link(to="/world") Вернуться к карте мира
-  n-spin(v-else-if="world.loading && !world.node" size="large" aria-label="Загрузка мира")
+    n-button(v-if="mapView" @click="load()") Обновить карту
+    router-link(v-else to="/world") Вернуться к карте мира
+  n-spin(v-else-if="world.loading && (!world.node || (mapView && nodeId !== world.node.id))" size="large" aria-label="Загрузка мира")
   n-alert(closable v-else-if="!world.capabilities?.world_read" type="info")
     p Мир пока закрыт. Ваши вещи и кредиты доступны в мастерской и профиле.
     p Можно сообщить на форуме о желании принять участие в тестировании.
@@ -265,7 +272,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   n-alert(closable v-else-if="!world.node" type="info") В этом мире пока нет опубликованных объектов.
   template(v-else)
     n-alert(closable v-if="world.error" type="error" role="alert") {{ world.error }}
-    world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? `/world/nodes/${world.node.parent_id}` : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
+    world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? nodeLink(world.node.parent_id) : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
       template(#title-action)
         world-object-name-editor(v-if="world.node.owned_by_me && world.capabilities?.world_write" :key="owner + '.' + session + '.' + world.node.id" :node="world.node" :owner="owner" :session="session" @refresh="load(true)" @saved="changed([world.node.id, ...(world.node.parent_id ? [world.node.parent_id] : [])])")
       world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="isHere" @click="userListOpen = true")
@@ -300,7 +307,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
         p(v-else role="alert") Игры доступны в казино на стоянке бота.
       section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
         .world-children
-          world-map(:mode="mapMode" :can-build="views.includes('build')" :can-place="views.includes('items')" :presence="presence.counts.value" :location-id="presence.current.value?.node_id" :active="mapActive" :working-node-id="activeWork?.node_id" v-model:selection="mapSelection" :node="world.node" :map="world.map" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command" @changed="changed" @change-mode="changeMode")
+          world-map(:mode="mapMode" :can-build="views.includes('build')" :can-place="views.includes('items')" :presence="presence.counts.value" :location-id="presence.current.value?.node_id" :active="mapActive" :working-node-id="activeWork?.node_id" v-model:selection="mapSelection" :node="world.node" :map="world.map" :session="session" :refreshing="world.loading || !!world.error" :writable="Boolean(world.capabilities?.world_write)" :command="command" @changed="changed" @change-mode="changeMode")
             template(#information)
               world-build-panel(v-if="(world.node.status === 'constructing' || world.node.details.repair_active || world.node.details.last_build_id) && world.capabilities?.world_write" :active="mapActive" :node-id="world.node.id" :revision="world.dataRevision" :session="session" :owner="owner" @changed="changed([world.node.id])")
               world-repair-panel(v-if="!mapSelection.length" :node="world.node" :owner="owner" :session="session" :writable="Boolean(world.capabilities?.world_write)" @changed="changed([world.node.id])")

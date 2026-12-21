@@ -1,8 +1,7 @@
 import type { MapPoint } from '@/entities/world/coordinates';
 import { worldToPixel } from '@/entities/world/coordinates';
 import { worldMapIcon, type MapBounds, type WorldMapData, type WorldNode, type WorldScreen } from '@/entities/world/types';
-import { explorationPredecessors, mapPurchase, requiredExplorerLevel, withinMap } from '@/entities/world/mapSelection';
-import { formatCredits } from '@/entities/world/credits';
+import { withinMap } from '@/entities/world/mapSelection';
 
 export interface Area { width: number; height: number }
 export type View = Area & MapPoint;
@@ -172,23 +171,6 @@ export function plotState(grid: PlotGrid, point: MapPoint): PlotState | undefine
   return known ?? (grid.bounds && withinMap(point, grid.bounds) ? 'closed' : undefined);
 }
 
-// Only offer a shortcut. The world map requests the final quote and confirmation.
-export function plotDetails(screen: WorldScreen, grid: PlotGrid, cell: MapPoint) {
-  const data = screen.map, state = plotState(grid, cell);
-  if (!data || !state) return;
-  const plain = { action: 'Открыть на карте', hint: '' };
-  if (data.equipment_cells?.some(p => p.x === cell.x && p.y === cell.y)) return { ...plain, hint: 'Занят оборудованием' };
-  if (state === 'open') return { ...plain, hint: 'Свободный участок' };
-  if (!screen.navigation?.node.owned_by_me || !screen.capabilities.world_write || !data.can_expand) return plain;
-  if (state === 'discovered' && data.pricing) {
-    const price = mapPurchase(data.pricing, [cell]).total;
-    return { action: 'К покупке', hint: 'Цена участка · ' + formatCredits(price) + ' Cr' };
-  }
-  if (state !== 'closed' || !data.exploration?.allowed) return plain;
-  const missing = explorationPredecessors(cell).filter(p => plotState(grid, p) !== 'open');
-  if (missing.length) return { ...plain, hint: 'Сначала приобретите соседние участки ' + missing.map(p => `(${p.x}, ${p.y})`).join(' и ') };
-  return { action: 'К исследованию', hint: 'Нужен исследователь ' + requiredExplorerLevel(cell) + '-го уровня или эликсир' };
-}
 
 export function plotCenter(grid: PlotGrid, point: MapPoint): MapPoint {
   const { x, y } = worldToPixel(project(point), grid.origin, 1);
@@ -196,11 +178,22 @@ export function plotCenter(grid: PlotGrid, point: MapPoint): MapPoint {
 }
 
 // Invert the projection, rounding on the two world axes to hit the exact diamond.
-export function plotAt(grid: PlotGrid, pixel: MapPoint): MapPoint | undefined {
+export function plotAt(grid: PlotGrid, pixel: MapPoint, clamp = false): MapPoint | undefined {
   const sum = pixel.x / spacing - .5 + grid.origin.minX;
   const difference = grid.origin.maxY + .5 - pixel.y / rowHeight;
   const point = { x: Math.floor((sum - difference + 1) / 2), y: Math.floor((sum + difference + 1) / 2) };
+  const b = grid.bounds;
+  if (clamp && b) return {
+    x: Math.max(b.x, Math.min(point.x, b.x + b.width - 1)),
+    y: Math.max(b.y, Math.min(point.y, b.y + b.height - 1)),
+  };
   if (plotState(grid, point)) return point;
+}
+
+export function plotOutline(start: MapPoint, end: MapPoint) {
+  const left = Math.min(start.x, end.x), right = Math.max(start.x, end.x) + 1;
+  const bottom = Math.min(start.y, end.y), top = Math.max(start.y, end.y) + 1;
+  return [{ x: left, y: bottom }, { x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }];
 }
 
 // Adjacent centres are separated by (±spacing, ±rowHeight). Their diamonds
@@ -208,7 +201,7 @@ export function plotAt(grid: PlotGrid, pixel: MapPoint): MapPoint | undefined {
 export const diamond = `m0 -${rowHeight}l${spacing} ${rowHeight} -${spacing} ${rowHeight} -${spacing} -${rowHeight}Z`;
 
 export function plotPaths(grid: PlotGrid, view: View, offset: MapPoint) {
-  const paths = { open: '', discovered: '', closed: '', edges: '' };
+  const paths = { open: '', discovered: '', closed: '', edges: '', cells: [] as { cell: MapPoint; x: number; y: number; state: PlotState }[] };
   const bounds = grid.bounds;
   // Only enumerate the cached viewport, not the full rectangular world.
   for (let row = Math.floor(view.y / rowHeight - .5); row < (view.y + view.height) / rowHeight + .5; row++) {
@@ -221,6 +214,7 @@ export function plotPaths(grid: PlotGrid, view: View, offset: MapPoint) {
       if (!state) continue;
       const x = (col + .5) * spacing - offset.x, y = (row + .5) * rowHeight - offset.y;
       paths[state] += `M${x} ${y}${diamond}`;
+      paths.cells.push({ cell, x, y, state });
       // Draw a shared dashed edge once. Overlapping reversed dashes turn solid
       // at some zoom levels. Only the outer rim needs the two bottom edges.
       if (state === 'closed' && bounds) {

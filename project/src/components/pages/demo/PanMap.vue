@@ -3,7 +3,17 @@ import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue
 import type { MapPoint } from '@/entities/world/coordinates';
 import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/demo/settlement';
 
-const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number }>();
+const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; selecting?: boolean }>();
+const emit = defineEmits<{ range: [start: MapPoint, end: MapPoint, additive: boolean]; preview: [start?: MapPoint, end?: MapPoint] }>();
+let selection: { start: MapPoint; rect: DOMRect; additive: boolean } | undefined;
+function position(e: PointerEvent, rect: DOMRect) {
+  const p = anchor(e.clientX, e.clientY, rect);
+  return { x: view.x + p.x * view.width, y: view.y + p.y * view.height };
+}
+function cancelRange() {
+  if (selection) emit('preview');
+  selection = undefined;
+}
 const pane = ref<HTMLElement>();
 const plane = ref<HTMLElement>();
 let view: View = { width: 0, height: 0, x: 0, y: 0 };
@@ -94,7 +104,7 @@ onScopeDispose(() => {
   clearTimeout(wheelTimer);
   clearTimeout(readoutTimer);
 });
-watch([() => props.area, () => props.focus], center);
+watch([() => props.area.width, () => props.area.height, () => props.focus], center);
 defineExpose({ center });
 
 function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {
@@ -141,10 +151,15 @@ function start(e: PointerEvent) {
   if (points.size ? e.pointerType !== 'touch' : !e.isPrimary) return;
   points.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (points.size === 2) {
+    cancelRange();
     capture();
     beginPinch();
   } else {
     blockClick = false;
+    if (props.selecting || e.shiftKey) {
+      const rect = pane.value!.getBoundingClientRect();
+      selection = { start: position(e, rect), rect, additive: e.ctrlKey || e.metaKey || !!props.selecting };
+    }
     // Keep an ordinary tap targeted at the original button.
     (e.target as Element).setPointerCapture(e.pointerId);
   }
@@ -156,7 +171,9 @@ function pan(e: PointerEvent) {
   if (!dragging.value && dx * dx + dy * dy < 36) return;
   if (!dragging.value) capture();
   points.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pinch) {
+  if (selection) {
+    emit('preview', selection.start, position(e, selection.rect));
+  } else if (pinch) {
     const { distance, point } = measurePinch(pinch.rect);
     setZoom(pinch.zoom * distance / pinch.distance, point, pinch);
   } else {
@@ -166,6 +183,10 @@ function pan(e: PointerEvent) {
 function end(e: PointerEvent) {
   if (e.type === 'lostpointercapture' && pane.value?.hasPointerCapture(e.pointerId)) return;
   if (!points.delete(e.pointerId)) return;
+  if (selection && dragging.value && e.type === 'pointerup') {
+    emit('range', selection.start, position(e, selection.rect), selection.additive);
+  }
+  cancelRange();
   pinch = undefined;
   showZoom();
   // If one finger remains, continue panning from its last position.

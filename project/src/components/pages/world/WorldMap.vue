@@ -2,7 +2,8 @@
 import UserAvatar from '@/components/user/UserAvatar.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { computed, inject, onScopeDispose, ref, watch } from 'vue';
+import { mapViewKey, type Modifiers } from './mapView';
 import { NAlert, NButton, NSpin } from 'naive-ui';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import type { WorldMapData, WorldNode } from '@/entities/world/types';
@@ -13,7 +14,7 @@ import { nodeLabels, worldMapIcon } from '@/entities/world/types';
 import { discountedCredits, formatCredits, creditCost, needsPersonalTopUp } from '@/entities/world/credits';
 import { useWorldBudget } from '@/hooks/useWorldBudget';
 import { loadGarden, previewGarden } from '@/services/api/worldGarden';
-import { explorationPredecessors, mapAreaCells, mapPurchase, requiredExplorerLevel, selectMapCells } from '@/entities/world/mapSelection';
+import { explorationPredecessors, mapAreaCells, mapPurchase, mapRange, mapTargets, requiredExplorerLevel, selectMapCells, withinMap } from '@/entities/world/mapSelection';
 import { loadExplorer, previewProfession, previewMapCells, worldError } from '@/services/api/world';
 import WorldBuildPanel from './WorldBuildPanel.vue';
 import WorldCultivationPanel from './WorldCultivationPanel.vue';
@@ -29,10 +30,17 @@ import WorldPanel from './WorldPanel.vue';
 import { useStore } from 'vuex';
 import { useRouter } from 'vue-router';
 
-const props = withDefaults(defineProps<{ node: WorldNode; map: WorldMapData | null; writable: boolean; command: WorldCommandRunner; selection?: MapPoint[]; session?: number; workingNodeId?: number | null; active?: boolean; presence?: Record<number, number>; locationId?: number | null; mode?: 'map' | 'build' | 'items'; canBuild?: boolean; canPlace?: boolean }>(), { active: true, mode: 'map' });
+const props = withDefaults(defineProps<{ node: WorldNode; map: WorldMapData | null; writable: boolean; refreshing?: boolean; command: WorldCommandRunner; selection?: MapPoint[]; session?: number; workingNodeId?: number | null; active?: boolean; presence?: Record<number, number>; locationId?: number | null; mode?: 'map' | 'build' | 'items'; canBuild?: boolean; canPlace?: boolean }>(), { active: true, mode: 'map' });
 const emit = defineEmits<{ 'update:selection': [MapPoint[]]; changed: [ids: number[]]; 'change-mode': [mode: 'map' | 'build' | 'items'] }>();
 const auth = useStore(), owner = computed(() => Number(auth.getters['auth/user']?.id ?? 0));
 const router = useRouter();
+const mapView = inject(mapViewKey, null);
+const inspector = ref<HTMLElement>();
+function showActions() {
+  inspector.value?.scrollIntoView({ block: 'center' });
+}
+const nodeLink = (id: number) => mapView?.link(id) ?? `/world/nodes/${id}`;
+const markerId = ref<number>();
 const { available: availableBudget } = useWorldBudget(computed(() => props.node.owned_by_me && props.node.has_finances !== false ? props.node.id : null), computed(() => props.session ?? 0), computed(() => props.node.revision));
 const selected = ref<MapPoint[]>(props.selection ?? []), anchor = ref<MapPoint | null>(null);
 const topUp = ref(true), calculating = ref(false), error = ref(''), professionNotice = ref(''), droppedCrop = ref<{ id: number; sequence: number } | null>(null);
@@ -65,7 +73,11 @@ let suppressClick = false;
 const bounds = computed(() => props.map?.bounds ?? props.node.map ?? { x: -2, y: -2, width: 5, height: 5 });
 const width = computed(() => bounds.value.width * size), height = computed(() => bounds.value.height * size);
 const nodes = computed(() => (props.map?.items ?? []).filter(node => node.status !== 'archived'));
-const selectedNode = computed(() => selected.value.length === 1 ? nodes.value.find(n => occupiesCell(n, selected.value[0])) : undefined);
+const selectedNode = computed(() => {
+  if (selected.value.length !== 1) return;
+  const marker = markerId.value && nodes.value.find(n => n.id === markerId.value);
+  return marker && occupiesCell(marker, selected.value[0]) ? marker : nodes.value.find(n => occupiesCell(n, selected.value[0]));
+});
 const constructionNodes = computed(() => nodes.value.filter(n => (n.status === 'constructing' || n.details.last_build_id) && (n.id === props.workingNodeId || n.id === selectedNode.value?.id)));
 const known = computed(() => new Map((props.map?.cells ?? []).map(c => [key(c), c.state])));
 const state = (p: MapPoint) => known.value.get(key(p)) ?? 'closed';
@@ -73,7 +85,8 @@ const point = computed(() => selected.value.length === 1 ? selected.value[0] : n
 const lockedBed = (node: WorldNode) => node.type === 'BED' && !node.details.unlocked;
 const visibleState = (cell: MapPoint) => nodes.value.some(node => lockedBed(node) && occupiesCell(node, cell)) ? 'closed' : state(cell);
 const selectedState = computed(() => point.value ? state(point.value) : null);
-const gridCells = computed(() => Array.from({ length: bounds.value.width * bounds.value.height }, (_, i) => ({ x: bounds.value.x + i % bounds.value.width, y: bounds.value.y + Math.floor(i / bounds.value.width) })));
+const gridCells = computed(() => mapView ? mapTargets(bounds.value, props.map?.cells ?? [])
+  : Array.from({ length: bounds.value.width * bounds.value.height }, (_, i) => ({ x: bounds.value.x + i % bounds.value.width, y: bounds.value.y + Math.floor(i / bounds.value.width) })));
 const equipment = (p: MapPoint) => props.map?.equipment_cells?.find(cell => cell.x === p.x && cell.y === p.y);
 const selectedItem = computed(() => point.value ? equipment(point.value) : undefined);
 const occupied = (p: MapPoint) => nodes.value.some(n => occupiesCell(n, p)) || equipment(p);
@@ -124,7 +137,7 @@ const neededElixirs = computed(() => selected.value.filter(p => requiredExplorer
 const elixirAllowed = computed(() => !!props.map?.exploration?.allowed && neededElixirs.value > 0 && props.map.exploration.elixir_quantity >= neededElixirs.value);
 const cellActionsAllowed = computed(() => props.writable && props.node.owned_by_me && (isGarden.value ? !!garden.value?.can_expand : !!props.map?.can_expand));
 const canExploreCell = (p: MapPoint) => cellActionsAllowed.value && !isGarden.value && !!props.map?.exploration?.allowed && state(p) === 'closed' && !missingPredecessors(p).length && !occupied(p) && (explorerLevel.value >= requiredExplorerLevel(p) || (props.map.exploration?.elixir_quantity ?? 0) > 0);
-const blocked = computed(() => calculating.value || gardenLoading.value || props.command.busy.value || !!props.command.pending.value || !props.writable);
+const blocked = computed(() => props.refreshing || calculating.value || gardenLoading.value || props.command.busy.value || !!props.command.pending.value || !props.writable);
 const canBuy = computed(() => !!price.value && (gardenSelection.value ? !!garden.value?.can_expand : !!props.map?.can_expand));
 const position = (p: MapPoint) => ({ x: (p.x - bounds.value.x) * size, y: (bounds.value.y + bounds.value.height - 1 - p.y) * size });
 const polygon = (node: WorldNode) => (node.footprint ?? []).map(p => `${(p.x - bounds.value.x) * size},${(bounds.value.y + bounds.value.height - p.y) * size}`).join(' ');
@@ -133,19 +146,58 @@ const marquee = computed(() => {
   const a = position(drag.value.start), b = position(drag.value.end);
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x) + size, height: Math.abs(a.y - b.y) + size };
 });
+const selectedPrices = computed(() => {
+  const prices = new Map<string, string>();
+  const units = allDiscovered.value && price.value?.unitPrices;
+  if (units) [...selected.value].sort((a, b) => a.y - b.y || a.x - b.x).forEach((p, i) => prices.set(key(p), units[i]));
+  return prices;
+});
 const cellPrice = (cell: MapPoint) => {
-  const index = [...selected.value].sort((a, b) => a.y - b.y || a.x - b.x).findIndex(p => key(p) === key(cell));
   if (!props.map?.pricing) return '';
-  return formatCredits(allDiscovered.value && index >= 0 && price.value ? price.value.unitPrices[index] : mapPurchase(props.map.pricing, [cell]).total);
+  return formatCredits(selectedPrices.value.get(key(cell)) ?? mapPurchase(props.map.pricing, [cell]).total);
 };
-function choose(p: MapPoint, event?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) {
+function choose(p: MapPoint, event?: Modifiers) {
   error.value = '';
   const mode = event?.shiftKey ? 'range' : event?.ctrlKey || event?.metaKey ? 'toggle' : 'single';
-  const origin = mode === 'range' ? anchor.value ?? p : selected.value[0] ?? p;
-  const available = mode === 'single' ? gridCells.value : selectableArea(areaOrigin(origin, p));
-  if (mode !== 'single' && !available.some(cell => key(cell) === key(p))) return;
-  selected.value = selectMapCells(mode === 'range' && !event?.ctrlKey && !event?.metaKey ? [] : selected.value.filter(cell => available.some(p => key(p) === key(cell))), p, anchor.value, mode, available, props.map?.pricing?.max_quantity ?? 100);
-  if (mode !== 'range') anchor.value = p;
+  if (mode === 'range') {
+    selectArea(anchor.value ?? p, p, !!(event?.ctrlKey || event?.metaKey));
+    return;
+  }
+  if (mode === 'toggle' && !areaEligible(p)) return;
+  const current = mode === 'toggle' ? selected.value.filter(areaEligible) : [];
+  const limit = props.map?.pricing?.max_quantity ?? 100;
+  if (current.length >= limit && !current.some(c => key(c) === key(p))) {
+    error.value = `За один раз можно выбрать до ${limit} участков.`;
+    return;
+  }
+  if (mode === 'toggle' && current.length && visibleState(current[0]) !== visibleState(p)) {
+    error.value = 'Выбирайте участки одного состояния. Чтобы начать заново, снимите выделение.';
+    return;
+  }
+  markerId.value = undefined;
+  selected.value = selectMapCells(current, p, mode, limit);
+  anchor.value = p;
+}
+function selectMarker(node: WorldNode, event?: Modifiers) {
+  choose(node.coordinates, event);
+  if (selected.value.length === 1 && key(selected.value[0]) === key(node.coordinates)) markerId.value = node.id;
+}
+function selectArea(from: MapPoint, to: MapPoint, additive: boolean) {
+  const origin = areaOrigin(from, to), kind = visibleState(origin);
+  const matches = (cell: MapPoint) => withinMap(cell, bounds.value) && visibleState(cell) === kind && areaEligible(cell);
+  const limit = props.map?.pricing?.max_quantity ?? 100;
+  const cells = mapRange(from, to, kind === 'closed' ? null : gridCells.value, matches, limit + 1);
+  if (!cells.length) return;
+  const keep = additive ? selected.value.filter(areaEligible) : [];
+  if (keep.some(p => visibleState(p) !== kind)) {
+    error.value = 'Выбирайте участки одного состояния. Чтобы начать заново, снимите выделение.';
+    return;
+  }
+  markerId.value = undefined;
+  const group = Array.from(new Map([...keep, ...cells].map(p => [key(p), p])).values());
+  selected.value = group.slice(0, limit);
+  if (group.length > limit) error.value = `Достигнут лимит. Выбрано участков — ${limit}.`;
+  anchor.value = from;
 }
 function pointerCell(event: MouseEvent) {
   const svg = event.currentTarget as SVGSVGElement, matrix = svg.getScreenCTM();
@@ -175,16 +227,10 @@ function moveArea(event: PointerEvent) {
 function finishArea() {
   if (!drag.value) return;
   if (drag.value.moved) {
-    const available = selectableArea(areaOrigin(drag.value.start, drag.value.end));
-    const cells = mapAreaCells(drag.value.start, drag.value.end, available, []);
-    selected.value = Array.from(new Map([...(drag.value.additive ? selected.value.filter(p => available.some(cell => key(p) === key(cell))) : []), ...cells].map(p => [key(p), p])).values()).slice(0, props.map?.pricing?.max_quantity ?? 100);
-    anchor.value = drag.value.start; suppressClick = true;
+    selectArea(drag.value.start, drag.value.end, drag.value.additive);
+    suppressClick = true;
   }
   drag.value = null;
-}
-function selectableArea(origin: MapPoint) {
-  const kind = visibleState(origin);
-  return gridCells.value.filter(cell => visibleState(cell) === kind && areaEligible(cell));
 }
 function areaEligible(cell: MapPoint) {
   return !equipment(cell) && (!occupied(cell) || (isGarden.value && nodes.value.some(node => lockedBed(node) && occupiesCell(node, cell))));
@@ -210,11 +256,11 @@ onScopeDispose(() => { openingGeneration++; });
 async function openNode(node: WorldNode) {
   if (lockedBed(node) || openingNode.value !== null) return;
   const current = openingGeneration; openingNode.value = node.id; error.value = '';
-  try { await router.push(`/world/nodes/${node.id}`); }
+  try { await router.push(nodeLink(node.id)); }
   catch (cause) { if (current === openingGeneration) error.value = worldError(cause); }
   finally { if (current === openingGeneration) openingNode.value = null; }
 }
-function clearSelection() { selected.value = []; anchor.value = null; droppedCrop.value = null; }
+function clearSelection() { markerId.value = undefined; selected.value = []; anchor.value = null; droppedCrop.value = null; }
 function dropSeed(event: DragEvent, node: WorldNode) {
   if (node.type !== 'BED' || !node.details.unlocked || !node.permissions.storage) return;
   const id = Number(event.dataTransfer?.getData('application/x-ablaki-crop'));
@@ -272,7 +318,7 @@ async function progress() {
   finally { if (valid()) calculating.value = false; }
 }
 watch([() => props.node.id, () => props.session], () => { generation++; calculating.value = false; selected.value = []; anchor.value = null; error.value = ''; professionNotice.value = ''; }, { flush: 'sync' });
-watch(() => props.writable, () => { generation++; calculating.value = false; }, { flush: 'sync' });
+watch([() => props.writable, () => props.refreshing], () => { generation++; calculating.value = false; }, { flush: 'sync' });
 watch(cellActionsAllowed, () => { generation++; calculating.value = false; error.value = ''; }, { flush: 'sync' });
 onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; });
 </script>
@@ -280,7 +326,9 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 <template lang="pug">
 .world-map-layout
   .world-map-main
-    .world-map-window
+    component(v-if="mapView && map" :is="mapView.board" :key="node.id" :node="node" :map="map" :selection="selected" :selected-node="selectedNode" :presence="presence" :location-id="locationId"
+      :choose="choose" :select-marker="selectMarker" :select-area="selectArea" :clear-selection="clearSelection" :show-actions="showActions" :open-node="openNode" :drop-seed="dropSeed" :cell-price="cellPrice" :can-explore-cell="canExploreCell")
+    .world-map-window(v-else)
       .world-map-owner(v-if="node.owner?.user" role="group" aria-label="Владелец карты")
         user-avatar(:user="node.owner.user" :size="30" :show-rating="false")
       .map-opening-indicator(v-if="openingNode !== null" role="status" aria-live="polite" aria-busy="true")
@@ -337,7 +385,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
       template(v-if="writable")
         .map-construction-session(v-for="child in constructionNodes" :key="child.id" v-show="selectedNode?.id === child.id")
           world-build-panel(:node-id="child.id" :revision="child.revision" :owner="owner" :session="session ?? 0" :active="active" :show-result="selectedNode?.id === child.id" embedded @changed="emit('changed', [node.id, child.id])")
-      section.map-cell-information
+      section.map-cell-information(ref="inspector")
         button.world-inspector-close(v-if="selected.length" type="button" aria-label="Снять выделение" @click="clearSelection") ×
         template(v-if="selectedNode")
           h3.world-selected-heading
@@ -347,14 +395,14 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
           world-repair-panel(:key="selectedNode.id" :node="selectedNode" :owner="owner" :session="session ?? 0" :writable="writable" @changed="emit('changed', [selectedNode.id])")
           world-help-hint.selected-node-info(label="Подробности выбранного объекта")
             app-facts(:items="selectedFacts")
-          router-link.world-map-open(:to="`/world/nodes/${selectedNode.id}`")
+          router-link.world-map-open(v-if="!lockedBed(selectedNode)" :to="nodeLink(selectedNode.id)")
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
             |  Открыть объект
           world-harvest-panel(v-if="selectedNode.type === 'CHEST' && selectedNode.status === 'active' && selectedNode.extensions?.includes('harvest')" :key="`stock-${selectedNode.id}`" :node-id="selectedNode.id" :session="session ?? 0" :revision="selectedNode.revision" :command="command" :active="active" embedded)
         world-placed-item-panel(v-else-if="selectedItem" :item="selectedItem" :node-id="node.id" :session="session ?? 0" :command="command" :writable="writable" @changed="emit('changed', $event)")
         template(v-else-if="selected.length")
           span.world-map-kicker {{ point ? `Ячейка ${point.x}, ${point.y}` : `Выбрано ячеек: ${selected.length}` }}
-          h3 {{ point && equipment(point) ? 'Занято оборудованием' : selectedState === 'open' ? 'Свободная ячейка' : allDiscovered ? (cellActionsAllowed ? 'Можно купить' : 'Исследованная ячейка') : point ? 'Не исследована' : 'Выбранная область' }}
+          h3 {{ point && equipment(point) ? 'Занято оборудованием' : selectedState === 'open' ? 'Свободная ячейка' : allDiscovered ? (cellActionsAllowed ? 'Можно купить' : 'Исследованная ячейка') : point ? 'Не исследована' : selected.every(p => state(p) === 'open') ? 'Участки приобретены' : 'Выбранная область' }}
           world-action-bar(v-if="point && selectedState === 'open' && (canBuild || canPlace)" label="Разместить в ячейке" :items="[...(canBuild ? [{ id: 'build', label: 'Построить', icon: 'house', active: mode === 'build', hint: 'Выберите постройку в каталоге.' }] : []), ...(canPlace ? [{ id: 'items', label: 'Разместить предмет', icon: 'cubes', active: mode === 'items', hint: 'Выберите предмет в каталоге.' }] : [])]" @select="shortcut")
         template(v-else-if="node.status !== 'constructing' && !node.extensions?.some(feature => ['mining', 'cultivation'].includes(feature))")
           h3 Выберите ячейку
