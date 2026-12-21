@@ -1,15 +1,14 @@
-import { homeSettlement, settlementId } from '../src/entities/demo/settlement';
 import { describe, expect, it } from 'vitest';
 import { landmark, limitView, mapLayer, plotAt, plotCenter, plotPaths, plotState, rowHeight, buildMapScene, spacing, visibleMarkers, zoomView } from '../src/entities/world/mapScene';
 import { linkedCell, mapRange, mapTargets } from '../src/entities/world/mapSelection';
-import { parseWorldNode, parseWorldScreen } from '../src/services/api/world';
+import { parseWorldNode } from '../src/services/api/world';
 
 const node = (id: number, x: number, y: number) => parseWorldNode({
   id, parent_id: 1, root_id: 1, type: 'BUILDING', status: 'active', visibility: 'public', child_count: 0,
   name: 'Дом ' + id, revision: 1, coordinates: { x, y }, details: {}, actions: [],
   permissions: { manage: false, administer: false, storage: false },
 });
-describe('settlement projection', () => {
+describe('world map projection', () => {
   it('moves a bounded layer until the viewport leaves it, then renders at the final zoom', () => {
     const view = { x: 200, y: 120, width: 500, height: 400 };
     const layer = mapLayer(view, 1, false);
@@ -37,23 +36,6 @@ describe('settlement projection', () => {
     expect(zoomView(area, initial, 2, point, { x: .5, y: .5 })).toEqual({ ...closer, x: 200, y: 320 });
     expect(zoomView(area, initial, .5, point)).toMatchObject({ x: 75, y: 0 });
     expect(zoomView(area, initial, .25, point)).toMatchObject({ x: -400, y: -350 });
-  });
-  it('finds the settlement on the home path without traversing unrelated branches', () => {
-    const branch = (id: number, type: string, parent_id: number | null, children: unknown[] = []) => ({
-      ...node(id, 0, 0), type, parent_id, children, children_loaded: true, child_count: children.length,
-      map: { x: 0, y: 0, width: 1, height: 1, cells: [], can_expand: false },
-    });
-    const data = {
-      contract_version: 1, tree_version: 2, server_time: 1, focus_id: 5,
-      capabilities: { contract_version: 1, schema_ready: true, world_read: true, world_write: false, storage_v2: true, economy_tick: false },
-      world: branch(1, 'WORLD', null, [
-        branch(2, 'SETTLEMENT', 1),
-        branch(3, 'SETTLEMENT', 1, [branch(4, 'PLOT', 3, [branch(5, 'BUILDING', 4)])]),
-      ]),
-    };
-    expect(homeSettlement(parseWorldScreen(data, null))).toBe(3);
-    expect(homeSettlement(parseWorldScreen({ ...data, focus_id: 3 }, null))).toBeNull();
-    expect(homeSettlement(parseWorldScreen({ ...data, focus_id: 1 }, null))).toBeNull();
   });
   it('projects both world axes onto diagonals and groups coincident sites without changing world coordinates', () => {
     const result = buildMapScene([node(2, -3, 5), { ...node(3, 0, 4), owned_by_me: true },
@@ -170,10 +152,5 @@ describe('settlement projection', () => {
     expect(landmark({ ...base, type: 'BUILDING', details: { building_kind: 'shelter' } })).toBe('shelter');
     expect(landmark({ ...base, type: 'BUILDING', extensions: ['kitchen'] })).toBe('kitchen');
     expect(landmark({ ...base, status: 'destroyed', details: { building_kind: 'house' } })).toBeNull();
-  });
-  it('accepts a single positive node id or the default home', () => {
-    expect(settlementId(undefined)).toBeNull();
-    expect(settlementId('9')).toBe(9);
-    for (const id of [null, '0', '-1', '1e3', '2147483648', ['1', '2']]) expect(() => settlementId(id)).toThrow();
   });
 });

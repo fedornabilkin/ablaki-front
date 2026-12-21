@@ -3,14 +3,16 @@ import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue
 import type { MapPoint } from '@/entities/world/coordinates';
 import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; selecting?: boolean }>();
+const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; single?: boolean }>();
 const emit = defineEmits<{ range: [start: MapPoint, end: MapPoint, additive: boolean]; preview: [start?: MapPoint, end?: MapPoint] }>();
+let holdTimer: ReturnType<typeof setTimeout> | undefined;
 let selection: { start: MapPoint; rect: DOMRect; additive: boolean } | undefined;
 function position(e: PointerEvent, rect: DOMRect) {
   const p = anchor(e.clientX, e.clientY, rect);
   return { x: view.x + p.x * view.width, y: view.y + p.y * view.height };
 }
 function cancelRange() {
+  clearTimeout(holdTimer);
   if (selection) emit('preview');
   selection = undefined;
 }
@@ -100,6 +102,7 @@ onMounted(() => {
 });
 onScopeDispose(() => {
   observer?.disconnect();
+  clearTimeout(holdTimer);
   if (frame !== undefined) cancelAnimationFrame(frame);
   clearTimeout(wheelTimer);
   clearTimeout(readoutTimer);
@@ -147,6 +150,12 @@ function capture() {
   // A marker can leave the rendered area during a long drag or pinch.
   for (const id of points.keys()) pane.value?.setPointerCapture(id);
 }
+function beginRange(e: PointerEvent) {
+  const rect = pane.value!.getBoundingClientRect();
+  const start = position(e, rect);
+  selection = { start, rect, additive: e.ctrlKey || e.metaKey };
+  if (!e.shiftKey) emit('preview', start, start);
+}
 function start(e: PointerEvent) {
   if (e.button !== 0 || points.size >= 2 || points.has(e.pointerId)) return;
   if (points.size ? e.pointerType !== 'touch' : !e.isPrimary) return;
@@ -157,9 +166,10 @@ function start(e: PointerEvent) {
     beginPinch();
   } else {
     blockClick = false;
-    if (props.selecting || e.shiftKey) {
-      const rect = pane.value!.getBoundingClientRect();
-      selection = { start: position(e, rect), rect, additive: e.ctrlKey || e.metaKey || !!props.selecting };
+    if (!props.single) {
+      if (e.shiftKey) beginRange(e);
+      // A stationary finger starts a rectangle. Moving immediately still pans.
+      else if (e.pointerType === 'touch') holdTimer = setTimeout(() => beginRange(e), 450);
     }
     // Keep an ordinary tap targeted at the original button.
     (e.target as Element).setPointerCapture(e.pointerId);
@@ -170,7 +180,7 @@ function pan(e: PointerEvent) {
   if (!previous) return;
   const dx = previous.x - e.clientX, dy = previous.y - e.clientY;
   if (!dragging.value && dx * dx + dy * dy < 36) return;
-  if (!dragging.value) capture();
+  if (!dragging.value) { clearTimeout(holdTimer); capture(); }
   points.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (selection) {
     emit('preview', selection.start, position(e, selection.rect));
@@ -226,7 +236,7 @@ function keys(e: KeyboardEvent) {
 }
 </script>
 <template lang="pug">
-.pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging }" :aria-label="label + '. Движение стрелками, плюс и минус меняют масштаб, 0 возвращает 100%, Home показывает выбранный объект.'" @wheel="wheel" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="keys" @focusin="reveal" @dragstart.prevent)
+.pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging }" :aria-label="label + '. Движение стрелками, плюс и минус меняют масштаб, 0 возвращает 100%, Home показывает выбранный объект.'" @wheel="wheel" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="keys" @focusin="reveal" @dragstart.prevent @contextmenu.prevent)
   .map-plane(ref="plane" :style="planeStyle")
     slot(:view="layer.bounds" :scale="layer.scale")
 .map-tools

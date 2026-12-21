@@ -2,6 +2,7 @@
 // Broad component/rendering checks: use test:slow or test:full.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, markRaw, reactive, ref } from 'vue';
+import { buildMapScene, plotCenter } from '../src/entities/world/mapScene';
 import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
 import WorldMapBoard from '../src/components/pages/world/WorldMapBoard.vue';
 import PanMap from '../src/components/pages/world/PanMap.vue';
@@ -959,8 +960,14 @@ describe('map controls', () => {
     const children = beds.map((b, i) => ({ ...node, id: b.node_id, type: 'BED', details: { unlocked: b.unlocked ? 1 : 0 }, coordinates: { x: i, y: 0 } }));
     mocks.garden.mockResolvedValue({ garden: { node_id: 1, beds, unlocked: 1, available_budget: '0.0000' }, can_expand: true });
     mocks.gardenPreview.mockResolvedValue({ payment: { total: '142.5000' }, quote });
-    const view = mount(WorldMap, () => ({ node: { ...node, extensions: ['garden'], details: { plot_kind: 'garden' } }, session: 1, writable: true, command: mocks.runner, selection: [children[1].coordinates, children[5].coordinates, children[9].coordinates], map: { node_id: 1, items: children, cells: [], can_expand: false } }));
-    await flushView(); const buy = findView(view.root, n => n.tag === 'button' && viewText(n).includes('Купить 3'))!;
+    const view = mount(WorldMap, () => ({ node: { ...node, extensions: ['garden'], details: { plot_kind: 'garden' } }, session: 1, writable: true, command: mocks.runner, map: { node_id: 1, items: children, cells: [], can_expand: false } }));
+    await flushView();
+    const svg = findView(view.root, n => n.props.class === 'terrain')!;
+    for (const id of [12, 16, 20]) {
+      svg.props.onClick({ target: { closest: () => ({ dataset: { nodeId: id, targetId: id } }) } });
+      await flushView();
+    }
+    const buy = findView(view.root, n => n.tag === 'button' && viewText(n).includes('Купить 3'))!;
     expect(viewText(buy)).toContain('142.5'); expect(buy.props.disabled).toBe(false);
     buy.props.onClick(); await flushView();
     const input = { quantity: 3, bed_ids: [12, 16, 20], top_up: true };
@@ -1060,30 +1067,69 @@ describe('map controls', () => {
     buy.props.onClick(); await flushView(); expect(mocks.runner.submit).not.toHaveBeenCalled(); expect(viewText(view.root)).toContain('Цена изменилась');
   });
 });
-describe('interactive settlement board', () => {
+describe('interactive world map', () => {
+  const bounds = { x: -1, y: -1, width: 3, height: 3 };
+  function taps(root: MapView['root']) {
+    const { grid } = buildMapScene([], [], bounds);
+    vi.stubGlobal('DOMPoint', class {
+      constructor(public x: number, public y: number) {}
+      matrixTransform() { return this; }
+    });
+    return async (x: number, y: number, ctrlKey = false) => {
+      const centre = plotCenter(grid, { x, y });
+      const svg = findView(root, n => n.props.class === 'terrain')!;
+      svg.props.onClick({ clientX: centre.x, clientY: centre.y, ctrlKey,
+        target: { closest: () => null }, currentTarget: { getScreenCTM: () => ({ inverse: () => ({}) }) } });
+      await flushView();
+    };
+  }
+  it.each(['build', 'items'])('switches plot type in one tap and keeps a single target for %s', async mode => {
+    const selection = ref<{ x: number; y: number }[]>([]);
+    const current = ref('map');
+    const map = { node_id: 1, items: [], cells: [{ x: 0, y: 1, state: 'discovered' },
+      { x: 0, y: 0, state: 'open' }, { x: 1, y: 0, state: 'open' }], can_expand: true, bounds };
+    const { root } = mount(WorldMap, () => ({ node, map, writable: true, command: mocks.runner, mode: current.value,
+      selection: selection.value, 'onUpdate:selection': (value: typeof selection.value) => { selection.value = value; } }));
+    await flushView();
+    const tap = taps(root);
+    await tap(-1, 0); await tap(1, 1);
+    expect(selection.value).toHaveLength(2);
+    await tap(0, 1);
+    expect(selection.value).toEqual([{ x: 0, y: 1 }]);
+    await tap(0, 1);
+    expect(selection.value).toEqual([]);
+    expect(findView(root, n => n.props.class === 'checks')).toBeUndefined();
+    await tap(0, 0); await tap(1, 0);
+    expect(selection.value).toHaveLength(2);
+    current.value = mode;
+    await flushView();
+    expect(selection.value).toEqual([{ x: 1, y: 0 }]);
+    await tap(0, 0); await tap(1, 0);
+    expect(selection.value).toEqual([{ x: 1, y: 0 }]);
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
   it.each([true, false])('uses the world commands for a group on the same board (owner %s)', async owned => {
     const selection = ref<{ x: number; y: number }[]>([]);
     const cells = ref<{ x: number; y: number; state: 'discovered' | 'open' }[]>([]);
     const root = mount(WorldMap, () => ({
       node: { ...node, owned_by_me: owned }, session: 1, writable: true, command: mocks.runner,
       selection: selection.value, 'onUpdate:selection': (value: typeof selection.value) => { selection.value = value; },
-      map: { node_id: 1, items: [], cells: cells.value, can_expand: true, bounds: { x: -1, y: -1, width: 3, height: 3 },
+      map: { node_id: 1, items: [], cells: cells.value, can_expand: true, bounds,
         equipment_cells: [{ x: 1, y: 1 }], exploration: { allowed: true, level: 1, elixir_quantity: 0, max_level_per_node: 3, reason: '' },
         pricing: { paid_cells: 0, base_price: '10.0000', next_price: '10.0000', curve: 'rings', bulk_minimum: 3, discount_bps: 500, max_quantity: 100, currency: 'Cr' } },
     })).root;
     await flushView();
     const button = (text: string) => findView(root, n => n.tag === 'button' && viewText(n).includes(text));
-    const board = findView(root, n => n.props.class?.includes('board'))!;
-    const move = async (key: string) => {
-      board.props.onKeydownCapture({ key, target: { closest: () => true }, preventDefault: vi.fn(), stopPropagation: vi.fn() });
-      await flushView();
-    };
-    expect(findView(root, n => n.props.class === 'terrain')).toBeDefined();
-    button('Несколько')!.props.onClick();
-    await flushView();
-    await move('ArrowRight');
-    await move('ArrowUp'); // equipment
-    await move('ArrowDown');
+    const tap = taps(root);
+    expect(button('Несколько')).toBeUndefined();
+    expect(findView(root, n => n.props.class?.includes('directory'))).toBeUndefined();
+    await tap(1, 0);
+    await tap(1, 1, true); // Equipment cannot be added to a group.
+    await tap(1, -1);
+    expect(findView(root, n => n.props.class === 'checks')!.children.filter(n => n.tag === 'g')).toHaveLength(2);
+    await tap(1, -1);
+    expect(selection.value).toEqual([{ x: 1, y: 0 }]);
+    await tap(1, -1);
     const expected = [{ x: 1, y: 0 }, { x: 1, y: -1 }];
     expect(selection.value).toEqual(expected);
     expect(mocks.runner.submit).not.toHaveBeenCalled();

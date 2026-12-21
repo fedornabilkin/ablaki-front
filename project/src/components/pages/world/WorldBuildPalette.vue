@@ -5,8 +5,7 @@ import WorldCatalogGrid from './WorldCatalogGrid.vue';
 
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
-import { computed, inject, onScopeDispose, ref, watch } from 'vue';
-import { mapViewKey } from './mapView';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { NAlert, NButton, NSkeleton } from 'naive-ui';
 import WorldHelpHint from './WorldHelpHint.vue';
 import { useWorldBudget } from '@/hooks/useWorldBudget';
@@ -21,7 +20,6 @@ import { useCampsiteCraft } from '@/hooks/useCampsiteCraft';
 import { formatDuration } from '@/entities/world/duration';
 const props = defineProps<{ node: WorldNode; map: WorldMapData | null; selection: MapPoint[]; owner: number; session: number; revision: number; writable: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
-const mapView = inject(mapViewKey, null);
 const choices = ref<Template[]>([]), project = ref<Build | null>(null), open = ref(false), error = ref(''), loading = ref(false), name = ref('');
 const search = ref(''), group = ref('all'), readyOnly = ref(false);
 const groups = [
@@ -82,7 +80,7 @@ section.build-palette(aria-label="Каталог построек")
       router-link(v-if="missingResources" :to="craftHref") Открыть крафт для недостающих ресурсов
   n-alert.placement-notice(v-if="placed" type="success" closable @close="placed = null")
     p Объект размещён. Карта обновлена, можно начинать строительство.
-    router-link(:to="mapView?.link(placed) ?? `/world/nodes/${placed}#map`") Перейти к строительству →
+    router-link(:to="`/world/nodes/${placed}#map`") Перейти к строительству →
   n-alert(closable v-if="error || runner.error.value" type="error") {{ error || runner.error.value }}
   n-button(:theme-overrides="worldActionButtonTheme" v-if="runner.pending.value && !runner.busy.value" @click="retry") Повторить запрос
   world-catalog-filters(v-model:search="search" v-model:group="group" v-model:ready="readyOnly" :groups="groups" :count="filteredChoices.length" :total="choices.length")

@@ -1,6 +1,14 @@
 import type { MapPoint } from './coordinates';
 import type { MapBounds, WorldMapData } from './types';
 
+export type MapPick = 'tap' | 'single' | 'toggle' | 'range' | 'extend';
+
+export function mapPick(event: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>): MapPick {
+  const additive = event.ctrlKey || event.metaKey;
+  if (event.shiftKey) return additive ? 'extend' : 'range';
+  return additive ? 'toggle' : 'tap';
+}
+
 export function withinMap(p: MapPoint, bounds: MapBounds): boolean {
   return p.x >= bounds.x && p.x < bounds.x + bounds.width && p.y >= bounds.y && p.y < bounds.y + bounds.height;
 }
