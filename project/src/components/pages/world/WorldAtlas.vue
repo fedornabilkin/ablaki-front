@@ -39,6 +39,13 @@ watch([active, gap], () => {
 const board = ref<InstanceType<typeof WorldMapBoard>>();
 // Only the original, still loaded tile can supply details and actions to the card.
 const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode }>();
+// A child and its parent can have the same coordinates. Never project the
+// cached selection onto a different level or use its actions there.
+const sceneMark = computed(() => {
+  const saved = mark.value;
+  if (!saved || !tiles.value.includes(saved.tile)) return;
+  if (campsite(saved.tile.node) || (!gap.value && saved.tile === active.value)) return saved;
+});
 const localMark = computed(() => !gap.value && mark.value?.tile === active.value ? mark.value : undefined);
 const selected = computed(() => localMark.value?.object);
 const selection = computed(() => localMark.value?.points ?? []);
@@ -156,11 +163,12 @@ function direction(tile: AtlasTile) {
 }
 const noop = () => {};
 function clear() { mark.value = undefined; }
-watch([active, gap, tiles], () => {
+watch([active, gap, tiles, geography], () => {
   const saved = mark.value;
   if (!saved) return;
-  // Only a camp object can stay marked across a seam. Never retain a placement preview.
-  if (!tiles.value.includes(saved.tile) || (!localMark.value && (!saved.object || !campsite(saved.tile.node)))) clear();
+  const loaded = space.value ? geography.value : tiles.value;
+  const remember = saved.object && (campsite(saved.tile.node) || campsite(saved.object));
+  if (remember ? !loaded.includes(saved.tile) : !localMark.value || !tiles.value.includes(saved.tile)) clear();
 }, { flush: 'sync' });
 function focusTile(id: number) {
   if (loading.value) return;
@@ -393,7 +401,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
         .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
           span.level(:title="mapTitle") {{ 'Уровень ' + (level + 1) }}
           button.clear-cell(v-if="cell && !selected && campsite(node)" type="button" @click="clear") Снять выбор
-          world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="mark?.points ?? selection" :selected-node="mark?.object" :can-add="false"
+          world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading" role="status") Загружаем карту…
