@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import WorldAtlas from '../src/components/pages/world/WorldAtlas.vue';
+import AtlasPlacement from '../src/components/pages/world/AtlasPlacement.vue';
 import { rowHeight, spacing } from '../src/entities/world/mapScene';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
@@ -28,6 +29,7 @@ vi.mock('../src/components/pages/world/WorldMapBoard.vue', async () => {
   } };
 });
 clientView(WorldAtlas, 'components/pages/world/WorldAtlas.vue');
+clientView(AtlasPlacement, 'components/pages/world/AtlasPlacement.vue');
 afterEach(() => vi.resetAllMocks());
 
 const bounds = { x: -2, y: -2, width: 5, height: 5 };
@@ -61,9 +63,9 @@ async function mount(allowed = true, writable = true) {
   });
   const { root, app } = mountView(WorldAtlas);
   const board = () => findView(root, n => n.props.class === 'probe')!.props;
-  const pan = async (x: number) => {
-    board().viewport({ track: true, zoom: 1, view: {
-      x: (x + .5) * spacing - 480, y: (x + .5) * rowHeight - 300, width: 960, height: 600,
+  const pan = async (x: number, zoom = 1) => {
+    board().viewport({ track: true, zoom, view: {
+      x: (x + .5) * spacing - 480 / zoom, y: (x + .5) * rowHeight - 300 / zoom, width: 960 / zoom, height: 600 / zoom,
     } });
     await flushView();
   };
@@ -103,6 +105,40 @@ it('keeps the scene mark but switches card, budget, build and storage controls a
   await pan(0);
   expect(board().selection).toEqual([]);
   expect(viewText(root)).not.toContain('К строительству');
+  app.unmount();
+});
+
+it('restores an object only on its own level after a zoom round trip, never a placement', async () => {
+  const { app, board, root, pan } = await mount();
+  board().selectMarker(shop);
+  await pan(0, .2);
+  expect(board().map.node_id).toBe(city.id);
+  expect(board().selectedNode).toBeUndefined();
+  expect(board().selection).toEqual([]);
+  expect(viewText(root)).not.toMatch(/Моя стройка|К строительству/);
+  await pan(0);
+  expect(board().selectedNode?.id).toBe(shop.id);
+  expect(viewText(root)).toContain('К строительству');
+  await pan(0, .2);
+  board().selectMarker(other);
+  await pan(5);
+  expect(board().selectedNode).toBeUndefined();
+  expect(board().selection).toEqual([]);
+  await pan(5, .2);
+  expect(board().selectedNode?.id).toBe(other.id);
+  expect(board().selection).toEqual([{ x: 1, y: 0 }]);
+  await pan(0);
+  expect(board().selectedNode).toBeUndefined();
+  expect(mocks.templates).not.toHaveBeenCalled();
+  mocks.templates.mockResolvedValue([]);
+  board().choose({ x: 1, y: 0 });
+  await flushView();
+  expect(board().selection).toHaveLength(1);
+  expect(mocks.templates.mock.calls).toEqual([[home.id]]);
+  await pan(0, .2);
+  await pan(0);
+  expect(board().selection).toEqual([]);
+  expect(mocks.templates.mock.calls).toEqual([[home.id]]);
   app.unmount();
 });
 

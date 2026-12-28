@@ -4,10 +4,13 @@ import { clientView, findView, flushView, mountView, viewText } from './helpers/
 import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
 import { plotCenter, buildMapScene, sceneIcon } from '../src/entities/world/mapScene';
 import { parseWorldNode } from '../src/services/api/world';
+import { atlasSpace, blend, type CameraFrame } from '../src/entities/world/atlasSpace';
 import PanMap from '../src/components/pages/world/PanMap.vue';
+import WorldRim from '../src/components/pages/world/WorldRim.vue';
 
 clientView(WorldMapScene, 'components/pages/world/WorldMapScene.vue');
 clientView(PanMap, 'components/pages/world/PanMap.vue');
+clientView(WorldRim, 'components/pages/world/WorldRim.vue');
 
 const camp = parseWorldNode({ id: 11, parent_id: 1, root_id: 1, type: 'PLOT', status: 'active', visibility: 'public',
   child_count: 2, name: 'Стоянка', revision: 1, coordinates: { x: 0, y: 1 }, details: {},
@@ -17,18 +20,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mountMap() {
+function mountMap(extra = {}) {
   const frames = new Map<number, FrameRequestCallback>();
   let id = 0;
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.set(++id, cb); return id; });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
-  function paint() {
+  function paint(now = 16) {
     const callbacks = Array.from(frames.values());
     frames.clear();
-    callbacks.forEach(cb => cb(16));
+    callbacks.forEach(cb => cb(now));
   }
   const { root, app } = mountView(PanMap, () => ({
-    label: 'Карта', area: { width: 1300, height: 900 }, focus: { x: 450, y: 360 },
+    label: 'Карта', area: { width: 1300, height: 900 }, focus: { x: 450, y: 360 }, ...extra,
   }));
   const pane = findView(root, n => n.props.class?.includes('pan-map'))!;
   pane.getBoundingClientRect = vi.fn(() => ({ left: 10, top: 20, width: 500, height: 400 }));
@@ -123,6 +126,42 @@ it('pans only with the active pointer, swallows drag clicks, then allows a fresh
   pane.props.onPointermove({ ...point, clientX: 175 });
   await flushView();
   expect(pane.props.class).not.toContain('dragging');
+  app.unmount();
+});
+
+it.each(['wheel', 'pinch'])('anchors %s to the rendered atlas even at fractional pane sizes', gesture => {
+  let resize!: () => void;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(fn: () => void) { resize = fn; }
+    observe() {}
+    disconnect() {}
+  });
+  const map = { x: -2, y: -2, width: 5, height: 5 };
+  const world = { ...camp, id: 1, type: 'WORLD' as const, map };
+  const space = atlasSpace([world, { ...camp, map }])!;
+  let frame!: CameraFrame;
+  const { pane, paint, app } = mountMap({ space, onViewport: (next: CameraFrame) => { frame = next; } });
+  const rect = { left: 10.5, top: 20.25, width: 298.8125, height: 304.375 };
+  Object.assign(pane, { clientWidth: 299, clientHeight: 304, getBoundingClientRect: () => rect });
+  resize();
+  const x = 180, y = 194, dx = gesture === 'pinch' ? 12 : 0;
+  if (gesture === 'wheel') {
+    pane.props.onWheel({ clientX: x, clientY: y, deltaY: -300, deltaMode: 0, preventDefault() {} });
+  } else {
+    const touch = (id: number, clientX: number) => ({
+      pointerId: id, pointerType: 'touch', isPrimary: id === 1, clientX, clientY: y, target: pane, button: 0,
+    });
+    pane.props.onPointerdown(touch(1, x - 15));
+    pane.props.onPointerdown(touch(2, x + 15));
+    pane.props.onPointermove(touch(1, x + dx - 75));
+    pane.props.onPointermove(touch(2, x + dx + 75));
+  }
+  paint(performance.now() + 200);
+  expect(blend(space, frame.zoom).active).toBe(space.entry + 1);
+  const targetX = 450 + x - rect.left - rect.width / 2;
+  const targetY = 360 + y - rect.top - rect.height / 2;
+  expect((targetX - frame.view.x) * frame.zoom).toBeCloseTo(x + dx - rect.left, 6);
+  expect((targetY - frame.view.y) * frame.zoom).toBeCloseTo(y - rect.top, 6);
   app.unmount();
 });
 

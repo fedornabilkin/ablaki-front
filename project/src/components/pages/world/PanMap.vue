@@ -124,14 +124,18 @@ function reveal(e: FocusEvent) {
   if (dx || dy) move(view.x + dx / (baseScale * zoom), view.y + dy / (baseScale * zoom));
 }
 function resize(initial?: { point: MapPoint; pivot: MapPoint }) {
-  const box = pane.value;
-  if (!box || !box.clientWidth || !box.clientHeight) return;
+  const paneEl = pane.value;
+  if (!paneEl) return;
+  // Match the fractional CSS pixels used by anchor(). Rounding the pane to
+  // clientWidth/Height magnifies a subpixel offset at every atlas level.
+  const box = props.space ? paneEl.getBoundingClientRect() : { width: paneEl.clientWidth, height: paneEl.clientHeight };
+  if (!box.width || !box.height) return;
   const old = view;
-  const across = Math.min(1, box.clientWidth / (props.minSpan || box.clientWidth));
+  const across = Math.min(1, box.width / (props.minSpan || box.width));
   baseScale = props.fitHeight
-    ? Math.min(across, box.clientHeight / props.fitHeight)
-    : Math.max(box.clientHeight / props.area.height, across);
-  const width = box.clientWidth / (baseScale * zoom), height = box.clientHeight / (baseScale * zoom);
+    ? Math.min(across, box.height / props.fitHeight)
+    : Math.max(box.height / props.area.height, across);
+  const width = box.width / (baseScale * zoom), height = box.height / (baseScale * zoom);
   view = { ...old, width, height };
   if (initial) move(initial.point.x - initial.pivot.x * width, initial.point.y - initial.pivot.y * height);
   else if (!old.width) center();
