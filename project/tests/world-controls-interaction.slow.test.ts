@@ -209,6 +209,39 @@ it('renders one plain-text row per event with a timestamp and an icon to change 
     expect(history.mock.lastCall?.[0]).toBe('personal');
   } finally { history.mockRestore(); }
 });
+it('shows only three recent camp events until expanded and keeps a single subscription across tabs', async () => {
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+  const items = [1, 2, 3, 4].map(cursor => ({ id: String(cursor), cursor, version: 1 as const,
+    server_time: cursor * 100, type: 'world.construction.finished', node_id: 4, node_name: 'Стройка ' + cursor }));
+  const history = vi.spyOn(activityApi, 'activityHistory').mockResolvedValue({
+    items, cursor: 4, next_cursor: 'older', reset: false, stream_enabled: false,
+  });
+  const compact = ref(true);
+  try {
+    const view = mount(WorldActivityPanel, () => ({ nodeId: 4, session: 1, owner: 7, compact: compact.value }));
+    await flushView();
+    const rows = () => findView(view.root, n => n.tag === 'ol')!.children.filter(n => n.tag === 'li');
+    const toggle = () => findView(view.root, n => n.props.class === 'activity-expand');
+    expect(rows()).toHaveLength(3);
+    expect(findView(rows()[0], n => n.tag === 'time')!.props.datetime).toBe(new Date(400000).toISOString());
+    expect(viewText(view.root)).not.toContain('Показать ещё');
+    toggle()!.props.onClick(); await flushView();
+    expect(rows()).toHaveLength(4);
+    expect(viewText(view.root)).toContain('Показать ещё');
+    toggle()!.props.onClick(); await flushView();
+    expect(rows()).toHaveLength(3);
+    compact.value = false; await flushView();
+    expect(rows()).toHaveLength(4);
+    expect(toggle()).toBeUndefined();
+    compact.value = true; await flushView();
+    expect(rows()).toHaveLength(3);
+    expect(history).toHaveBeenCalledTimes(1);
+    toggle()!.props.onClick(); await flushView();
+    await findView(view.root, n => n.props['aria-label'] === 'Личная хроника')!.props.onClick(); await flushView();
+    expect(history.mock.lastCall?.[0]).toBe('personal');
+    expect(rows()).toHaveLength(3);
+  } finally { history.mockRestore(); }
+});
 it('shows live public stories immediately and fades them only after a visible reading interval', async () => {
   vi.useFakeTimers();
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });

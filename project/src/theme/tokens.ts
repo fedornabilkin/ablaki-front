@@ -7,7 +7,7 @@ export const colors = {
   'input-border': '#626262',
   'primary-press': '#e66e00', 'primary-soft': 'rgba(255, 122, 0, 0.14)',
   text: '#ededed', 'text-muted': '#adadad', 'text-on-acc': '#1a1200',
-  success: '#ff9433', warning: '#ffbd80', error: '#ff7a00',
+  location: '#70dfb5', success: '#ff9433', warning: '#ffbd80', error: '#ff7a00',
 } as const;
 
 export function applyThemeTokens() {

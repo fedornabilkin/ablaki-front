@@ -189,6 +189,10 @@ const hasAtlasLayer = computed(() => {
   return parent && world.node && atlasLayer(parent, world.node);
 });
 const mapActive = computed(() => !game.value && ['map', 'build', 'items'].includes(activeView.value));
+const campScreen = computed(() => Boolean(mapActive.value && world.node && campsite(world.node)));
+const parentLink = computed(() => world.node?.parent_id && !(campScreen.value && world.breadcrumbs.at(-2)?.id === world.node.parent_id)
+  ? nodeLink(world.node.parent_id) : undefined);
+const campChronicle = ref<HTMLElement | null>(null);
 const mapMode = computed<'map' | 'build' | 'items'>(() => activeView.value === 'build' || activeView.value === 'items' ? activeView.value : 'map');
 const craftVisited = ref(false);
 watch([nodeId, session], () => { craftVisited.value = false; }, { flush: 'sync' });
@@ -275,16 +279,17 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   n-alert(closable v-else-if="!world.node" type="info") В этом мире пока нет опубликованных объектов.
   template(v-else)
     n-alert(closable v-if="world.error" type="error" role="alert") {{ world.error }}
-    world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? nodeLink(world.node.parent_id) : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
+    world-hero(:class="{ 'camp-hero': campScreen }" :title="world.node.label" :icon="nodeIcon" :parent-to="parentLink" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
       template(#title-action)
+        span.camp-here(v-if="campScreen && isHere") Вы здесь
         world-object-name-editor(v-if="world.node.owned_by_me && world.capabilities?.world_write" :key="owner + '.' + session + '.' + world.node.id" :node="world.node" :owner="owner" :session="session" @refresh="load(true)" @saved="changed([world.node.id, ...(world.node.parent_id ? [world.node.parent_id] : [])])")
-      world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="isHere" @click="userListOpen = true")
-      router-link(:to="'/world/atlas/' + world.node.id") Открыть атлас
+      world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="isHere && !campScreen" @click="userListOpen = true")
+      router-link(:to="'/world/atlas/' + world.node.id" :title="campScreen && hasAtlasLayer ? 'Соседние стоянки в атласе' : undefined") Открыть атлас
       router-link(to="/world/camp") Стоянки
-      span.world-node-reference(:aria-label="`${nodeKind} №${world.node.id}`")
+      span.world-node-reference(v-if="!campScreen" :aria-label="`${nodeKind} №${world.node.id}`")
         span.world-node-kind {{ nodeKind }} ·
         | №{{ world.node.id }}
-      font-awesome-icon(:icon="statusIcons[world.node.status] || 'question-circle'" :title="statuses[world.node.status] || world.node.status" :aria-label="statuses[world.node.status] || world.node.status")
+      font-awesome-icon(v-if="!campScreen || world.node.status !== 'active'" :icon="statusIcons[world.node.status] || 'question-circle'" :title="statuses[world.node.status] || world.node.status" :aria-label="statuses[world.node.status] || world.node.status")
       font-awesome-icon(:icon="world.node.visibility === 'private' ? 'lock' : 'globe'" :title="world.node.visibility === 'private' ? 'Личная территория' : 'Открытая территория'")
       font-awesome-icon(v-if="world.node.details.is_lodging" icon="bed" title="Ваш ночлег" aria-label="Ваш ночлег")
       template(#actions)
@@ -301,7 +306,7 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
     world-ground(v-if="owner && presence.groundEnabled.value && world.capabilities?.storage_v2 && presence.current.value?.node_id === world.node.id" :key="owner + ':' + world.node.id" :node-id="world.node.id" :owner="owner" :session="session" @changed="changed([world.node.id])")
     world-start-panel(:node="world.node" :writable="Boolean(world.capabilities?.world_write)" :owner="owner" :session="session" :revision="world.dataRevision" @changed="changed([world.node.id])")
     .world-object-tabs
-      world-action-bar.world-mode-nav(label="Разделы мира" :items="objectActions")
+      world-action-bar.world-mode-nav(:class="{ 'camp-modes': campScreen }" :show-labels="campScreen" label="Разделы мира" :items="objectActions")
         world-next-goal(v-if="owner" v-bind="progressSnapshot")
         .world-map-tools(v-show="mapActive")
           n-button.world-refresh(size="small" :loading="world.loading" :disabled="world.loading || commandBusy || !!pendingCommand" title="Обновить карту и данные объекта" aria-label="Обновить" @click="changed([world.node.id])")
@@ -315,11 +320,15 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
         world-travel-notice(v-else-if="isCasino" :node-id="world.node.id" :session="session" message="Для игры дойдите до казино.")
         p(v-else role="alert") Игры доступны в казино на стоянке бота.
       section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
-        nav.atlas-links(v-if="activeView === 'map' && !world.loading && (innerPair || hasAtlasLayer)" aria-label="Соседние карты")
+        nav.atlas-links(v-if="!campScreen && activeView === 'map' && !world.loading && (innerPair || hasAtlasLayer)" aria-label="Соседние карты")
           router-link(v-if="hasAtlasLayer" :to="'/world/atlas/' + world.node.id") {{ campsite(world.node) ? 'Соседние стоянки в атласе' : 'Соседние участки в атласе' }}
           router-link(v-if="innerPair" :to="innerPair.to") Показать границу · {{ innerPair.label }}
         .world-children
-          world-map(:mode="mapMode" :can-build="views.includes('build')" :can-place="views.includes('items')" :presence="presence.counts.value" :location-id="presence.current.value?.node_id" :active="mapActive" :working-node-id="activeWork?.node_id" v-model:selection="mapSelection" :node="world.node" :map="world.map" :session="session" :refreshing="world.loading || !!world.error" :writable="Boolean(world.capabilities?.world_write)" :command="command" @changed="changed" @change-mode="changeMode")
+          world-map(:camp-screen="campScreen" :mode="mapMode" :can-build="views.includes('build')" :can-place="views.includes('items')" :presence="presence.counts.value" :location-id="presence.current.value?.node_id" :active="mapActive" :working-node-id="activeWork?.node_id" v-model:selection="mapSelection" :node="world.node" :map="world.map" :session="session" :refreshing="world.loading || !!world.error" :writable="Boolean(world.capabilities?.world_write)" :command="command" @changed="changed" @change-mode="changeMode")
+            template(#map-links v-if="campScreen && activeView === 'map' && innerPair && !world.loading")
+              router-link.camp-edge(:to="innerPair.to") Показать границу · {{ innerPair.label }}
+            template(#placement)
+              div(v-if="campScreen && owner" ref="campChronicle")
             template(#information)
               world-build-panel(v-if="(world.node.status === 'constructing' || world.node.details.repair_active || world.node.details.last_build_id) && world.capabilities?.world_write" :active="mapActive" :node-id="world.node.id" :revision="world.dataRevision" :session="session" :owner="owner" @changed="changed([world.node.id])")
               world-repair-panel(v-if="!mapSelection.length" :node="world.node" :owner="owner" :session="session" :writable="Boolean(world.capabilities?.world_write)" @changed="changed([world.node.id])")
@@ -346,10 +355,21 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
           world-finance-policy.world-finance-card(v-if="world.node.permissions.administer" :node-id="world.node.id" :session="session" :writable="Boolean(world.capabilities?.world_write)" :command="command")
         p(v-else) Финансовые данные доступны владельцу объекта.
 
-    world-activity-panel(v-if="world.node && owner" :node-id="world.node.id" :world="world.node.type === 'WORLD'" :session="session" :owner="owner")
+    //- Keep one feed, its cursor and its socket subscription when switching tabs.
+    teleport(v-if="world.node && owner" :to="campChronicle" :disabled="!campChronicle")
+      world-activity-panel(:compact="campScreen" :node-id="world.node.id" :world="world.node.type === 'WORLD'" :session="session" :owner="owner")
 </template>
 
 <style scoped>
+.camp-hero { gap: .25rem .75rem; padding: 0; border: 0; background: none; }
+.camp-hero :deep(.world-hero-surface__heading) { gap: 0 1rem; }
+.camp-hero :deep(.world-hero-surface__icon) { display: none; }
+.camp-hero :deep(h1) { font-size: clamp(1.35rem, 3vw, 2rem); }
+.camp-hero :deep(.world-hero-surface__meta) { gap: .75rem; font-size: .85rem; }
+.camp-hero :deep(.world-hero-surface__meta a), .camp-edge { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.camp-here { display: inline-flex; align-items: center; gap: .45rem; color: var(--location); font-size: .85rem; font-weight: 600; }
+.camp-here::before { content: ''; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
+.camp-edge { justify-self: start; font-size: .875rem; overflow-wrap: anywhere; }
 .country-links { display: flex; flex-wrap: wrap; gap: .5rem; }
 .country-links a { display: flex; align-items: center; gap: .5rem; min-height: 44px; padding-inline: .85rem; border-radius: var(--control-radius); background: var(--primary-soft); overflow-wrap: anywhere; }
 .work-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
@@ -379,6 +399,11 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   .world-mode-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
   .world-map-tools { display: contents; }
   .world-mode-nav :deep(.next-goal-button), .world-mode-nav :deep(.map-info) { width: 100%; }
+}
+@media(min-width: 23rem) and (max-width: 47.99rem) {
+  .camp-modes { display: flex; gap: .25rem; }
+  .camp-modes .world-map-tools { display: flex; gap: .25rem; }
+  .camp-modes :deep(.next-goal-button), .camp-modes :deep(.map-info) { width: 2.75rem; }
 }
 @media(min-width: 48rem) {
   .world-content-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); }

@@ -1,16 +1,22 @@
 <script setup lang="ts">
 import AppTextHint from '@/components/AppTextHint.vue';
-import { computed, onMounted, onBeforeUnmount, ref, watchPostEffect, type ObjectDirective } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, watch, watchPostEffect, type ObjectDirective } from 'vue';
 import { NButton, NAlert, NSpin } from 'naive-ui';
 import { useWorldActivity } from '@/hooks/useWorldActivity';
 import type { ActivityScope } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
 
-const props = defineProps<{ nodeId?: number; world?: boolean; publicFeed?: boolean; session: number; owner?: number }>();
+const props = defineProps<{ nodeId?: number; world?: boolean; publicFeed?: boolean; compact?: boolean; session: number; owner?: number }>();
 const personal = ref(false);
 const title = computed(() => personal.value ? 'Личная хроника' : props.world || props.publicFeed ? 'Хроника мира' : 'Хроника объекта');
 const scope = computed<ActivityScope>(() => props.publicFeed ? 'chronicle' : personal.value ? 'personal' : props.world ? 'world' : 'object');
 const { items, freshIds, next, loading, error, more, markSeen, reload } = useWorldActivity(scope, computed(() => props.nodeId ?? null), computed(() => props.session), computed(() => props.owner ?? 0));
+const expanded = ref(false);
+watch([scope, () => props.nodeId, () => props.session, () => props.owner], () => { expanded.value = false; });
+const collapsible = computed(() => props.compact && (items.value.length > 3 || !!next.value));
+const collapsed = computed(() => collapsible.value && !expanded.value);
+const rows = computed(() => collapsed.value ? items.value.slice(0, 3) : items.value);
+const time = (value: number) => new Date(value * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const toggleLabel = computed(() => personal.value ? (props.world ? 'К хронике мира' : 'К хронике объекта') : 'Личная хроника');
 const date = (value: number) => new Date(value * 1000).toLocaleString('ru-RU');
 
@@ -79,11 +85,12 @@ onBeforeUnmount(() => {
 });
 </script>
 <template lang="pug">
-section.world-activity(:aria-label="title")
+section.world-activity(:class="{ compact }" :aria-label="title")
   header
     h2.section-title
       font-awesome-icon(:icon="personal ? 'user' : 'scroll'" aria-hidden="true")
-      | {{ title }}
+      | {{ compact && !personal ? 'Хроника' : title }}
+    button.activity-expand(v-if="collapsible" type="button" :aria-expanded="expanded" @click="expanded = !expanded") {{ expanded ? 'Свернуть' : 'Все' }}
     n-button(v-if="!publicFeed" size="small" quaternary :aria-label="toggleLabel" :title="toggleLabel" :aria-pressed="personal" @click="personal = !personal")
       template(#icon)
         font-awesome-icon(:icon="personal ? 'scroll' : 'user'" aria-hidden="true")
@@ -92,16 +99,24 @@ section.world-activity(:aria-label="title")
   n-spin(v-if="loading && !items.length")
   p(v-else-if="!items.length && !error") Здесь пока нет событий.
   ol(ref="list" :class="{ scrollable: publicFeed }" :style="{ maxHeight: listHeight }" :tabindex="listHeight ? 0 : undefined")
-    li(v-for="item in items" :key="item.id" :class="{ 'is-new': freshIds.has(item.id) }")
+    li(v-for="item in rows" :key="item.id" :class="{ 'is-new': freshIds.has(item.id) }")
       app-text-hint(:label="date(item.server_time)" v-slot="{ events }")
         time.event-time(v-new-entry="freshIds.has(item.id) && item.id" tabindex="0" :datetime="new Date(item.server_time * 1000).toISOString()" :aria-label="date(item.server_time)" v-on="events")
-          font-awesome-icon(icon="clock" aria-hidden="true")
+          template(v-if="compact") {{ time(item.server_time) }}
+          font-awesome-icon(v-else icon="clock" aria-hidden="true")
       span.event-story {{ narrateActivity(item) }}
-  n-button(v-if="next" :loading="loading" @click="more") Показать ещё
+  n-button(v-if="next && !collapsed" :loading="loading" @click="more") Показать ещё
 </template>
 <style scoped>
 .world-activity { min-width: 0; padding: 0 var(--panel-inset) .25rem; border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--bg-surface); }
 header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem var(--panel-inset); margin-inline: calc(-1 * var(--panel-inset)); border-bottom: 1px solid var(--border); }
+.compact header { flex-wrap: wrap; gap: .25rem; padding-block: .2rem; }
+.compact h2 { margin-right: auto; }
+.activity-expand { border: 0; border-radius: var(--control-radius); color: var(--primary); background: transparent; padding: 0 .45rem; font: inherit; font-size: .875rem; min-width: 2.75rem; min-height: 2.75rem; cursor: pointer; }
+.activity-expand:hover { background: var(--primary-soft); }
+.compact ol > li { grid-template-columns: minmax(0, 1fr) auto; }
+.compact .event-story { grid-row: 1; grid-column: 1; }
+.compact .event-time { grid-column: 2; grid-row: 1; font-variant-numeric: tabular-nums; }
 ol.scrollable { overflow-y: auto; }
 ol { list-style: none; padding: 0; margin: 0; }
 ol > li { display: grid; grid-template-columns: 1.125rem minmax(0, 1fr); align-items: baseline; gap: .75rem; padding-block: var(--row-inset); transition: background-color .7s ease-out; }

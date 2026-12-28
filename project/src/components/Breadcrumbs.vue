@@ -5,6 +5,7 @@ import { useStore } from 'vuex';
 import { breadcrumbs } from '@/services/breadcrumbs';
 import { useWorldStore } from '@/store/world';
 import { loadWorldPath } from '@/services/api/world';
+import { campsite } from '@/entities/world/campAtlas';
 import type { WorldNode } from '@/entities/world/types';
 import { workspaceSections, workspaceNode } from '@/entities/world/workspaceNavigation';
 const route = useRoute();
@@ -36,7 +37,7 @@ const items = computed(() => {
 });
 </script>
 <template lang="pug">
-nav.breadcrumbs.container(v-if="items.length > 1" :class="{ 'breadcrumbs--world': worldSection }" aria-label="Хлебные крошки")
+nav.breadcrumbs.container(v-if="items.length > 1" :class="{ 'breadcrumbs--world': worldSection, 'camp-path': nodePage && world.node && campsite(world.node) }" aria-label="Хлебные крошки")
   ol
     li(v-for="(item, index) in items" :key="index")
       font-awesome-icon.separator(v-if="index" icon="chevron-right" aria-hidden="true")
@@ -53,5 +54,11 @@ li { display: inline-flex; align-items: center; gap: .45rem; min-width: 0; max-w
 li a { display: inline-block; max-width: 24ch; padding-block: .4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .separator { flex: none; font-size: .5rem; opacity: .7; }
 .separator, [aria-current] { color: var(--text-muted); }
+@media(max-width: 47.99rem) {
+  .camp-path { padding-top: .25rem; }
+  .camp-path li:not(:nth-last-child(2)), .camp-path .separator { display: none; }
+  .camp-path a { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem; max-width: 100%; white-space: normal; }
+  .camp-path a::before { content: '←'; }
+}
 @media(min-width: 64rem) { .breadcrumbs { padding-top: .85rem; } ol { font-size: .8125rem; } }
 </style>

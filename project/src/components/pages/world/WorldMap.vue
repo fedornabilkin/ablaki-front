@@ -29,7 +29,8 @@ import WorldPanel from './WorldPanel.vue';
 import { useStore } from 'vuex';
 import { useRouter } from 'vue-router';
 
-const props = withDefaults(defineProps<{ node: WorldNode; map: WorldMapData | null; writable: boolean; refreshing?: boolean; command: WorldCommandRunner; selection?: MapPoint[]; session?: number; workingNodeId?: number | null; active?: boolean; presence?: Record<number, number>; locationId?: number | null; mode?: 'map' | 'build' | 'items'; canBuild?: boolean; canPlace?: boolean }>(), { active: true, mode: 'map' });
+const props = withDefaults(defineProps<{
+  campScreen?: boolean; node: WorldNode; map: WorldMapData | null; writable: boolean; refreshing?: boolean; command: WorldCommandRunner; selection?: MapPoint[]; session?: number; workingNodeId?: number | null; active?: boolean; presence?: Record<number, number>; locationId?: number | null; mode?: 'map' | 'build' | 'items'; canBuild?: boolean; canPlace?: boolean }>(), { active: true, mode: 'map' });
 const emit = defineEmits<{ 'update:selection': [MapPoint[]]; changed: [ids: number[]]; 'change-mode': [mode: 'map' | 'build' | 'items'] }>();
 const auth = useStore(), owner = computed(() => Number(auth.getters['auth/user']?.id ?? 0));
 const router = useRouter();
@@ -294,11 +295,15 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 </script>
 
 <template lang="pug">
-.world-map-layout
+.world-map-layout(:class="{ 'camp-layout': campScreen }")
   .world-map-main
     .world-map-window(v-if="map")
-      .world-map-owner(v-if="node.owner?.user" role="group" aria-label="Владелец карты")
-        user-avatar(:user="node.owner.user" :size="30" :show-rating="false")
+      .map-heading(v-if="campScreen || node.owner?.user")
+        h2.section-title(v-if="campScreen")
+          font-awesome-icon(icon="map" aria-hidden="true")
+          | Карта стоянки
+        .world-map-owner(v-if="node.owner?.user" role="group" aria-label="Владелец карты")
+          user-avatar(:user="node.owner.user" :size="30" :show-rating="false")
       .map-opening-indicator(v-if="openingNode !== null" role="status" aria-live="polite" aria-busy="true")
         n-spin(size="small")
         span Открываем объект…
@@ -306,6 +311,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
         :can-add="!!selectionKind && selected.length < (map.pricing?.max_quantity ?? 100)" :presence="presence" :location-id="locationId"
         :choose="choose" :select-marker="selectMarker" :select-area="selectArea" :clear-selection="clearSelection" :show-actions="showActions" :open-node="openNode" :drop-seed="dropSeed" :cell-price="cellPrice" :can-explore-cell="canExploreCell" :occupied="occupied" :equipment="equipment")
     world-action-bar.world-map-shortcuts(:items="shortcuts" label="Действия с картой" @select="shortcut")
+    slot(name="map-links")
   .world-map-side
     world-panel.world-map-inspector(as="aside" aria-live="polite")
       slot(name="information")
@@ -315,6 +321,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
       section.map-cell-information(ref="inspector")
         button.world-inspector-close(v-if="selected.length" type="button" aria-label="Снять выделение" @click="clearSelection") ×
         template(v-if="selectedNode")
+          span.world-map-kicker(v-if="campScreen") Выбрано на карте
           h3.world-selected-heading
             font-awesome-icon(:icon="worldMapIcon(selectedNode)" :title="nodeLabels[selectedNode.type]" aria-hidden="true")
             span {{ selectedNode.label }}
@@ -372,6 +379,14 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
 
 <style scoped>
 .map-cultivation { padding-top: .75rem; border-top: 1px solid var(--border); }.map-predecessor-notice { font-size: .8rem; color: var(--text-muted); }
+.map-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; }
+.camp-layout .world-map-window { border: 1px solid var(--border); border-radius: var(--panel-radius); padding-bottom: .65rem; background: var(--bg-surface); }
+.camp-layout .map-heading { padding: .65rem var(--panel-inset) 0; }
+.camp-layout .map-cell-information:has(.world-selected-heading) .world-map-kicker { padding-right: 5.5rem; text-transform: uppercase; font-size: .75rem; letter-spacing: .05em; }
+.camp-layout .world-selected-heading { padding-right: 0; min-height: 0; overflow-wrap: anywhere; font-size: 1.125rem; }
+.camp-layout .world-selected-heading svg { color: var(--primary); }
+.camp-layout .world-map-open { justify-self: stretch; background: var(--primary); color: var(--text-on-acc); font-weight: 700; }
+.camp-layout .world-map-open:hover { background: var(--primary-hover); }
 .world-map-owner { justify-self: start; font-size: .8125rem; }
 .world-map-window { position: relative; display: grid; gap: .5rem; min-width: 0; }
 .map-opening-indicator { position: absolute; z-index: 2; top: .65rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; padding: .6rem .9rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); color: var(--text); box-shadow: 0 4px 16px #0003; white-space: nowrap; pointer-events: none; }

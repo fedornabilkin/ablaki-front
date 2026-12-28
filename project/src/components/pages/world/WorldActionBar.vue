@@ -10,7 +10,7 @@ export interface WorldAction {
   active?: boolean;
   disabled?: boolean;
 }
-defineProps<{ label: string; items: readonly WorldAction[] }>();
+defineProps<{ label: string; items: readonly WorldAction[]; showLabels?: boolean }>();
 const emit = defineEmits<{ select: [id: string] }>();
 </script>
 <template lang="pug">
@@ -18,8 +18,10 @@ const emit = defineEmits<{ select: [id: string] }>();
   template(v-for="item in items" :key="item.id")
     router-link.world-toolbar-action(v-if="item.to" :to="item.to" active-class="" exact-active-class="" :class="{ active: item.active }" :aria-label="item.label" :title="item.hint || item.label" :aria-current="item.active ? 'page' : undefined")
       font-awesome-icon(:icon="item.icon" aria-hidden="true")
+      span.action-label(v-if="showLabels") {{ item.label }}
     button.world-toolbar-action(v-else type="button" :disabled="item.disabled" :class="{ active: item.active }" :aria-label="item.label" :title="item.hint || item.label" :aria-pressed="item.active" @click="emit('select', item.id)")
       font-awesome-icon(:icon="item.icon" aria-hidden="true")
+      span.action-label(v-if="showLabels") {{ item.label }}
   slot
 </template>
 <style scoped>
@@ -29,6 +31,7 @@ const emit = defineEmits<{ select: [id: string] }>();
 .world-toolbar-action:hover:not(:disabled), .world-toolbar-action.active { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); background: var(--primary-soft); }
 .world-toolbar-action:disabled { cursor: default; opacity: .45; }
 .world-toolbar-action:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media(max-width: 47.99rem) { .action-label { display: none; } }
 @media(max-width: 23rem) { .world-action-bar { gap: .25rem; } }
 @media(prefers-reduced-motion: reduce) { .world-toolbar-action { transition: none; } }
 </style>
