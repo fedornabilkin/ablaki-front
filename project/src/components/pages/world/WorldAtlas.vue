@@ -12,7 +12,7 @@ import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import WorldMapBoard from './WorldMapBoard.vue';
 
 const route = useRoute(), router = useRouter(), auth = useStore();
-const { tiles, active, bounds, sceneMap, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
+const { tiles, active, bounds, sceneMap, gap, context, hold, levels, space, viewport, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
@@ -22,7 +22,7 @@ const loading = ref(false), error = ref('');
 // A shorter object list must not clamp the page scroll while changing levels.
 const container = ref<HTMLElement>();
 const minimum = ref(0);
-watch(active, () => {
+watch([active, gap], () => {
   const box = container.value?.getBoundingClientRect();
   if (box && box.top < 0) minimum.value = Math.ceil(window.innerHeight - box.top);
 });
@@ -47,8 +47,12 @@ function direction(tile: AtlasTile) {
 }
 const noop = () => {};
 function clear() { selected.value = undefined; selection.value = []; }
+watch([active, gap], clear, { flush: 'sync' });
 function focusTile(id: number) {
-  if (loading.value || active.value?.node.id === id) return;
+  if (loading.value) return;
+  hold();
+  gap.value = false;
+  if (active.value?.node.id === id) return;
   const tile = tiles.value.find(t => t.node.id === id);
   if (tile) { clear(); active.value = tile; }
 }
@@ -60,7 +64,7 @@ function centre(tile: AtlasTile) {
 }
 const adjoining = computed(() => {
   const tile = active.value;
-  return tile ? tiles.value.filter(t => shareSide(t.node, tile.node)) : [];
+  return tile && !gap.value ? tiles.value.filter(t => sharedEdge(tile, t) && (space.value || shareSide(t.node, tile.node))) : [];
 });
 const chosen = ref<number>();
 const neighbour = computed(() => adjoining.value.find(t => t.node.id === chosen.value) ?? adjoining.value[0]);
@@ -115,6 +119,7 @@ function visit(id: number, pivot?: MapPoint) {
   if (loading.value || !node.value) return;
   const tile = tiles.value.find(t => t.node.id === id);
   if (tile) { centre(tile); return; }
+  if (Number(route.params.id) === id && !route.query?.edge) { void load(); return; }
   transition = { from: node.value.id, to: id, pivot };
   void router.push('/world/atlas/' + id);
 }
@@ -174,43 +179,48 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }")
   template(v-if="node && map && map.bounds && screen?.navigation && bounds && sceneMap")
     header
       .context
-        span.kicker {{ kind(node) }} · {{ map.bounds.width }} × {{ map.bounds.height }} {{ node.is_here ? '· Вы здесь' : '' }}
-        h1 {{ node.label }}
+        span.kicker(v-if="!gap") {{ kind(node) }} · {{ map.bounds.width }} × {{ map.bounds.height }} {{ node.is_here ? '· Вы здесь' : '' }}
+        span.kicker(v-else) Обзор мира
+        h1 {{ gap ? (context.at(-1)?.label || 'Мир') + ' · Неизученная территория' : node.label }}
       .layouts(role="group" aria-label="Доступные стоянки")
-        button(v-for="camp in screen.camps" :key="camp.id" :aria-pressed="node.id === camp.id" :title="camp.label" @click="visit(camp.id)") {{ camp.mine ? 'Моя · ' + camp.label : camp.npc ? 'Стоянка бота' : camp.label }}
+        button(v-for="camp in screen.camps" :key="camp.id" :aria-pressed="!gap && node.id === camp.id" :title="camp.label" @click="visit(camp.id)") {{ camp.mine ? 'Моя · ' + camp.label : camp.npc ? 'Стоянка бота' : camp.label }}
         button(aria-label="Обновить карту" title="Обновить карту" @click="load(true)")
           font-awesome-icon(icon="rotate")
     nav.trail(aria-label="Уровни карты")
-      template(v-for="(n, i) in screen.navigation.breadcrumbs" :key="n.id")
+      template(v-for="(n, i) in (gap ? context : screen.navigation.breadcrumbs)" :key="n.id")
         span(v-if="i" aria-hidden="true") ›
-        button(v-if="n.id !== node.id" @click="visit(n.id)") {{ n.label }}
+        button(v-if="gap || n.id !== node.id" @click="visit(n.id)") {{ n.label }}
         strong(v-else aria-current="page") {{ n.label }}
     p(v-if="!route.params.id && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
-    p.warning(v-if="issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
     .layout
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
-        world-map-board(ref="board" overview single :tiles="tiles" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
+        world-map-board(:key="space?.entry" ref="board" overview single :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
           :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
           :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
         span.progress(v-if="loading" role="status") Загружаем карту…
         .failed(v-if="error" role="alert")
           span {{ error }}
           button(@click="load()") Повторить
+        p.warning(v-if="!gap && issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
         p.help(v-if="searching" role="status") Ищем соседние карты…
         .neighbours(v-if="tiles.length > 1" role="group" aria-label="Объекты на общей карте")
-          button(v-for="t in tiles" :key="t.node.id" :aria-pressed="t.node.id === node.id" @click="centre(t)")
+          button(v-for="t in tiles" :key="t.node.id" :aria-pressed="!gap && t.node.id === node.id" @click="centre(t)")
             font-awesome-icon(v-if="t !== active" icon="arrow-right" aria-hidden="true" :style="{ transform: direction(t) }")
             | {{ t.node.label }}
-        .edges(v-if="active && neighbour")
+        .edges(v-if="!gap && active && neighbour")
           button(@click="showBoundary(active, neighbour)") Показать границу
           select(v-if="adjoining.length > 1" aria-label="Соседняя карта" :value="neighbour.node.id" @change="chooseEdge")
             option(v-for="t in adjoining" :key="t.node.id" :value="t.node.id") {{ t.node.label }}
           span(v-else) {{ neighbour.node.label }}
         p.help(v-if="status" role="status") {{ status }}
-        router-link.pair(v-if="otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
-        router-link.pair(v-if="innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
+        router-link.pair(v-if="!gap && otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
+        router-link.pair(v-if="!gap && innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
       aside
-        section.card(aria-live="polite")
+        section.card(v-if="gap" aria-live="polite")
+          h2 {{ searching ? 'Загружаем участок…' : 'Нет открытого объекта' }}
+          p Эта часть сетки доступна для осмотра. Двигайте карту дальше или отдалите её, чтобы увидеть окрестности.
+          button(@click="load()") Вернуться к исходному объекту
+        section.card(v-else aria-live="polite")
           .meta
             span.kicker {{ selected ? kind(selected) : cell ? 'Ячейка' : 'Обзор' }}
             span(v-if="cell") {{ cell.x }}, {{ cell.y }}
@@ -224,13 +234,13 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }")
           button.primary(v-if="selected && accessible(selected)" @click="open(selected)") Приблизить →
           router-link(v-if="!selected || accessible(selected)" :to="'/world/nodes/' + (selected ?? node).id") К действиям в объекте
           button(v-if="node.parent_id" @click="visit(node.parent_id)") ← На уровень выше
-        section.objects(v-if="map.items.length")
+        section.objects(v-if="!gap && map.items.length")
           h3 На карте
           button(v-for="n in map.items" :key="n.id" :aria-pressed="selected?.id === n.id" @click="locate(n)")
             font-awesome-icon(:icon="sceneIcon(n)")
             | {{ n.label }}
             span {{ n.coordinates.x }}, {{ n.coordinates.y }}
-        p.help Перетащите карту мышью или пальцем. Приближайте колесом или двумя пальцами над объектом. От 180% откроется объект, при 65% и ниже — родитель.
+        p.help Перетащите карту мышью или пальцем. Приближайте колесом или двумя пальцами над объектом. Пустые клетки можно пересекать. Осмотр не перемещает персонажа.
 </template>
 
 <style scoped>

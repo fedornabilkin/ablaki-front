@@ -13,13 +13,14 @@ export function limitView(area: Area, view: View): View {
 
 // Anchors are fractions of the viewport, independent of screen size and pixel density.
 // The point under the cursor (or initial pinch centre) follows the moving anchor.
-export function zoomView(area: Area, view: View, factor: number, from: MapPoint, to = from): View {
+export function zoomView(area: Area, view: View, factor: number, from: MapPoint, to = from, limit?: (v: View) => View): View {
   const width = view.width / factor, height = view.height / factor;
-  return limitView(area, {
+  const moved = {
     x: view.x + from.x * view.width - to.x * width,
     y: view.y + from.y * view.height - to.y * height,
     width, height,
-  });
+  };
+  return limit ? limit(moved) : limitView(area, moved);
 }
 
 export interface MapLayer { bounds: View; scale: number }
@@ -132,7 +133,7 @@ export function markerDetails(node: WorldNode, parent: WorldNode, presence: Reco
 function project({ x, y }: MapPoint): MapPoint {
   return { x: x + y, y: y - x };
 }
-export function buildMapScene(items: WorldNode[], ground: WorldMapData['cells'] = [], bounds?: MapBounds) {
+export function buildMapScene(items: WorldNode[], ground: WorldMapData['cells'] = [], bounds?: MapBounds, fixedOrigin?: { minX: number; maxY: number }) {
   // The world API has already projected the selected branch into map.items.
   // Leave two cells around the outermost buildings for moving the camera.
   const nodes = items.filter(node => node.status !== 'archived');
@@ -157,7 +158,7 @@ export function buildMapScene(items: WorldNode[], ground: WorldMapData['cells'] 
   const span = (range: number, min: number) => Math.max(min, range + 5);
   const columns = span(right - left, 9), rows = span(top - bottom, 9);
   const area = { width: columns * spacing, height: rows * rowHeight };
-  const origin = { minX: left - Math.floor((columns - (right - left)) / 2), maxY: top + Math.floor((rows - (top - bottom)) / 2) };
+  const origin = fixedOrigin ?? { minX: left - Math.floor((columns - (right - left)) / 2), maxY: top + Math.floor((rows - (top - bottom)) / 2) };
   const markers = new Map<string, Marker>();
   const entries = nodes.map(node => {
     const { x, y } = worldToPixel(project(node.coordinates), origin, 1);
@@ -168,7 +169,7 @@ export function buildMapScene(items: WorldNode[], ground: WorldMapData['cells'] 
     return { node, marker };
   });
   const first = entries.find(e => e.node.is_here) ?? entries.find(e => e.node.owned_by_me) ?? entries[0];
-  return { area, entries, markers, first, grid: { origin, states, bounds, regions: undefined as MapBounds[] | undefined } };
+  return { area, entries, markers, first, grid: { origin, states, bounds, continuous: !!fixedOrigin, regions: undefined as MapBounds[] | undefined } };
 }
 
 export type PlotGrid = ReturnType<typeof buildMapScene>['grid'];
@@ -209,7 +210,7 @@ export function plotOutline(start: MapPoint, end: MapPoint) {
 export const diamond = `m0 -${rowHeight}l${spacing} ${rowHeight} -${spacing} ${rowHeight} -${spacing} -${rowHeight}Z`;
 
 export function plotPaths(grid: PlotGrid, view: View, offset: MapPoint) {
-  const paths = { open: '', discovered: '', closed: '', edges: '', cells: [] as { cell: MapPoint; x: number; y: number; state: PlotState }[] };
+  const paths = { unknown: '', blocks: '', open: '', discovered: '', closed: '', edges: '', cells: [] as { cell: MapPoint; x: number; y: number; state: PlotState }[] };
   const bounds = grid.bounds;
   // Only enumerate the cached viewport, not the full rectangular world.
   for (let row = Math.floor(view.y / rowHeight - .5); row < (view.y + view.height) / rowHeight + .5; row++) {
@@ -219,8 +220,15 @@ export function plotPaths(grid: PlotGrid, view: View, offset: MapPoint) {
       if ((sum - difference) % 2 !== 0) continue;
       const cell = { x: (sum - difference) / 2, y: (sum + difference) / 2 };
       const state = plotState(grid, cell);
-      if (!state) continue;
       const x = (col + .5) * spacing - offset.x, y = (row + .5) * rowHeight - offset.y;
+      if (!state) {
+        if (grid.continuous && bounds && withinMap(cell, bounds)) {
+          paths.unknown += `M${x} ${y}${diamond}`;
+          if ((cell.x + 2) % 5 === 0) paths.blocks += `M${x - spacing} ${y}l${spacing} -${rowHeight}`;
+          if ((cell.y - 2) % 5 === 0) paths.blocks += `M${x} ${y - rowHeight}l${spacing} ${rowHeight}`;
+        }
+        continue;
+      }
       paths[state] += `M${x} ${y}${diamond}`;
       paths.cells.push({ cell, x, y, state });
       // Draw a shared dashed edge once. Overlapping reversed dashes turn solid

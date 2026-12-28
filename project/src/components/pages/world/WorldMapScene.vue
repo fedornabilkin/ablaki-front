@@ -4,20 +4,23 @@ let nextScene = 0;
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
+import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
 import { localPoint, tileAt } from '@/entities/world/campAtlas';
 import { mapPick, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, plotAt, plotOutline, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ overview?: boolean; markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
+const props = defineProps<{ overview?: boolean; markers: Map<string, Marker>; view: View; factor?: number; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
 const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
 const prefix = `world-map-${++nextScene}-`;
 const focused = ref<number>();
 
+// A change of opacity alone should not rebuild SVG paths during a zoom.
+const view = computed(() => props.factor ? layerView(props.view, props.factor) : props.view);
 // Keep SVG coordinates small on sparse maps without moving every marker on each pan.
-const frame = computed(() => ({ x: props.view.x % 1024, y: props.view.y % 1024 }));
-const offset = computed(() => ({ x: props.view.x - frame.value.x, y: props.view.y - frame.value.y }));
-const paths = computed(() => props.grid && plotPaths(props.grid, props.view, offset.value));
+const frame = computed(() => ({ x: view.value.x % 1024, y: view.value.y % 1024 }));
+const offset = computed(() => ({ x: view.value.x - frame.value.x, y: view.value.y - frame.value.y }));
+const paths = computed(() => props.grid && plotPaths(props.grid, view.value, offset.value));
 const selectedPlots = computed(() => {
   const grid = props.grid;
   if (!grid) return [];
@@ -42,7 +45,7 @@ function local(point: MapPoint) {
 }
 const borders = computed(() => {
   const tiles = props.board?.tiles;
-  if (!tiles || tiles.length < 2) return [];
+  if (!tiles || (tiles.length < 2 && !props.grid?.continuous)) return [];
   return tiles.map(({ node, bounds: b }) => ({
     id: node.id, label: node.label,
     points: polygon(plotOutline(b, { x: b.x + b.width - 1, y: b.y + b.height - 1 })),
@@ -86,7 +89,7 @@ function caption(name: string, suffix: string) {
   }
   return name + suffix;
 }
-const visible = computed(() => visibleMarkers(props.markers, props.view).map(marker => {
+const visible = computed(() => visibleMarkers(props.markers, view.value).map(marker => {
   const index = marker.nodes.findIndex(n => n.id === props.selected);
   const board = props.board;
   const here = marker.nodes.find(n => board?.locationId === undefined ? n.is_here : n.id === board.locationId);
@@ -155,6 +158,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       circle.marker(cy="-7" r="32" vector-effect="non-scaling-stroke")
       font-awesome-icon(:icon="icon" x="-17" y="-24" width="34" height="34" aria-hidden="true")
   g.plots(v-if="paths")
+    path.unknown(v-if="paths.unknown" :d="paths.unknown" aria-hidden="true")
+    path.blocks(v-if="paths.blocks" :d="paths.blocks" aria-hidden="true")
     path.closed(v-if="paths.closed" :d="paths.closed")
     path.edges(v-if="paths.edges" :d="paths.edges")
     path.open(v-if="paths.open" :d="paths.open")
@@ -196,6 +201,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 <style scoped>
 .terrain { position: absolute; inset: 0; width: 100%; height: 100%; }
 .plots path { cursor: pointer; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.plots .unknown { fill: #191a1c; stroke: #38393c; stroke-width: .8; pointer-events: none; }
+.plots .blocks { fill: none; stroke: #777064; stroke-width: 1.1; pointer-events: none; }
 .plots .closed { fill: #181819; }
 .plots .edges { fill: none; stroke: var(--plot-closed); stroke-dasharray: 4 5; pointer-events: none; }
 .plots .open { fill: #2b2118; stroke: var(--plot-open); }

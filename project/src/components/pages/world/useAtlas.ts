@@ -4,18 +4,25 @@ import { zoomTarget } from '@/entities/world/mapZoom';
 import { atlasScreens } from '@/services/atlasScreens';
 import { loadWorldScreen } from '@/services/api/world';
 import type { WorldScreen } from '@/entities/world/types';
+import { useAtlasSpace } from './useAtlasSpace';
 
 const pool = () => atlasScreens(id => loadWorldScreen(id, false, true));
 
 export function useAtlas() {
-  const tiles = shallowRef<AtlasTile[]>([]);
+  let screens = pool();
+  const local = shallowRef<AtlasTile[]>([]);
+  const gap = ref(false);
+  const camera = useAtlasSpace((id, done) => screens.preload(id, done), tile => {
+    gap.value = !tile;
+    if (tile) active.value = tile;
+  });
+  const tiles = computed(() => camera.current.value?.tiles ?? local.value);
   const active = shallowRef<AtlasTile>();
-  const bounds = computed(() => tiles.value.length ? atlasBounds(tiles.value[0]) : undefined);
-  const sceneMap = computed(() => tiles.value.length ? drawAtlas(tiles.value) : undefined);
+  const bounds = computed(() => camera.current.value?.bounds ?? (local.value.length ? atlasBounds(local.value[0]) : undefined));
+  const sceneMap = computed(() => camera.current.value?.map ?? (local.value.length ? drawAtlas(local.value) : undefined));
   const status = ref('');
   const otherPair = shallowRef<ReturnType<typeof boundaryLink>>();
   const searching = ref(false);
-  let screens = pool();
   let container: WorldScreen | undefined;
   let generation = 0;
   let intent: ReturnType<typeof setTimeout> | undefined;
@@ -26,7 +33,9 @@ export function useAtlas() {
     clearTimeout(intent);
     screens.dispose();
     screens = pool();
-    tiles.value = [];
+    camera.reset();
+    gap.value = false;
+    local.value = [];
     active.value = undefined;
     container = undefined;
     status.value = '';
@@ -37,6 +46,7 @@ export function useAtlas() {
 
   function prepare(id: number, immediate = false) {
     clearTimeout(intent);
+    if (camera.cached(id)) return;
     if (immediate) { screens.preload(id); return; }
     intent = setTimeout(() => screens.preload(id), 85);
   }
@@ -46,13 +56,14 @@ export function useAtlas() {
     const turn = generation;
     const nearby = neighbours(tile, container);
     if (nearby.incompatible) status.value = 'Часть карт нельзя соединить. Для общей границы нужны две карты 5 × 5 без пересечений объектов.';
-    if (!nearby.incompatible && !nearby.neighbours.length && tiles.value.length === 1) {
+    if (!nearby.incompatible && !nearby.neighbours.length && (camera.space.value || tiles.value.length === 1)) {
       status.value = campsite(tile.node) ? 'У этой стоянки нет общей стороны с другой доступной стоянкой.'
         : 'У этого объекта нет общей стороны с другой доступной картой.';
     }
-    if (!nearby.neighbours.length && tiles.value.length === 1 && container.navigation && container.map) {
+    if (!nearby.neighbours.length && (camera.space.value || tiles.value.length === 1) && container.navigation && container.map) {
       otherPair.value = boundaryLink(container.navigation.node, container.map);
     }
+    if (camera.space.value) return;
     let remaining = 0;
     for (const candidate of nearby.neighbours) {
       if (scheduled.has(candidate.id)) continue;
@@ -67,16 +78,19 @@ export function useAtlas() {
           status.value = 'Не удалось соединить соседнюю карту. Обновите карту, чтобы повторить.';
           return;
         }
-        tiles.value = [...tiles.value, next];
+        local.value = [...local.value, next];
       });
     }
   }
   watch(active, tile => {
     if (!tile) return;
-    if (tile === tiles.value[0] && !container) warmParent(tile);
+    status.value = '';
+    otherPair.value = undefined;
+    searching.value = false;
+    if (container?.map?.node_id !== tile.node.parent_id) warmParent(tile);
     else extend();
     const child = zoomTarget(tile.node, tile.map, 1.8, 1, { x: 0, y: 0 });
-    if (child) screens.preload(child);
+    if (child && !camera.cached(child)) screens.preload(child);
   }, { flush: 'post' });
   function show(tile: AtlasTile) {
     generation++;
@@ -88,8 +102,10 @@ export function useAtlas() {
     searching.value = false;
     scheduled.clear();
     scheduled.add(tile.node.id);
-    tiles.value = [tile];
-    active.value = tile;
+    gap.value = false;
+    const origin = camera.start(tile);
+    local.value = [origin];
+    active.value = origin;
   }
   // Start after the main scene has rendered. A parent read also warms the next zoom out.
   function warmParent(tile: AtlasTile) {
@@ -97,10 +113,15 @@ export function useAtlas() {
     const { node } = tile;
     const parent = tile.page.navigation?.breadcrumbs.at(-2);
     if (!node.parent_id) return;
-    if (!parent || !atlasLayer(parent, node)) { screens.preload(node.parent_id); return; }
+    const cached = camera.cached(node.parent_id);
+    if (!parent || !atlasLayer(parent, node)) {
+      if (!cached) screens.preload(node.parent_id);
+      return;
+    }
+    if (cached) { container = cached; extend(); return; }
     searching.value = true;
     screens.preload(node.parent_id, page => {
-      if (turn !== generation) return;
+      if (turn !== generation || active.value?.node.parent_id !== parent.id) return;
       searching.value = false;
       if (!page?.map || page.navigation?.node.id !== parent.id || page.navigation.node.root_id !== node.root_id) {
         status.value = 'Не удалось загрузить родительскую карту. Обновите карту, чтобы повторить.';
@@ -110,5 +131,7 @@ export function useAtlas() {
       extend();
     });
   }
-  return { tiles, active, bounds, sceneMap, status, searching, otherPair, prepare, show, reset, read: (id: number) => screens.read(id) };
+  return { tiles, active, bounds, sceneMap, gap, context: camera.context, hold: camera.hold, space: camera.space, levels: camera.levels, viewport: camera.viewport,
+    status: computed(() => camera.error.value || (gap.value ? '' : status.value)), searching: computed(() => camera.busy.value || searching.value),
+    otherPair, prepare, show, reset, read: (id: number) => screens.read(id) };
 }
