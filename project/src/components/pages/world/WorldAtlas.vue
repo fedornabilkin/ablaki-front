@@ -7,7 +7,8 @@ import { atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, 
 import { useAtlas } from './useAtlas';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
-import { sceneIcon } from '@/entities/world/mapScene';
+import { buildingStage } from '@/entities/world/mapArt';
+import { objectKind, sceneIcon } from '@/entities/world/mapScene';
 import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import WorldMapBoard from './WorldMapBoard.vue';
 
@@ -29,6 +30,14 @@ watch([active, gap], () => {
 const board = ref<InstanceType<typeof WorldMapBoard>>();
 const selected = shallowRef<WorldNode>();
 const selection = ref<MapPoint[]>([]);
+const focus = computed(() => selected.value ?? (!selection.value.length && !gap.value ? node.value : undefined));
+const build = computed(() => focus.value && buildingStage(focus.value));
+const actionLabel = computed(() => {
+  const phase = build.value?.stage;
+  if (phase === 'placed' || phase === 'building') return 'К строительству';
+  if (phase === 'repair' && (focus.value?.owned_by_me || focus.value?.details.repair_active)) return 'К ремонту';
+  return 'К действиям в объекте';
+});
 const cell = computed(() => active.value && selection.value[0] && localPoint(active.value, selection.value[0]));
 const same = (a: MapPoint, b: MapPoint) => a.x === b.x && a.y === b.y;
 const equipment = (p: MapPoint) => sceneMap.value?.equipment_cells?.find(item => same(item, p));
@@ -203,6 +212,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }")
           button(@click="load()") Повторить
         p.warning(v-if="!gap && issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
         p.help(v-if="searching" role="status") Ищем соседние карты…
+      section.surroundings(aria-label="Соседние карты" @pointerdown.capture="cancelEdge" @keydown.capture="cancelEdge")
         .neighbours(v-if="tiles.length > 1" role="group" aria-label="Объекты на общей карте")
           button(v-for="t in tiles" :key="t.node.id" :aria-pressed="!gap && t.node.id === node.id" @click="centre(t)")
             font-awesome-icon(v-if="t !== active" icon="arrow-right" aria-hidden="true" :style="{ transform: direction(t) }")
@@ -226,18 +236,28 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }")
             span(v-if="cell") {{ cell.x }}, {{ cell.y }}
             span(v-else) Объектов · {{ map.items.length }}
           h2
-            font-awesome-icon(:icon="selected ? sceneIcon(selected) : item?.icon || 'map'")
+            font-awesome-icon(:icon="selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
             | {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p(v-if="selected") {{ selected.is_here ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? 'Объект на карте' }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell") Выберите объект на карте или в списке. Осмотр не перемещает персонажа.
-          button.primary(v-if="selected && accessible(selected)" @click="open(selected)") Приблизить →
-          router-link(v-if="!selected || accessible(selected)" :to="'/world/nodes/' + (selected ?? node).id") К действиям в объекте
+          .building-state(v-if="build" :data-stage="build.stage")
+            .phase
+              font-awesome-icon(:icon="build.icon" aria-hidden="true")
+              | {{ build.label }}
+            template(v-if="build.percent !== undefined && build.stage !== 'built'")
+              .meta
+                span {{ build.stage === 'repair' ? 'Прочность' : 'Готовность' }}
+                strong {{ build.percent }}%
+              progress(:value="build.percent" max="100" :aria-label="build.stage === 'repair' ? 'Прочность' : 'Готовность'")
+          router-link.atlas-action(v-if="!selected || accessible(selected)" :class="{ primary: build && build.stage !== 'built' }" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
+            font-awesome-icon(icon="arrow-right" aria-hidden="true")
+          button(v-if="selected && accessible(selected)" :class="{ primary: !build || build.stage === 'built' }" @click="open(selected)") Приблизить →
           button(v-if="node.parent_id" @click="visit(node.parent_id)") ← На уровень выше
         section.objects(v-if="!gap && map.items.length")
           h3 На карте
           button(v-for="n in map.items" :key="n.id" :aria-pressed="selected?.id === n.id" @click="locate(n)")
-            font-awesome-icon(:icon="sceneIcon(n)")
+            font-awesome-icon(:icon="sceneIcon(n, objectKind(n))")
             | {{ n.label }}
             span {{ n.coordinates.x }}, {{ n.coordinates.y }}
         p.help Перетащите карту мышью или пальцем. Приближайте колесом или двумя пальцами над объектом. Пустые клетки можно пересекать. Осмотр не перемещает персонажа.
@@ -272,11 +292,13 @@ button:focus-visible { outline: 2px solid var(--primary); }
 .layouts { gap: .25rem; flex-wrap: wrap; }
 .warning { color: var(--primary); padding-bottom: .75rem; }
 .camp { overflow-wrap: anywhere; }
-.canvas { position: relative; min-width: 0; padding-bottom: .6rem; }
+.canvas { position: relative; min-width: 0; }
+.surroundings { grid-column: 1; min-width: 0; }
+aside { grid-area: 1 / 2 / 3 / 3; }
 .trail { margin-block: .4rem .8rem; font-size: .84rem; color: var(--text-muted); }
 .trail button { background: none; padding: 0; border: none; color: inherit; min-height: 34px; }
 .trail button:hover, .trail strong { color: var(--text); }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, 31%); gap: 1rem; align-items: start; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, 31%); grid-template-rows: auto 1fr; gap: .6rem 1rem; align-items: start; }
 .card, .objects { border: 1px solid var(--border); border-radius: 1rem; background: var(--bg-surface); overflow: hidden; }
 .canvas :deep(.pan-map) { height: clamp(22rem, 56vh, 37rem); max-height: none; aspect-ratio: auto; background: radial-gradient(ellipse at center,#25231d,#141415 75%); }
 .canvas :deep(.map-tools) { padding: .6rem; justify-content: space-between; }
@@ -285,6 +307,14 @@ aside, .card { display: grid; gap: .9rem; }
 .card, .objects { padding: 1.2rem; }
 .meta, p, .objects button span { color: var(--text-muted); }
 .meta { font-size: .86rem; }
+.building-state { display: grid; gap: .6rem; }
+.phase, .atlas-action { display: flex; align-items: center; gap: .6rem; }
+.phase svg { color: var(--primary); }
+.building-state[data-stage="built"] svg { color: #80dfb1; }
+.building-state progress { width: 100%; height: .7rem; border: 0; background: var(--border); border-radius: 1rem; overflow: hidden; accent-color: var(--primary); }
+.building-state progress::-webkit-progress-bar { background: var(--border); }
+.building-state progress::-webkit-progress-value { background: var(--primary); border-radius: 1rem; }
+.atlas-action { justify-content: center; border-radius: .6rem; font-weight: 650; min-height: 44px; }
 .primary { background: var(--primary); color: var(--text-on-acc,#19110a); border-color: transparent; }
 .primary:hover { color: #141414; background: var(--primary-hover); }
 .objects button { width: 100%; justify-content: start; background: none; border-color: transparent; }
@@ -298,6 +328,9 @@ aside, .card { display: grid; gap: .9rem; }
   .layouts button { display: block; min-width: 0; }
   .layouts button:last-child { flex: none; width: 44px; }
   .layout { grid-template-columns: minmax(0,1fr); gap: .7rem; }
+  aside { display: contents; }
+  .surroundings { order: 1; }
+  .objects, aside > .help { order: 2; }
   .card { gap: .45rem; padding: .8rem; }
   .canvas :deep(.pan-map) { height: clamp(13rem, min(64vw, 32svh), 23rem); }
   .canvas :deep(.map-tools) { padding: .4rem; }
