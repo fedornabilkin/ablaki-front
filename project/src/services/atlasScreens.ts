@@ -22,14 +22,14 @@ export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
     if (cached) return Promise.resolve(cached);
     const active = pending.get(id);
     if (active) return active;
-    const task = fetch(id).then(page => {
-      if (!disposed && page.navigation?.node.id === id && page.map?.bounds) {
+    const task: Promise<WorldScreen> = fetch(id).then(page => {
+      if (pending.get(id) === task && !disposed && page.navigation?.node.id === id && page.map?.bounds) {
         pages.delete(id);
         pages.set(id, { page, until: Date.now() + 15000 });
         if (pages.size > 12) pages.delete(pages.keys().next().value!);
       }
       return page;
-    }).finally(() => { pending.delete(id); pump(); });
+    }).finally(() => { if (pending.get(id) === task) pending.delete(id); pump(); });
     pending.set(id, task);
     const queued = waiting.get(id);
     waiting.delete(id);
@@ -48,7 +48,12 @@ export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
       pump();
     }
   }
+  function invalidate(id: number) {
+    pages.delete(id);
+    // A speculative read started before a command cannot populate the cache afterwards.
+    pending.delete(id);
+  }
   function discardQueue() { waiting.clear(); }
   function dispose() { disposed = true; discardQueue(); pages.clear(); }
-  return { read, preload, discardQueue, dispose };
+  return { read, preload, invalidate, discardQueue, dispose };
 }

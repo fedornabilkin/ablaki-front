@@ -8,6 +8,7 @@ import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 
 const mocks = vi.hoisted(() => ({ route: null as any, auth: null as any, read: vi.fn(), position: null as any }));
+vi.mock('../src/components/pages/world/AtlasChronicle.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/hooks/useWorldPresence', () => ({
   useWorldPresence: () => ({ counts: { value: {} }, enabled: { value: true }, get current() { return mocks.position; } }),
 }));
@@ -29,13 +30,18 @@ function page(node: WorldNode, items: WorldNode[] = []) {
   return { navigation: { node, breadcrumbs: node === city ? [city] : [city, node] },
     map: { bounds, node_id: node.id, items, cells: [] } } as WorldScreen;
 }
-function mount() {
+function mount(construction?: { writable: boolean; status: string; locked?: boolean }) {
   const delayed = Promise.withResolvers<WorldScreen>();
   mocks.route = reactive({ fullPath: '/world/atlas/8', params: { id: '8' } });
   mocks.position = reactive({ value: null });
-  mocks.auth = reactive({ state: { auth: { revision: 1 } } });
+  mocks.auth = reactive({ state: { auth: { revision: 1 } }, getters: construction ? { 'auth/user': { id: 99 } } : {} });
   mocks.read.mockImplementation(async (id: number) => {
     if (mocks.auth.state.auth.revision !== 1) return page(city);
+    if (id === 8 && construction) {
+      const building = { ...home, type: 'BUILDING' as const, status: construction.status,
+        details: { condition: 30, max_condition: 50 }, actions: [{ code: 'open', allowed: !construction.locked, reasons: [] }] };
+      return { ...page(building), capabilities: { world_write: construction.writable } };
+    }
     if (id === 8) return page(home);
     if (id === 4) return page(city, [home, neighbour]);
     return delayed.promise;
@@ -163,5 +169,21 @@ it('takes the character location from presence and returns the camera without mo
   await flushView();
   expect(badge()).toBeUndefined();
   expect(header()).not.toContain('56789');
+  app.unmount();
+});
+
+it.each([
+  ['constructing', true, false, true],
+  ['paused', true, false, true],
+  ['constructing', false, false, false],
+  ['paused', true, true, false],
+  ['active', true, false, false],
+] as const)('uses an in-place construction button for %s with write access %s and locked %s', async (status, writable, locked, offered) => {
+  const { app, root } = mount({ status, writable, locked });
+  await flushView();
+  const action = findView(root, n => n.tag === 'button' && viewText(n).includes('К строительству'));
+  expect(Boolean(action)).toBe(offered);
+  if (offered) expect(action!.props['aria-haspopup']).toBe('dialog');
+  expect(findView(root, n => n.tag === 'a' && viewText(n).includes('К строительству'))).toBeUndefined();
   app.unmount();
 });
