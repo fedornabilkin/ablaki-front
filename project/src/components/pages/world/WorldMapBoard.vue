@@ -74,7 +74,8 @@ const layers = computed(() => {
       selectedNode: undefined, equipment: (p: MapPoint) => map.equipment_cells?.find(e => p.x === e.x && p.y === e.y),
       occupied: (p: MapPoint) => map.items.some(n => n.status !== 'archived' && occupiesCell(n, p)),
     };
-    return { depth, factor: 5 ** (depth - space.entry), drawing, board };
+    const campLayer = tiles.some(t => t.node.type === 'SETTLEMENT' || campsite(t.node));
+    return { depth, factor: 5 ** (depth - space.entry), drawing, board, campLayer };
   });
 });
 // A delayed response can arrive after the wheel has already passed the whole
@@ -228,7 +229,8 @@ function keys(e: KeyboardEvent) {
           world-map-scene(v-for="d in drawings" :key="d.depth" overview :markers="d.drawing.markers" :grid="d.drawing.grid"
             :view="view" :factor="d.factor" :scale="scale / d.factor" :depth="d.depth" :data-depth="d.depth"
             :selection="d.interactive ? selection : []" :selected="d.interactive ? selectedNode?.id : undefined"
-            :board="d.interactive ? props : d.board" :style="{ opacity: d.opacity, pointerEvents: d.interactive ? 'auto' : 'none' }"
+            :board="d.interactive ? props : d.board" :class="{ 'camp-layer': d.campLayer }"
+            :style="{ opacity: d.opacity, pointerEvents: d.interactive ? 'auto' : 'none' }"
             :inert="!d.interactive" :aria-hidden="!d.interactive" @choose="marker" @plot="choose")
         world-map-scene(v-else :overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
       template(#navigation)
@@ -255,6 +257,10 @@ function keys(e: KeyboardEvent) {
       font-awesome-icon(icon="times" aria-hidden="true")
 </template>
 <style scoped>
+/* A global .01ms transition would put SVG positions and opacity one frame behind the camera. */
+@media (prefers-reduced-motion: reduce) {
+  .stage :deep(.camp-layer), .stage :deep(.camp-layer *) { transition-property: none; }
+}
 .stage { display: grid; min-width: 0; font-size: .875rem; --plot-open: #b8834f; --plot-discovered: #5ebdb0; --plot-closed: #686a72; gap: .55rem; }
 .pane { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--panel-radius); min-width: 0; }
 .board { overflow: hidden; }
