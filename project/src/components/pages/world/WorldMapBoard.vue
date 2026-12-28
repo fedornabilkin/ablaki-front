@@ -193,7 +193,7 @@ function keys(e: KeyboardEvent) {
       template(#default="{ view, scale }")
         template(v-if="space")
           world-map-scene(v-for="d in drawings" :key="d.depth" overview :markers="d.drawing.markers" :grid="d.drawing.grid"
-            :view="view" :factor="d.factor" :scale="scale / d.factor" :data-depth="d.depth"
+            :view="view" :factor="d.factor" :scale="scale / d.factor" :depth="d.depth" :data-depth="d.depth"
             :selection="d.interactive ? selection : []" :selected="d.interactive ? selectedNode?.id : undefined"
             :board="d.interactive ? props : d.board" :style="{ opacity: d.opacity, pointerEvents: d.interactive ? 'auto' : 'none' }"
             :inert="!d.interactive" :aria-hidden="!d.interactive" @choose="marker" @plot="choose")

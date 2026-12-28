@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
@@ -7,11 +7,13 @@ import { atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, 
 import { useAtlas } from './useAtlas';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
+import { deposit, landNames, unknownNames } from '@/entities/world/landscape';
 import { buildingStage } from '@/entities/world/mapArt';
 import { objectKind, sceneIcon } from '@/entities/world/mapScene';
 import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import WorldMapBoard from './WorldMapBoard.vue';
 
+const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
 const route = useRoute(), router = useRouter(), auth = useStore();
 const { tiles, active, bounds, sceneMap, gap, context, hold, levels, space, viewport, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
 const screen = computed(() => active.value?.page);
@@ -45,8 +47,18 @@ const hits = (p: MapPoint) => sceneMap.value?.items.filter(n => n.status !== 'ar
 const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => map.value?.cells.find(c => cell.value && same(c, cell.value))?.state);
-const description = computed(() => state.value === 'open' ? 'Свободный участок'
-  : state.value === 'discovered' ? 'Исследованный участок' : 'Новый участок');
+const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
+const canSettle = computed(() => !!owner.value && screen.value?.capabilities?.world_write && map.value?.terrain &&
+  node.value?.type === 'SETTLEMENT' && node.value.status === 'active' && node.value.visibility === 'public' &&
+  cell.value && !occupied(selection.value[0]) && state.value !== 'discovered' && !screen.value.camps?.some(c => c.mine));
+const description = computed(() => state.value === 'discovered' ? 'Исследовано · нужно приобрести'
+  : node.value && unknownNames[node.value.type] || (state.value === 'open' ? 'Свободный участок' : 'Неисследованный участок'));
+const resource = computed(() => {
+  const land = map.value?.terrain;
+  if (!land || !node.value || selected.value || item.value) return;
+  if (cell.value) return landNames[deposit(land, cell.value)];
+  if (campsite(node.value)) return landNames[Number(land.tiles[12])];
+});
 const kind = (n: WorldNode) => n.details.plot_kind === 'campsite' ? 'Стоянка' : nodeLabels[n.type];
 // The screen axes of the isometric map run along diagonals.
 function direction(tile: AtlasTile) {
@@ -241,6 +253,9 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }")
           p(v-if="selected") {{ selected.is_here ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? 'Объект на карте' }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell") Выберите объект на карте или в списке. Осмотр не перемещает персонажа.
+          p.land-info(v-if="resource") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
+          p(v-if="resource && cell && node.type === 'SETTLEMENT'") На стоянке здесь 15 из 25 ячеек будут с таким ресурсом.
+          world-start-panel(v-if="canSettle && cell" :key="node.id" :node="node" :spot="cell" :owner="owner" :writable="true" :session="auth.state.auth.revision" @placed="id => router.push('/world/atlas/' + id)")
           .building-state(v-if="build" :data-stage="build.stage")
             .phase
               font-awesome-icon(:icon="build.icon" aria-hidden="true")

@@ -11,8 +11,8 @@ import BuildSettingsModal from './modals/BuildSettingsModal.vue';
 import { worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import type { WorldNode } from '@/entities/world/types';
-const props = defineProps<{ node: WorldNode; writable: boolean; owner: number; session: number; revision?: number }>();
-const emit = defineEmits<{ changed: [] }>();
+const props = defineProps<{ node: WorldNode; writable: boolean; owner: number; session: number; revision?: number; spot?: { x: number; y: number } }>();
+const emit = defineEmits<{ changed: []; placed: [number] }>();
 const home = ref<SimpleNode | null>(null), ready = ref(false), error = ref(''), message = ref('');
 const project = ref<Build | null>(null), open = ref(false), projectName = ref('');
 const funding = ref<StarterFunding | null>(null), obligation = ref<StarterFunding | null>(null);
@@ -26,9 +26,14 @@ watch(() => [props.node.id, props.session, props.revision], async () => {
 }, { immediate: true });
 async function act(kind: 'start' | 'retry') {
   const current = generation;
-  if (kind === 'start') { project.value = null; projectName.value = 'Стоянка'; open.value = true; }
-  const result = kind === 'retry' ? await runner.retry() : await runner.submit('start', { city_id: props.node.id });
+  if (kind === 'start' && !props.spot) { project.value = null; projectName.value = 'Стоянка'; open.value = true; }
+  const result = kind === 'retry' ? await runner.retry() : await runner.submit('start', { city_id: props.node.id, ...props.spot });
   if (!result || current !== generation) return;
+  if (props.spot && result.node) {
+    home.value = parseNode(result.node);
+    emit('placed', home.value.id);
+    return;
+  }
   message.value = typeof result.message === 'string' ? result.message : 'Стоянка размещена. Карта обновлена.';
   emit('changed');
   if (result.node && result.build) { home.value = parseNode(result.node); project.value = build(result.build); projectName.value = home.value.name; open.value = true; }
@@ -42,10 +47,11 @@ world-panel.world-start(v-if="error || runner.error.value || runner.pending.valu
   n-alert(closable v-if="message" type="success" @close="message = ''")
     p {{ message }}
     router-link(v-if="home" :to="`/world/nodes/${home.id}#map`") Перейти к стоянке →
+  p(v-if="spot && runner.pending.value && !runner.busy.value") Повтор отправит исходный запрос на размещение{{ runner.pending.value.body.x == null ? '' : ' в ячейке ' + runner.pending.value.body.x + ', ' + runner.pending.value.body.y }}.
   n-button(:theme-overrides="worldActionButtonTheme" v-if="runner.pending.value && !runner.busy.value" @click="act('retry')") Повторить запрос
   n-alert(closable v-if="obligation?.status === 'pending'" type="warning") Стартовый бюджет стоянки ожидает финансирования из поселения. Перевод будет выполнен автоматически в порядке очереди, когда пополнят стартовый резерв поселения.
   template(v-if="ready && !home")
-    world-section-heading(title="Начать жизнь в мире" icon="flag")
+    world-section-heading(v-if="!spot" title="Начать жизнь в мире" icon="flag")
       world-help-hint(label="Первые шаги")
         ol.start-steps
           li Выберите поселение и проверьте доступные места со стартовыми средствами.
@@ -74,7 +80,7 @@ world-panel.world-start(v-if="error || runner.error.value || runner.pending.valu
       n-button.start-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="!writable || !!runner.pending.value" :loading="runner.busy.value" @click="act('start')")
         template(#icon)
           font-awesome-icon(icon="house" aria-hidden="true")
-        | {{ funding?.available === false ? 'Заселиться в очередь' : 'Начать здесь' }}
+        | {{ spot ? (funding?.available === false ? 'Разместить стоянку в очередь' : 'Разместить стоянку здесь') : funding?.available === false ? 'Заселиться в очередь' : 'Начать здесь' }}
     p(v-else) Выберите город или деревню, в которых хотите начать.
   build-settings-modal(v-model:show="open" :project="project" :name="projectName" :owner="owner" :session="session" :creating="runner.busy.value" :creation-error="runner.error.value" @saved="emit('changed')")
 </template>

@@ -5,7 +5,7 @@ import { objectKind } from './mapScene';
 
 // The sheet names and rectangles are local. Never interpret a node name, template
 // or API field as a file path. The gutters vary slightly between painted rows.
-export type Sheet = 'buildings' | 'resources' | 'woodland' | 'frames' | 'worn';
+export type Sheet = 'buildings' | 'resources' | 'woodland' | 'realms' | 'frames' | 'worn';
 type Sprite = { sheet: Sheet; box: string };
 function sheet(name: Sheet, columns: number[], rows: number[]) {
   return Array.from({ length: 16 }, (_, index): Sprite => {
@@ -17,6 +17,7 @@ const houses = sheet('buildings', [0, 315, 616, 931, 1254], [0, 315, 623, 933, 1
 const frames = sheet('frames', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);
 const worn = sheet('worn', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);
 const resources = sheet('resources', [0, 322, 620, 938, 1254], [0, 316, 618, 924, 1254]);
+const realms = sheet('realms', [0, 314, 627, 939, 1254], [0, 316, 626, 938, 1254]);
 const plants = sheet('woodland', [0, 320, 624, 931, 1254], [0, 314, 614, 907, 1254]);
 type Landmark = NonNullable<ReturnType<typeof objectKind>>;
 const objects: Record<Landmark, Sprite> = {
@@ -56,9 +57,14 @@ export function buildingStage(node: WorldNode) {
 
 export function objectArt(node: WorldNode, state = buildingStage(node)): Sprite | undefined {
   if (node.status === 'archived') return;
+  if (node.type === 'COUNTRY' || node.type === 'REGION') return realms[(node.type === 'COUNTRY' ? 0 : 4) + node.id % 4];
   if (node.status === 'destroyed') return node.type === 'BUILDING' ? resources[12] : undefined;
   if (state?.stage === 'placed' || node.status === 'planned') return resources[11];
   const kind = objectKind(node);
+  if (kind === 'shelter' || node.details.shelter_instance_id || node.details.building_kind === 'shelter') {
+    if (node.portable && !node.details.shelter_instance_id && state?.stage === 'built') return resources[14];
+    return realms[state?.stage === 'building' ? 13 : state?.stage === 'repair' ? 14 : 12];
+  }
   const object = kind ? objects[kind] : undefined;
   if (state?.stage === 'building' || state?.stage === 'repair') {
     const index = object ? houses.indexOf(object) : -1;
@@ -67,7 +73,6 @@ export function objectArt(node: WorldNode, state = buildingStage(node)): Sprite 
   }
   if (node.status === 'constructing') return houses[4];
   if (node.type === 'BED') return resources[13];
-  if (kind === 'shelter' && node.portable) return resources[14];
   return object;
 }
 
