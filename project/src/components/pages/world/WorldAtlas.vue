@@ -62,7 +62,7 @@ const selected = computed(() => scene.value.entries.find(e => e.node.id === focu
 watch(code, () => { focus.value = undefined; });
 function choose(id: number) {
   focus.value = id;
-  pan.value?.center(selected.value?.marker);
+  if (selected.value) pan.value?.locate(selected.value.marker);
 }
 function zoom(value: number, _: MapPoint, point: MapPoint, direction: number) {
   if (value <= .65 && direction < 0 && code.value) { void router.push(overview.value); return; }

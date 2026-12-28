@@ -36,7 +36,7 @@ function select(id: number, locate = false) {
   const place = places.value.find(p => p.id === id);
   if (!place) return;
   pick(place.node.coordinates);
-  if (locate) pan.value?.center(target.value);
+  if (locate) pan.value?.locate(target.value);
 }
 function visit(next: PreviewLevel, pivot?: MapPoint) {
   cancel();
