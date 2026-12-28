@@ -11,6 +11,13 @@ vi.mock('../src/components/pages/user/NotificationSettings.vue', () => ({ defaul
 vi.mock('../src/components/pages/user/Notifications.vue', () => ({ default: { name: 'Notifications' } }));
 const router = createRouter({ history: createMemoryHistory(), routes });
 describe('portal route access', () => {
+  it('preserves the viewport between atlas levels, respecting history restoration', () => {
+    const home = router.resolve('/world/camp'), level = router.resolve('/world/atlas/4');
+    expect(scrollBehavior(level, home, null)).toBe(false);
+    expect(scrollBehavior(router.resolve('/world/atlas/9'), level, null)).toBe(false);
+    expect(scrollBehavior(home, level, { top: 100 })).toEqual({ top: 100 });
+    expect(scrollBehavior(level, router.resolve('/world'), null)).toEqual({ top: 0 });
+  });
   it('protects the real camps and all atlas levels with the session guard', () => {
     const preview = router.resolve('/world/camp');
     expect(preview.matched[0].path).toBe('/world/camp');

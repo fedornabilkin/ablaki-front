@@ -9,6 +9,9 @@ export interface BoardProps {
   canAdd: boolean;
   single: boolean;
   overview?: boolean;
+  tiles?: AtlasTile[];
+  focusTile?: (id: number) => void;
+  prepare?: (id: number, immediate?: boolean) => void;
   navigate?: (id: number, pivot: MapPoint) => void;
   selectedNode?: WorldNode;
   presence?: Record<number, number>;
@@ -25,6 +28,7 @@ export interface BoardProps {
 }
 </script>
 <script setup lang="ts">
+import { localPoint, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { zoomTarget } from '@/entities/world/mapZoom';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { plotAt, plotCenter, plotOutline, plotState, buildMapScene, rowHeight, spacing } from '@/entities/world/mapScene';
@@ -40,25 +44,68 @@ const scene = computed(() => {
   const padded = { x: b.x - 4, y: b.y - 4, width: b.width + 8, height: b.height + 8 };
   const result = buildMapScene(props.map.items, props.map.cells, props.overview ? padded : b);
   result.grid.bounds = b;
+  if (props.tiles) {
+    result.grid.regions = props.tiles.map(t => t.bounds);
+  }
   return result;
 });
 let pending: ReturnType<typeof setTimeout> | undefined;
 function cancelZoom() { clearTimeout(pending); }
 watch([() => props.selection, () => props.map, () => props.navigate], cancelZoom);
 onScopeDispose(cancelZoom);
-function magnify(zoom: number, pivot: MapPoint, point: MapPoint, direction: number) {
+function destination(pixel: MapPoint, zoom: number, direction: number) {
+  const point = plotAt(scene.value.grid, pixel);
+  const tile = point && props.tiles && tileAt(props.tiles, point);
+  if (!props.tiles) return zoomTarget(props.node, props.map, zoom, direction, point);
+  if (tile && point) return zoomTarget(tile.node, tile.map, zoom, direction, localPoint(tile, point));
+  if (direction < 0 && zoom <= .65) return props.node.parent_id ?? undefined;
+}
+function hover(pixel: MapPoint, immediate = false) {
+  if (!props.prepare) return;
+  const id = destination(pixel, 1.8, 1);
+  if (id) props.prepare(id, immediate);
+}
+let lastPan: MapPoint | undefined;
+watch(() => props.tiles, (tiles, before) => {
+  if (before?.[0] !== tiles?.[0]) lastPan = undefined;
+  else if (lastPan) moved(lastPan);
+});
+watch(() => props.selection, () => { lastPan = undefined; });
+function moved(pixel: MapPoint) {
+  if (!props.tiles || !props.focusTile) return;
+  lastPan = pixel;
+  const point = plotAt(scene.value.grid, pixel);
+  const tile = point && tileAt(props.tiles, point);
+  if (tile) props.focusTile(tile.node.id);
+}
+function magnify(zoom: number, pivot: MapPoint, pixel: MapPoint, direction: number, preview: boolean) {
   cancelZoom();
   if (!props.navigate || (!props.overview && (props.single || props.selection.length > 1))) return;
-  const next = zoomTarget(props.node, props.map, zoom, direction, plotAt(scene.value.grid, point));
-  if (next) pending = setTimeout(() => props.navigate?.(next, pivot), 170);
+  const next = destination(pixel, zoom, direction);
+  if (direction > 0) hover(pixel, true);
+  if (!next || preview) return;
+  if (props.overview) {
+    if (direction < 0) moved(pixel);
+    props.navigate(next, pivot);
+  }
+  else pending = setTimeout(() => props.navigate?.(next, pivot), 170);
 }
 const pan = ref<InstanceType<typeof PanMap>>();
 const outline = ref<MapPoint[]>([]);
 const point = computed(() => props.selection.at(-1));
+const cellLabel = computed(() => {
+  const p = point.value;
+  if (!p) return '';
+  const tile = props.tiles && tileAt(props.tiles, p);
+  const { x, y } = tile ? localPoint(tile, p) : p;
+  return x + ', ' + y;
+});
+const home = computed(() => props.tiles?.find(t => t.node.id === props.node.id)?.bounds ?? props.bounds);
 const target = computed(() => point.value ? plotCenter(scene.value.grid, point.value)
-  : props.overview ? plotCenter(scene.value.grid, { x: props.bounds.x + Math.floor(props.bounds.width / 2), y: props.bounds.y + Math.floor(props.bounds.height / 2) })
+  : props.overview ? plotCenter(scene.value.grid, { x: home.value.x + Math.floor(home.value.width / 2), y: home.value.y + Math.floor(home.value.height / 2) })
   : scene.value.first?.marker ?? { x: scene.value.area.width / 2, y: scene.value.area.height / 2 });
 function locate(point: MapPoint) {
+  lastPan = undefined;
   const pixel = plotCenter(scene.value.grid, point);
   if (props.overview) pan.value?.locate(pixel);
   else pan.value?.center(pixel);
@@ -105,7 +152,7 @@ function keys(e: KeyboardEvent) {
 <template lang="pug">
 .stage
   section.pane.board(@keydown.capture="keys")
-    pan-map(ref="pan" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="(overview ? 10.6 : 5) * spacing" :fit-height="overview ? 10.6 * rowHeight : undefined" @magnify="magnify" :area="scene.area" :focus="target" :single="single" @preview="preview" @range="range")
+    pan-map(ref="pan" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="(overview ? 10.6 : 5) * spacing" :fit-height="overview ? 10.6 * rowHeight : undefined" @magnify="magnify" :track-pointer="!!prepare" @hover="hover" @pan="moved" :area="scene.area" :focus="target" :single="single" @preview="preview" @range="range")
       template(#default="{ view, scale }")
         world-map-scene(:overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
       template(#navigation)
@@ -114,7 +161,7 @@ function keys(e: KeyboardEvent) {
             font-awesome-icon(icon="arrow-left" aria-hidden="true")
           button.center(@click="pan?.center()" aria-label="Показать выбор на карте" title="Показать на карте")
             font-awesome-icon(icon="crosshairs" aria-hidden="true")
-            span {{ selectedNode?.label ?? (point ? point.x + ', ' + point.y : 'Центр') }}
+            span {{ selectedNode?.label ?? (point ? cellLabel : 'Центр') }}
           button.sq(aria-label="Следующий объект" :disabled="scene.entries.length < 2" @click="step(1)")
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
   .legend.note(aria-label="Границы участков")

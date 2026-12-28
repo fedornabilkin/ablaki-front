@@ -5,8 +5,9 @@ let nextScene = 0;
 import { computed, ref } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import type { BoardProps } from './WorldMapBoard.vue';
+import { localPoint, tileAt } from '@/entities/world/campAtlas';
 import { mapPick, type MapPick } from '@/entities/world/mapSelection';
-import { diamond, landmark, markerDetails, plotAt, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
+import { diamond, landmark, markerDetails, plotAt, plotOutline, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
 const props = defineProps<{ overview?: boolean; markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
 const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
@@ -34,6 +35,19 @@ function polygon(points: MapPoint[]) {
     return `${x - offset.value.x},${y - offset.value.y}`;
   }).join(' ');
 }
+function local(point: MapPoint) {
+  const tiles = props.board?.tiles;
+  const tile = tiles && tileAt(tiles, point);
+  return tile ? localPoint(tile, point) : point;
+}
+const borders = computed(() => {
+  const tiles = props.board?.tiles;
+  if (!tiles || tiles.length < 2) return [];
+  return tiles.map(({ node, bounds: b }) => ({
+    id: node.id, label: node.label,
+    points: polygon(plotOutline(b, { x: b.x + b.width - 1, y: b.y + b.height - 1 })),
+  }));
+});
 const footprints = computed(() => props.board?.map.items.filter(n => n.status !== 'archived' && n.footprint?.length));
 const annotations = computed(() => {
   const board = props.board;
@@ -48,7 +62,8 @@ const annotations = computed(() => {
     const price = !item && state === 'discovered' ? board.cellPrice(cell) : '';
     const hint = item ? item.name || 'Предмет' : free ? 'Свободно' : explore ? 'Можно исследовать' : 'К покупке';
     const label = item ? hint : price ? price + ' Cr' : state === 'discovered' ? hint : '';
-    return [{ key, x, y, icon, label, free, hint, title: `Ячейка ${cell.x}, ${cell.y} · ${hint}` }];
+    const p = local(cell);
+    return [{ key, x, y, icon, label, free, hint, title: `Ячейка ${p.x}, ${p.y} · ${hint}` }];
   });
 });
 
@@ -76,7 +91,8 @@ const visible = computed(() => visibleMarkers(props.markers, props.view).map(mar
   const board = props.board;
   const here = marker.nodes.find(n => board?.locationId === undefined ? n.is_here : n.id === board.locationId);
   const node = marker.nodes[index] ?? here ?? marker.nodes[0];
-  const details = board && markerDetails(node, board.node, board.presence, here === node);
+  const coordinates = local(node.coordinates);
+  const details = board && markerDetails({ ...node, coordinates }, board.node, board.presence, here === node);
   const kind = landmark(node);
   const target = index < 0 ? node : marker.nodes[index + 1] ?? marker.nodes[0];
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
@@ -87,7 +103,7 @@ const visible = computed(() => visibleMarkers(props.markers, props.view).map(mar
     : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
   const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
-    key: marker.x + ':' + marker.y, x, y, node, kind, active, target, details, here,
+    key: marker.x + ':' + marker.y, x, y, node, coordinates, kind, active, target, details, here,
     icon: sceneIcon(node, kind),
     name: node.label + suffix + (details ? ' · ' + details.description : ''),
     label: show ? caption(node.label, suffix) : null,
@@ -144,6 +160,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     path.open(v-if="paths.open" :d="paths.open")
     path.discovered(v-if="paths.discovered" :d="paths.discovered")
     polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
+    polygon.camp-border(v-for="b in borders" :key="'camp-' + b.id" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
     path.selected(v-if="selectedPath" :d="selectedPath")
     g.annotation(v-for="a in annotations" :key="a.key" :transform="'translate(' + a.x + ' ' + a.y + ')'" :aria-label="a.hint")
       title {{ a.title }}
@@ -151,7 +168,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       path.map-free(v-if="a.free" d="M-7 0H7 M0 -7V7")
       font-awesome-icon(v-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
       text.label(v-if="a.label && scale >= .45" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
-  g.landmark(v-for="{ key, x, y, node, kind, icon, active, target, name, label, details, here } in visible" :key="key"
+  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, details, here } in visible" :key="key"
     :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active, owned: node.owned_by_me, campsite: details?.home, locked: details?.locked }]" role="button" tabindex="0"
     :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
     title {{ name }}
@@ -167,7 +184,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
         rect(y="-9" :width="22 + String(details.count).length * 7" height="18" rx="8")
         font-awesome-icon(icon="users" x="4" y="-5" width="12" height="10" aria-hidden="true")
         text(x="18" y="4") {{ details.count }}
-      text.coordinates(v-if="scale >= 1.2" y="54" text-anchor="middle") {{ node.coordinates.x }}, {{ node.coordinates.y }}
+      text.coordinates(v-if="scale >= 1.2" y="54" text-anchor="middle") {{ coordinates.x }}, {{ coordinates.y }}
     text.label(v-if="label" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
   g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
@@ -184,6 +201,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .plots .discovered { fill: #142a29; stroke: var(--plot-discovered); }
 .checks { pointer-events: none; fill: var(--primary); }
 .checks path { fill: none; stroke: #19130a; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.camp-border { fill: none; stroke: #dbb078; stroke-width: 1.8; pointer-events: none; vector-effect: non-scaling-stroke; }
 .plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
 .here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
 .annotation { color: var(--plot-discovered); cursor: pointer; }

@@ -337,3 +337,29 @@ it('shares vector icons across real landmarks, with no textures, filters or plac
   expect(items('image')).toHaveLength(0);
   app.unmount();
 });
+
+it('previews pinch targets while moving and commits a single level on release', () => {
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const magnify = vi.fn(), hover = vi.fn();
+  const { root, app } = mountView(PanMap, () => ({
+    label: 'Атлас', area: { width: 1200, height: 800 }, focus: { x: 500, y: 400 },
+    single: true, onMagnify: magnify, onHover: hover,
+  }));
+  const pane = findView(root, n => n.props.class?.includes('pan-map'))!;
+  pane.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 500, height: 400 }));
+  const touch = (pointerId: number, clientX: number) => ({
+    pointerId, clientX, clientY: 210, target: pane, button: 0, pointerType: 'touch', isPrimary: pointerId === 1,
+  });
+  pane.props.onPointerdown(touch(1, 200));
+  pane.props.onPointerdown(touch(2, 300));
+  expect(hover).toHaveBeenCalledOnce();
+  pane.props.onPointermove(touch(1, 145));
+  pane.props.onPointermove(touch(2, 355));
+  expect(magnify.mock.calls.map(args => args[4])).toEqual([true, true]);
+  pane.props.onPointerup({ ...touch(1, 145), type: 'pointerup' });
+  pane.props.onPointerup({ ...touch(2, 355), type: 'pointerup' });
+  expect(magnify.mock.calls.map(args => args[4])).toEqual([true, true, false]);
+  expect(magnify).toHaveBeenLastCalledWith(2.1, { x: .5, y: .525 }, expect.anything(), 1, false);
+  app.unmount();
+});

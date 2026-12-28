@@ -1,0 +1,104 @@
+import { reactive } from 'vue';
+import { afterEach, expect, it, vi } from 'vitest';
+import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
+import WorldAtlas from '../src/components/pages/world/WorldAtlas.vue';
+import WorldMapBoard from '../src/components/pages/world/WorldMapBoard.vue';
+import PanMap from '../src/components/pages/world/PanMap.vue';
+import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
+import type { WorldNode, WorldScreen } from '../src/entities/world/types';
+
+const mocks = vi.hoisted(() => ({ route: null as any, auth: null as any, read: vi.fn() }));
+vi.mock('vue-router', () => ({ useRoute: () => mocks.route, useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('vuex', () => ({ useStore: () => mocks.auth }));
+vi.mock('../src/services/api/world', () => ({ loadWorldScreen: mocks.read, worldError: () => 'Ошибка' }));
+
+clientView(WorldAtlas, 'components/pages/world/WorldAtlas.vue');
+clientView(WorldMapBoard, 'components/pages/world/WorldMapBoard.vue');
+clientView(PanMap, 'components/pages/world/PanMap.vue');
+clientView(WorldMapScene, 'components/pages/world/WorldMapScene.vue');
+
+const bounds = { width: 5, height: 5, x: -2, y: -2 };
+const home = { id: 8, label: 'Лесная', type: 'PLOT', details: { plot_kind: 'campsite' }, root_id: 1,
+  status: 'active', parent_id: 4, coordinates: { x: 0, y: 1 }, map: bounds } as WorldNode;
+const neighbour = { ...home, id: 9, label: 'Дальняя', coordinates: { x: 0, y: 0 } };
+const city = { ...home, id: 4, type: 'SETTLEMENT' as const, label: 'Город', parent_id: null };
+function page(node: WorldNode, items: WorldNode[] = []) {
+  return { navigation: { node, breadcrumbs: node === city ? [city] : [city, node] },
+    map: { bounds, node_id: node.id, items, cells: [] } } as WorldScreen;
+}
+function mount() {
+  const delayed = Promise.withResolvers<WorldScreen>();
+  mocks.route = reactive({ fullPath: '/world/atlas/8', params: { id: '8' } });
+  mocks.auth = reactive({ state: { auth: { revision: 1 } } });
+  mocks.read.mockImplementation(async (id: number) => {
+    if (mocks.auth.state.auth.revision !== 1) return page(city);
+    if (id === 8) return page(home);
+    if (id === 4) return page(city, [home, neighbour]);
+    return delayed.promise;
+  });
+  const { root, app } = mountView(WorldAtlas);
+  const pane = () => findView(root, n => n.props.class?.includes('pan-map'));
+  return { app, root, delayed, pane };
+}
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+it('shows the main map before neighbours and keeps the same camera while the next level is loading', async () => {
+  const { app, root, delayed, pane } = mount();
+  await flushView();
+  const camera = pane();
+  expect(camera).toBeDefined();
+  expect(viewText(root)).toContain('Лесная');
+  expect(viewText(root)).not.toContain('Дальняя');
+  expect(mocks.read.mock.calls).toEqual([[8, false, true], [4, false, true], [9, false, true]]);
+  mocks.route.params.id = '9';
+  mocks.route.fullPath = '/world/atlas/9';
+  await flushView();
+  expect(pane()).toBe(camera);
+  delayed.resolve(page(neighbour));
+  await flushView();
+  expect(viewText(root)).toContain('Дальняя');
+  expect(pane()).toBe(camera);
+  expect(mocks.read).toHaveBeenCalledTimes(3);
+  app.unmount();
+});
+
+it('does not replace the camera on a late seam and can focus the neighbour without navigation', async () => {
+  const { app, root, delayed, pane } = mount();
+  await flushView();
+  const camera = pane();
+  delayed.resolve(page(neighbour));
+  await flushView();
+  const button = findView(root, n => n.tag === 'button' && viewText(n).endsWith('Дальняя'));
+  expect(button).toBeDefined();
+  expect(viewText(button!)).toContain('↙');
+  vi.stubGlobal('window', { innerHeight: 900 });
+  button!.props.onClick();
+  await flushView();
+  expect(findView(root, n => n.tag === 'a')?.props.to).toBe('/world/nodes/9');
+  expect(pane()).toBe(camera);
+  expect(mocks.route.fullPath).toBe('/world/atlas/8');
+  app.unmount();
+});
+
+it('leaves the main map usable on neighbour failure', async () => {
+  const { app, root, delayed, pane } = mount();
+  await flushView();
+  const camera = pane();
+  delayed.reject(new Error('offline'));
+  await flushView();
+  expect(pane()).toBe(camera);
+  expect(viewText(root)).toContain('Обновите карту');
+  expect(viewText(root)).not.toContain('Дальняя');
+  app.unmount();
+});
+
+it('drops private data and late neighbours when the auth revision changes', async () => {
+  const { app, root, delayed } = mount();
+  await flushView();
+  mocks.auth.state.auth.revision++;
+  delayed.resolve(page(neighbour));
+  await flushView();
+  expect(viewText(root)).toContain('Город');
+  expect(viewText(root)).not.toMatch(/Лесная|Дальняя/);
+  app.unmount();
+});
