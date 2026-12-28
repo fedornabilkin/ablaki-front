@@ -460,3 +460,33 @@ it.each([
   expect(cell()).toBeDefined();
   app.unmount();
 });
+
+it('separates occupied and unavailable plots on the active atlas tile only while previewing', async () => {
+  const bounds = { x: 10, y: 0, width: 5, height: 1 };
+  const scene = buildMapScene([], [
+    { x: 10, y: 0, state: 'open' }, { x: 11, y: 0, state: 'open' }, { x: 12, y: 0, state: 'discovered' },
+    { x: 14, y: 0, state: 'open' },
+  ], bounds);
+  const board = { node: camp, map: { items: [] }, tiles: [{ node: camp, bounds: { ...bounds, width: 4 }, offset: { x: 12, y: 0 } }],
+    occupied: (p: { x: number }) => p.x === 11 || p.x === 14, equipment: () => undefined,
+    cellPrice: () => '', canExploreCell: () => false, placementPreview: true };
+  const state = reactive({ overview: true, selection: [{ x: 10, y: 0 }] });
+  const { root, app } = mountView(WorldMapScene, () => ({
+    ...state, board, markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area }, scale: .5,
+  }));
+  const path = (name: string) => findView(root, n => n.tag === 'path' && n.props.class?.includes(name))?.props.d;
+  expect(path('candidate').match(/M/g)).toHaveLength(1);
+  expect(path('taken').match(/M/g)).toHaveLength(1);
+  expect(path('blocked').match(/M/g)).toHaveLength(2);
+  state.selection = [];
+  await flushView();
+  expect(path('taken')).toBeUndefined();
+  state.selection = [{ x: 14, y: 0 }];
+  await flushView();
+  expect(path('candidate')).toBeUndefined();
+  state.selection = [{ x: 10, y: 0 }];
+  state.overview = false;
+  await flushView();
+  expect(path('blocked')).toBeUndefined();
+  app.unmount();
+});

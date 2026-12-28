@@ -16,7 +16,7 @@ import meadow from '@/assets/world/terrain/meadow.webp';
 import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
 import { localPoint, tileAt } from '@/entities/world/campAtlas';
-import { mapPick, type MapPick } from '@/entities/world/mapSelection';
+import { mapPick, withinMap, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, plotAt, plotOutline, plotCenter, plotPaths, rowHeight, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
 const props = defineProps<{ overview?: boolean; depth?: number; markers: Map<string, Marker>; view: View; factor?: number; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
@@ -78,6 +78,19 @@ const selectedPlots = computed(() => {
   });
 });
 const selectedPath = computed(() => selectedPlots.value.map(({ x, y }) => `M${x} ${y}${diamond}`).join(''));
+const placement = computed(() => {
+  const board = props.board;
+  if (!painted.value || !board?.placementPreview || props.selection?.length !== 1 || props.selected || !paths.value) return;
+  const bounds = board.tiles?.find(t => t.node.id === board.node.id)?.bounds;
+  if (!bounds || !withinMap(props.selection[0], bounds)) return;
+  let taken = '', blocked = '';
+  for (const { cell, x, y, state } of paths.value.cells) {
+    if (!withinMap(cell, bounds)) continue;
+    if (state !== 'open') blocked += `M${x} ${y}${diamond}`;
+    else if (board.occupied(cell)) taken += `M${x} ${y}${diamond}`;
+  }
+  return { taken, blocked };
+});
 function polygon(points: MapPoint[]) {
   const grid = props.grid;
   if (!grid) return '';
@@ -258,7 +271,13 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
         use(:href="'#' + prefix + 'woodland'")
     polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ selected: child === selectedFootprint, locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
     polygon.camp-border(v-for="b in borders" :key="'camp-' + b.id" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
-    path.selected(v-if="selectedPath" :d="selectedPath")
+    g.placement(v-if="placement" pointer-events="none" aria-hidden="true")
+      path.blocked(v-if="placement.blocked" :d="placement.blocked")
+      path.taken(v-if="placement.taken" :d="placement.taken")
+    path.selected(v-if="selectedPath" :class="{ candidate: !!placement }" :d="selectedPath")
+    g(v-if="placement" pointer-events="none" :transform="'translate(' + selectedPlots[0].x + ' ' + selectedPlots[0].y + ') scale(' + badgeScale + ')'")
+      circle(r="15" fill="#11332b")
+      font-awesome-icon(icon="hammer" x="-9" y="-9" width="18" height="18" color="#7dfbd0" aria-label="Место постройки")
     g.annotation(v-for="a in annotations" :key="a.key" :transform="'translate(' + a.x + ' ' + a.y + ')'" :aria-label="a.hint")
       title {{ a.title }}
       path(:d="diamond" fill="transparent")
@@ -336,6 +355,9 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .landscape .selected { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; }
 .plots path.selected { pointer-events: none; }
+.plots .candidate { fill: #44edb760; stroke: #7dfbd0; stroke-width: 3; }
+.placement .taken { fill: #cf372c59; stroke: #ff8370; stroke-width: 1.8; }
+.placement .blocked { fill: #11151d88; stroke: #ccc; stroke-width: 1.2; stroke-dasharray: 4 4; }
 .here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
 .annotation { color: var(--plot-discovered); cursor: pointer; }
 .plots .map-free { fill: none; stroke: var(--plot-open); stroke-width: 1.5; }

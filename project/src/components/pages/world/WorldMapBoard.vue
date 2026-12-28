@@ -9,6 +9,7 @@ export interface BoardProps {
   canAdd: boolean;
   single: boolean;
   overview?: boolean;
+  placementPreview?: boolean;
   space?: AtlasSpace;
   levels?: AtlasLevel[];
   viewport?: (frame: CameraFrame) => void;

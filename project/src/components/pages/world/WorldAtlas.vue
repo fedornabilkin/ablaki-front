@@ -9,12 +9,14 @@ import { useWorldPresence } from '@/hooks/useWorldPresence';
 import { faLocationDot } from '@fortawesome/free-solid-svg-icons';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
+import { canPreviewBuilding, selectedFreeCell } from '@/entities/world/placement';
 import { deposit, landNames, unknownNames } from '@/entities/world/landscape';
 import { buildingStage } from '@/entities/world/mapArt';
 import { objectKind, sceneIcon } from '@/entities/world/mapScene';
 import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import AppDialog from '@/components/AppDialog.vue';
 import WorldMapBoard from './WorldMapBoard.vue';
+import AtlasPlacement from './AtlasPlacement.vue';
 
 const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
 
@@ -100,6 +102,18 @@ const hits = (p: MapPoint) => sceneMap.value?.items.filter(n => n.status !== 'ar
 const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => map.value?.cells.find(c => cell.value && same(c, cell.value))?.state);
+const placement = computed(() => {
+  if (loading.value || gap.value || selected.value || !cell.value || !map.value || !node.value
+    || !owner.value || !screen.value?.capabilities?.world_write || !canPreviewBuilding(node.value)) return;
+  return selectedFreeCell([cell.value], map.value);
+});
+const placementKey = computed(() => placement.value && [node.value?.id, node.value?.revision, owner.value, auth.state.auth.revision].join(':'));
+const previewing = ref(false);
+watch(placementKey, () => { previewing.value = false; });
+function preview(enabled: boolean) {
+  previewing.value = enabled;
+  if (enabled) scrollMapIntoView();
+}
 // Keep one subscription per entry, independent of pan, zoom and neighbour prefetch.
 const anchor = ref<number | null>(null);
 const presence = useWorldPresence(computed(() => owner.value ? anchor.value : null),
@@ -371,8 +385,9 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             router-link(v-if="node.permissions?.storage && screen.capabilities?.storage_v2" :to="'/world/nodes/' + node.id + '#items'") Управление предметами →
         .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
           span.level(:title="mapTitle") {{ 'Уровень ' + (level + 1) }}
+          button.clear-cell(v-if="cell && !selected && campsite(node)" type="button" @click="clear") Снять выбор
           world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
-            :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
+            :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading" role="status") Загружаем карту…
           .failed(v-if="error" role="alert")
@@ -414,6 +429,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell && !build") Объектов на карте · {{ map.items.length }}. Выберите объект или участок. Осмотр не перемещает персонажа.
           p.land-info(v-if="resource") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
+          atlas-placement(v-if="placement" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
           p(v-if="resource && cell && node.type === 'SETTLEMENT'") На новой стоянке будет преобладать этот ресурс.
           world-start-panel(v-if="canSettle && cell" :key="node.id" :node="node" :spot="cell" :owner="owner" :writable="true" :session="auth.state.auth.revision" @placed="id => router.push('/world/atlas/' + id)")
           .building-state(v-if="build" :data-stage="build.stage")
@@ -428,7 +444,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           button.atlas-action.primary(v-if="canManageBuild" :disabled="loading" aria-haspopup="dialog" @click="manageBuild") К строительству
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
           p(v-else-if="construction" role="status") Стройка доступна только для просмотра.
-          router-link.atlas-action.primary(v-if="!canManageBuild && canOpen" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
+          router-link.atlas-action.primary(v-if="!previewing && !canManageBuild && canOpen" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
           button(v-if="selected && canOpen" @click="open(selected)") Приблизить
         atlas-chronicle(v-if="owner && !gap" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)")
@@ -486,6 +502,7 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(19rem,31%); gap: 1rem; align-items: start; }
 .canvas, .card, .chronicle, .objects, .drawer { min-width: 0; background: var(--bg-surface); border: 1px solid #ffffff26; border-radius: .75rem; }
 .canvas, .viewport, aside { position: relative; }
+.clear-cell { position: absolute; top: .6rem; right: .6rem; z-index: 1; background: #0c0d0ee6; font-size: .85rem; }
 .canvas, .chronicle { overflow: hidden; }
 .toolbar { padding: .45rem 1rem; border-bottom: 1px solid var(--border); }
 .toolbar h2 { flex: 1; }
