@@ -483,7 +483,14 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
   .toolbar button { width: 2.65rem; min-height: 2.65rem; }
   .toolbar button span { display: none; }
   .canvas :deep(.map-tools) { right: .4rem; bottom: .4rem; }
-  .trail button { font-size: .8rem; }
+  .trail { gap: .3rem; }
+  .trail button { font-size: .77rem; gap: .25rem; }
+}
+@media (max-width: 22.5rem) {
+  .trail { gap: .2rem; }
+  .trail button { font-size: .72rem; gap: .15rem; }
+  .identity:has(.away) h1 { font-size: 5.65vw; }
+  .identity .away { max-width: 48%; gap: .25rem; font-size: .75rem; }
 }
 @media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
 </style>
