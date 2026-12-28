@@ -8,7 +8,7 @@ import type { BoardProps } from './WorldMapBoard.vue';
 import { mapPick, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, plotAt, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
+const props = defineProps<{ overview?: boolean; markers: Map<string, Marker>; view: View; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
 const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
 const prefix = `world-map-${++nextScene}-`;
 const focused = ref<number>();
@@ -81,11 +81,12 @@ const visible = computed(() => visibleMarkers(props.markers, props.view).map(mar
   const target = index < 0 ? node : marker.nodes[index + 1] ?? marker.nodes[0];
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
-  const show = props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
+  const overviewLabel = props.overview && (active || props.scale >= (props.grid ? .28 : .2));
+  const show = overviewLabel || props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
   const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
     key: marker.x + ':' + marker.y, x, y, node, kind, active, target, details, here,
-    icon: sceneIcon(node, kind),
+    icon: props.overview && (node.country || node.code === 'country') ? 'flag' : sceneIcon(node, kind),
     name: node.label + suffix + (details ? ' · ' + details.description : ''),
     label: show ? caption(node.label, suffix) : null,
   };

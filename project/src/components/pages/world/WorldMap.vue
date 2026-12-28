@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { countryLink } from '@/entities/world/geography';
 import UserAvatar from '@/components/user/UserAvatar.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
@@ -312,6 +313,9 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
           h3.world-selected-heading
             font-awesome-icon(:icon="worldMapIcon(selectedNode)" :title="nodeLabels[selectedNode.type]" aria-hidden="true")
             span {{ selectedNode.label }}
+          router-link(v-if="selectedNode.country" :to="countryLink(selectedNode.country)")
+            font-awesome-icon(icon="flag")
+            |  {{ selectedNode.country.name }}
           world-object-preview(:node="selectedNode" :session="session ?? 0" :active="active")
           world-repair-panel(:key="selectedNode.id" :node="selectedNode" :owner="owner" :session="session ?? 0" :writable="writable" @changed="emit('changed', [selectedNode.id])")
           world-help-hint.selected-node-info(label="Подробности выбранного объекта")
