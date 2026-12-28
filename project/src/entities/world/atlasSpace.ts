@@ -9,6 +9,7 @@ export interface AtlasSpace {
   root: WorldNode;
   entry: number;
   last: number;
+  inset: number;
   minZoom: number;
   maxZoom: number;
   limit: (view: View) => View;
@@ -75,7 +76,7 @@ export function atlasSpace(path: WorldNode[]): AtlasSpace | undefined {
     const dy = Math.min(bounds.y + bounds.height - .5 - inset, Math.max(bounds.y - .5 + inset, p.y)) - p.y;
     return { ...view, x: view.x + (dx + dy) * spacing, y: view.y + (dx - dy) * rowHeight };
   }
-  return { root, entry, last, minZoom: .72 / 5 ** entry, maxZoom: 2 * 5 ** (last - entry), limit };
+  return { root, entry, last, inset, minZoom: .72 / 5 ** entry, maxZoom: 2 * 5 ** (last - entry), limit };
 }
 
 // Both drawings occupy exactly the same physical rectangle at the crossover.

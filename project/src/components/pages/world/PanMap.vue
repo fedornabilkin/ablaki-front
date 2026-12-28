@@ -3,6 +3,7 @@ import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue
 import type { AtlasSpace, CameraFrame } from '@/entities/world/atlasSpace';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/world/mapScene';
+import WorldRim from './WorldRim.vue';
 
 const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; fitHeight?: number; single?: boolean; trackPointer?: boolean; space?: AtlasSpace }>();
 const emit = defineEmits<{
@@ -24,6 +25,8 @@ function cancelRange() {
 }
 const pane = ref<HTMLElement>();
 const plane = ref<HTMLElement>();
+const rim = ref<InstanceType<typeof WorldRim>>();
+let panned = false;
 let view: View = { width: 0, height: 0, x: 0, y: 0 };
 const minZoom = computed(() => props.space?.minZoom ?? .5);
 const maxZoom = computed(() => props.space?.maxZoom ?? 2.5);
@@ -67,6 +70,8 @@ function paint() {
   frame = undefined;
   if (props.space) emit('viewport', { view, zoom, pivot: pivotPoint, track });
   const scale = baseScale * zoom;
+  if (props.space) rim.value?.draw(props.space, view, scale, panned);
+  panned = false;
   layer.value = mapLayer(view, scale, dragging.value || wheelTimer !== undefined || animation !== undefined, layer.value);
   if (readoutTimer === undefined || (!pinch && wheelTimer === undefined)) showZoom();
   const { x, y } = layer.value.bounds;
@@ -88,6 +93,7 @@ function move(x: number, y: number) {
   redraw();
 }
 function dragTo(x: number, y: number) {
+  panned = true;
   track = true;
   pivotPoint = undefined;
   move(x, y);
@@ -354,6 +360,7 @@ function keys(e: KeyboardEvent) {
 .pan-map(ref="pane" tabindex="0" role="group" :class="{ dragging }" :aria-label="label + '. Движение стрелками, плюс и минус меняют масштаб, 0 возвращает 100%, Home показывает выбранный объект.'" @wheel="wheel" @pointerdown="start" @pointermove="pan" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @touchmove="preventFling" @click.capture="click" @keydown="keys" @focusin="reveal" @dragstart.prevent @contextmenu.prevent)
   .map-plane(ref="plane" :style="planeStyle")
     slot(:view="layer.bounds" :scale="layer.scale")
+  world-rim(v-if="space" ref="rim")
 .map-tools
   slot(name="navigation")
   .zoom(role="group" aria-label="Масштаб карты")
