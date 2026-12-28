@@ -15,10 +15,14 @@ type Preload = (id: number, done: (page?: WorldScreen) => void) => void;
 export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => void) {
   const space = shallowRef<AtlasSpace>();
   const depthLimit = shallowRef<number>();
-  const display = computed(() => space.value && depthLimit.value !== undefined
-    ? { ...space.value, depthLimit: depthLimit.value } : space.value);
+  const cityDepth = shallowRef<number>();
   let zoomingIn = false;
   const depth = shallowRef(0);
+  const display = computed<AtlasSpace | undefined>(() => {
+    if (!space.value || (depthLimit.value === undefined && cityDepth.value === undefined)) return space.value;
+    return { ...space.value, depthLimit: depthLimit.value,
+      campSide: cityDepth.value === undefined ? undefined : depth.value === cityDepth.value ? 'city' : 'camp' };
+  });
   const loaded = shallowRef<AtlasTile[]>([]);
   const pending = new Set<number>(), failed = new Set<number>();
   const sources = new Map<string, WorldNode>();
@@ -55,6 +59,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     context.value = [];
     space.value = undefined;
     depthLimit.value = undefined;
+    cityDepth.value = undefined;
     zoomingIn = false;
     loaded.value = [];
     error.value = '';
@@ -113,7 +118,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     const top = requested.mix > 0 ? requested.high : requested.low;
     let waiting: Address | undefined;
     if (top <= depth.value) depthLimit.value = undefined;
-    else if (frame.track && frame.pivot && zoomingIn) {
+    else if (frame.track && frame.pivot && (zoomingIn || pages.get(addressKey(aim(depth.value)))?.node.type === 'SETTLEMENT')) {
       let limit: number | undefined;
       for (let d = depth.value; d < top; d++) {
         const parent = pages.get(addressKey(aim(d)));
@@ -122,14 +127,22 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
         const child = childAt(parent, target);
         if (child && pages.get(addressKey(target))?.node.id === child.id) continue;
         limit = d;
-        if (child) waiting = target;
+        if (child && zoomingIn) waiting = target;
         break;
       }
       depthLimit.value = limit;
     }
+    // Apply the two thresholds only to the actual pair under the pivot.
+    const crossing = requested.mix > 0;
+    const parent = crossing && pages.get(addressKey(aim(requested.low)))?.node;
+    const child = crossing && pages.get(addressKey(aim(requested.high)))?.node;
+    cityDepth.value = parent && child && parent.type === 'SETTLEMENT' && child.parent_id === parent.id && campsite(child)
+      ? requested.low : undefined;
     const { low, high, mix, active } = blend(display.value!, zoom);
     depth.value = active;
-    const desired = visibleBlocks(world, view, active);
+    // During a zoom only the focused camp needs details. Keep normal coverage
+    // for pans and once the camera reaches the camp's native scale.
+    const desired = frame.pivot && cityDepth.value !== undefined && active === high ? [] : visibleBlocks(world, view, active);
     if (frame.pivot && active) desired.unshift(aim(active));
     if (waiting) desired.unshift(waiting);
     // Warm the other drawing near the scale crossover, not the entire subtree.
