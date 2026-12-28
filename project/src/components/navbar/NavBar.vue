@@ -5,7 +5,7 @@ import { useStore } from 'vuex';
 import { NButton } from 'naive-ui';
 import { faUserPlus } from '@fortawesome/free-solid-svg-icons';
 import { faTelegram } from '@fortawesome/free-brands-svg-icons';
-import { navigation, activeNavigation } from '@/config/navigation';
+import { navigation, activeNavigation, playerTabs } from '@/config/navigation';
 import HeaderAccount from './HeaderAccount.vue';
 import DailyRewards from './DailyRewards.vue';
 import OnlineUsers from './OnlineUsers.vue';
@@ -16,6 +16,7 @@ const guest = computed(() => ['guest', 'error'].includes(store.getters['auth/aut
 const links = computed(() => navigation.filter(link => !link.account || user.value));
 const activeSection = computed(() => activeNavigation(route.path));
 const worldSection = computed(() => route.path === '/world' || route.path.startsWith('/world/'));
+const atlas = computed(() => user.value && (route.path === '/world/camp' || route.path.startsWith('/world/atlas/')));
 const menuOpen = ref(false);
 const menuToggle = ref<HTMLButtonElement>();
 watch(() => route.fullPath, () => { menuOpen.value = false; });
@@ -55,11 +56,15 @@ const loginTarget = computed(() => {
 });
 </script>
 <template lang="pug">
-header.site-header(ref="header" :class="{ compact, 'world-section': worldSection, 'menu-open': menuOpen, 'signed-in': user }" @keydown.esc="closeMenu")
+header.site-header(ref="header" :class="{ compact, atlas, 'world-section': worldSection, 'menu-open': menuOpen, 'signed-in': user }" @keydown.esc="closeMenu")
   .container.navbar
     router-link.brand(to="/" aria-label="Ablakin — главная" @click="menuOpen = false")
       img.brand-logo(src="/ablakin-fire-logo.png" alt="" width="40" height="40" decoding="async")
       span.brand-name(v-show="!compact") ablakin
+    nav.atlas-tabs(v-if="atlas && !menuOpen" aria-label="Разделы игры")
+      router-link(v-for="link in playerTabs" :key="link.to" :to="link.to === '/world' ? '/world/camp' : link.to" :aria-current="link.to === '/world' ? 'page' : undefined")
+        font-awesome-icon(:icon="link.icon" aria-hidden="true")
+        | {{ link.title }}
     .nav-account(@click="menuOpen = false")
       header-account(v-if="user" :compact="compact")
       .guest-actions(v-else-if="guest")
@@ -159,5 +164,17 @@ header.site-header(ref="header" :class="{ compact, 'world-section': worldSection
 }
 @media (min-width: 64rem) and (max-width: 74.99rem) {
   .site-header:not(.menu-open) .desktop-nav .nav-item { font-size: .8125rem; gap: .25rem; }
+}
+.atlas-tabs { display: none; }
+@media (min-width: 64rem) {
+  .site-header.atlas:not(.menu-open) { display: block; padding: 0; background: var(--bg-base); }
+  .site-header.atlas:not(.menu-open) .navbar { display: flex; min-height: 3.8rem; padding-block: 0; }
+  .site-header.atlas:not(.menu-open) .nav-toggle { display: inline-grid; }
+  .site-header.atlas:not(.menu-open) .header-nav { display: none; }
+  .atlas .brand { color: var(--text); }
+  .atlas-tabs { display: flex; align-self: stretch; gap: clamp(.4rem, 1.8vw, 2rem); margin-left: clamp(.4rem, 2vw, 2rem); }
+  .atlas-tabs a { display: inline-flex; align-items: center; gap: .55rem; padding: 0 .7rem; font-size: 1.03rem; font-weight: 700; color: var(--text); border-block: 3px solid transparent; }
+  .atlas-tabs a:hover, .atlas-tabs a[aria-current] { border-bottom-color: var(--primary); }
+  .atlas-tabs a[aria-current] svg { color: var(--primary); }
 }
 </style>

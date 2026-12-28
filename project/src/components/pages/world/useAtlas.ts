@@ -131,7 +131,7 @@ export function useAtlas() {
       extend();
     });
   }
-  return { tiles, active, bounds, sceneMap, gap, context: camera.context, hold: camera.hold, space: camera.space, levels: camera.levels, viewport: camera.viewport,
+  return { tiles, active, geography: camera.loaded, depth: camera.depth, bounds, sceneMap, gap, context: camera.context, hold: camera.hold, space: camera.space, levels: camera.levels, viewport: camera.viewport,
     status: computed(() => camera.error.value || (gap.value ? '' : status.value)), searching: computed(() => camera.busy.value || searching.value),
     otherPair, prepare, show, reset, read: (id: number) => screens.read(id) };
 }

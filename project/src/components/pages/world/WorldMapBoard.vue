@@ -13,6 +13,7 @@ export interface BoardProps {
   levels?: AtlasLevel[];
   viewport?: (frame: CameraFrame) => void;
   tiles?: AtlasTile[];
+  geography?: AtlasTile[];
   boundary?: MapPoint[];
   focusTile?: (id: number) => void;
   prepare?: (id: number, immediate?: boolean) => void;
@@ -199,7 +200,9 @@ function keys(e: KeyboardEvent) {
             :inert="!d.interactive" :aria-hidden="!d.interactive" @choose="marker" @plot="choose")
         world-map-scene(v-else :overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
       template(#navigation)
-        .line.locate
+        button.recenter(v-if="overview" @click="pan?.center()" title="Центр карты" aria-label="Показать выбор на карте")
+          font-awesome-icon(icon="crosshairs" aria-hidden="true")
+        .line.locate(v-else)
           button.sq(aria-label="Предыдущий объект" :disabled="scene.entries.length < 2" @click="step(-1)")
             font-awesome-icon(icon="arrow-left" aria-hidden="true")
           button.center(@click="pan?.center()" aria-label="Показать выбор на карте" title="Показать на карте")
@@ -207,7 +210,7 @@ function keys(e: KeyboardEvent) {
             span {{ selectedNode?.label ?? (point ? cellLabel : 'Центр') }}
           button.sq(aria-label="Следующий объект" :disabled="scene.entries.length < 2" @click="step(1)")
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
-  .legend.note(aria-label="Границы участков")
+  .legend.note(v-if="!overview" aria-label="Границы участков")
     span.open Приобретён
     span.discovered Исследован
     span.closed Новый

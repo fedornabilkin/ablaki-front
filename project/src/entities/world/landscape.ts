@@ -25,7 +25,7 @@ export interface LandCell {
 }
 const veilByType: Partial<Record<WorldNode['type'], number>> = { WORLD: 8, COUNTRY: 9, REGION: 11 };
 export function landscapeCell(grid: PlotGrid, tiles: AtlasTile[] | undefined, parent: WorldNode, point: MapPoint,
-  depth: number | undefined, occupied: boolean): LandCell {
+  depth: number | undefined, occupied: boolean, inherited?: number): LandCell {
   const tile = tiles?.length ? tileAt(tiles, point) : undefined;
   const node = tile?.node ?? parent;
   const state = plotState(grid, point);
@@ -36,12 +36,15 @@ export function landscapeCell(grid: PlotGrid, tiles: AtlasTile[] | undefined, pa
   const terrain = tile?.map.terrain;
   const veil = occupied || state === 'discovered' ? undefined : veilByType[type];
   // Gaps have no entity, price or interaction. Larger patches extend the landscape while panning.
-  const background = variation(Math.floor(point.x / 3), Math.floor(point.y / 3), node.root_id) % 12;
+  // Sample the SAME city address at every zoom, including uncharted terrain.
+  const span = 5 ** Math.max(0, (depth ?? 3) - 3);
+  const background = variation(Math.floor((point.x / span + 1.5) / 3), Math.floor((point.y / span + 1.5) / 3), node.root_id) % 12;
   const material = terrain ? deposit(terrain, local)
-    : background < 6 ? 0 : background < 9 ? 4 : background - 8;
+    : inherited ?? (background < 6 ? 0 : background < 9 ? 4 : background - 8);
   const surveyed = terrain?.survey.find(([x, y]) => x === local.x && y === local.y)?.[2];
-  const shade = state === 'open' || occupied ? 1 : state === 'discovered' ? .74 : .38;
-  const light = veil === 8 ? .18 : veil !== undefined ? .5 : !state ? .32 : city && shade < .7 ? .58 : shade;
+  const interior = (depth ?? 0) >= 5;
+  const shade = state === 'open' || occupied ? 1 : state === 'discovered' ? .81 : interior ? .62 : .45;
+  const light = veil === 8 ? .18 : veil !== undefined ? .5 : !state ? (interior ? .57 : .43) : city && shade < .7 ? .65 : shade;
   return { material, light, state, surveyed, owner: tile && campsite(node) ? node.id : undefined, veil, seed, occupied, city };
 }
 
@@ -51,4 +54,33 @@ export function edgeShift(a: LandCell, b: LandCell) {
   if (!a.owner || !b.owner || a.owner === b.owner || a.material === b.material || !(a.surveyed || b.surveyed)) return 0;
   const first = a.surveyed ?? Infinity, second = b.surveyed ?? Infinity;
   return (first === second ? a.owner < b.owner : first < second) ? .1 : -.1;
+}
+
+// A missing block has no own permissions or content. Painting uses the closest
+// cached ancestor only, including through multiple unloaded levels.
+export function inheritedGround(geography: AtlasTile[] | undefined, depth?: number) {
+  const sources = new Map<string, Terrain>();
+  for (const tile of geography ?? []) {
+    const d = (tile.page.navigation?.breadcrumbs.length ?? 0) - 1;
+    if (tile.map.terrain && depth && d < depth && d >= 3)
+      sources.set(d + '/' + tile.offset.x + '/' + tile.offset.y, tile.map.terrain);
+  }
+  return (point: MapPoint) => {
+    if (!depth || !sources.size) return;
+    let { x, y } = point;
+    for (let d = depth - 1; d >= 3; --d) {
+      x = Math.floor((x + 2) / 5);
+      y = Math.floor((y + 2) / 5);
+      const ox = 5 * Math.floor((x + 2) / 5), oy = 5 * Math.floor((y + 2) / 5);
+      const terrain = sources.get(d + '/' + ox + '/' + oy);
+      if (terrain) return deposit(terrain, { x: x - ox, y: y - oy });
+    }
+  };
+}
+
+export type Foliage = 'none' | 'small' | 'sparse' | 'wild';
+export function foliage(a: LandCell, depth: number): Foliage {
+  if (a.occupied || a.veil !== undefined || depth >= 6) return 'none';
+  if (depth === 5) return 'small';
+  return depth === 4 && (!a.state || a.state === 'closed') ? 'wild' : 'sparse';
 }

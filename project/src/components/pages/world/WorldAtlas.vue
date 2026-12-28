@@ -15,7 +15,7 @@ import WorldMapBoard from './WorldMapBoard.vue';
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
 const route = useRoute(), router = useRouter(), auth = useStore();
-const { tiles, active, bounds, sceneMap, gap, context, hold, levels, space, viewport, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
+const { tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
@@ -188,73 +188,152 @@ watch(() => auth.state.auth.revision, () => {
 }, { flush: 'sync' });
 watch(() => route.fullPath, () => load(), { immediate: true });
 onScopeDispose(() => { request++; });
+
+const AtlasChronicle = defineAsyncComponent(() => import('./AtlasChronicle.vue'));
+const WorldPresenceUsers = defineAsyncComponent(() => import('./WorldPresenceUsers.vue'));
+const WorldHeroFinances = defineAsyncComponent(() => import('./WorldHeroFinances.vue'));
+const people = ref(false);
+const menu = ref<HTMLDetailsElement>();
+const trail = ref<HTMLElement>();
+watch([active, gap, context], () => {
+  if (trail.value) trail.value.scrollLeft = trail.value.scrollWidth;
+}, { flush: 'post' });
+const panel = ref<'places' | 'items'>();
+const level = computed(() => space.value ? depth.value : Math.max(0, (screen.value?.navigation?.breadcrumbs.length ?? 1) - 1));
+const title = computed(() => {
+  const n = node.value;
+  if (!n || gap.value) return (context.value.at(-1)?.label || 'Мир') + ' · Неизученная территория';
+  return campsite(n) && !/стоянк/iu.test(n.label) ? 'Стоянка «' + n.label + '»' : n.label;
+});
+const mapTitle = computed(() => {
+  const name = ['мира', 'страны', 'региона', 'города', 'стоянки', 'мини-складов', 'внутреннего уровня'][level.value];
+  if (!gap.value && node.value && level.value >= 4 && !campsite(node.value))
+    return 'Карта · ' + kind(node.value);
+  return name ? 'Карта ' + name : 'Карта объекта';
+});
+const plural = new Intl.PluralRules('ru');
+function players(count: number) {
+  const form = plural.select(count);
+  return count + (form === 'one' ? ' игрок' : form === 'few' ? ' игрока' : ' игроков');
+}
+function closeTools() {
+  panel.value = undefined;
+  if (menu.value?.open) menu.value.open = false;
+}
+function togglePanel(target: 'places' | 'items') {
+  const next = panel.value === target ? undefined : target;
+  closeTools();
+  panel.value = next;
+}
+function locateItem(p: MapPoint) {
+  if (!active.value) return;
+  const point = scenePoint(active.value, p);
+  pick(point);
+  board.value?.locate(point);
+}
+watch([active, gap], () => { closeTools(); people.value = false; });
 </script>
 
 <template lang="pug">
-main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }")
+main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keydown.esc="closeTools")
   p(v-if="loading && !node" role="status") Загружаем карту…
   div(v-if="error && !node" role="alert")
     p {{ error }}
     button(@click="load()") Повторить
     router-link(to="/world") К миру
   template(v-if="node && map && map.bounds && screen?.navigation && bounds && sceneMap")
-    header
-      .context
-        span.kicker(v-if="!gap") {{ kind(node) }} · {{ map.bounds.width }} × {{ map.bounds.height }} {{ node.is_here ? '· Вы здесь' : '' }}
-        span.kicker(v-else) Обзор мира
-        h1 {{ gap ? (context.at(-1)?.label || 'Мир') + ' · Неизученная территория' : node.label }}
-      .layouts(role="group" aria-label="Доступные стоянки")
-        button(v-for="camp in screen.camps" :key="camp.id" :aria-pressed="!gap && node.id === camp.id" :title="camp.label" @click="visit(camp.id)") {{ camp.mine ? 'Моя · ' + camp.label : camp.npc ? 'Стоянка бота' : camp.label }}
-        button(aria-label="Обновить карту" title="Обновить карту" @click="load(true)")
-          font-awesome-icon(icon="rotate")
-    nav.trail(aria-label="Уровни карты")
-      template(v-for="(n, i) in (gap ? context : screen.navigation.breadcrumbs)" :key="n.id")
-        span(v-if="i" aria-hidden="true") ›
+    nav.trail(ref="trail" aria-label="Уровни карты")
+      template(v-for="n in (gap ? context : screen.navigation.breadcrumbs)" :key="n.id")
         button(v-if="gap || n.id !== node.id" @click="visit(n.id)") {{ n.label }}
-        strong(v-else aria-current="page") {{ n.label }}
+    header.heading
+      .identity
+        h1(:title="title") {{ title }}
+        span.here(v-if="!gap && node.is_here")
+          font-awesome-icon(icon="crosshairs" aria-hidden="true")
+          | Вы здесь
+      .facts(v-if="!gap && owner")
+        button.occupants(v-if="node.presence_count !== undefined" aria-haspopup="dialog" title="Персонажи в объекте и его ветке" @click="people = true")
+          font-awesome-icon(icon="users" aria-hidden="true")
+          | {{ players(node.presence_count) }}
+        world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
+        .budget(v-if="node.has_finances !== false && node.permissions?.storage && (node.permissions.manage || node.permissions.administer)")
+          span Бюджет
+          world-hero-finances(:node="node" :owner="owner" :session="auth.state.auth.revision" :revision="node.revision")
+          font-awesome-icon(icon="chevron-right" aria-hidden="true")
     p(v-if="!route.params.id && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
     .layout
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
-        world-map-board(:key="space?.entry" ref="board" overview single :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
-          :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
-          :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
-        span.progress(v-if="loading" role="status") Загружаем карту…
-        .failed(v-if="error" role="alert")
-          span {{ error }}
-          button(@click="load()") Повторить
-        p.warning(v-if="!gap && issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
-        p.help(v-if="searching" role="status") Ищем соседние карты…
-      section.surroundings(aria-label="Соседние карты" @pointerdown.capture="cancelEdge" @keydown.capture="cancelEdge")
-        .neighbours(v-if="tiles.length > 1" role="group" aria-label="Объекты на общей карте")
-          button(v-for="t in tiles" :key="t.node.id" :aria-pressed="!gap && t.node.id === node.id" @click="centre(t)")
-            font-awesome-icon(v-if="t !== active" icon="arrow-right" aria-hidden="true" :style="{ transform: direction(t) }")
-            | {{ t.node.label }}
-        .edges(v-if="!gap && active && neighbour")
-          button(@click="showBoundary(active, neighbour)") Показать границу
-          select(v-if="adjoining.length > 1" aria-label="Соседняя карта" :value="neighbour.node.id" @change="chooseEdge")
-            option(v-for="t in adjoining" :key="t.node.id" :value="t.node.id") {{ t.node.label }}
-          span(v-else) {{ neighbour.node.label }}
-        p.help(v-if="status" role="status") {{ status }}
-        router-link.pair(v-if="!gap && otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
-        router-link.pair(v-if="!gap && innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
+        header.toolbar
+          h2
+            font-awesome-icon(icon="map" aria-hidden="true")
+            | {{ mapTitle }}
+          template(v-if="!gap")
+            button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
+              font-awesome-icon(icon="house" aria-hidden="true")
+              span {{ campsite(node) ? 'Постройки' : 'Объекты' }}
+            button(:aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
+              font-awesome-icon(icon="cube" aria-hidden="true")
+              span Предметы
+        .objects(v-if="panel && !gap" @click="closeTools")
+          template(v-if="panel === 'places'")
+            p(v-if="!map.items.length") Здесь пока нет объектов.
+            button(v-for="n in map.items" :key="n.id" :aria-pressed="selected?.id === n.id" @click="locate(n)")
+              font-awesome-icon(:icon="sceneIcon(n, objectKind(n))")
+              | {{ n.label }}
+              span {{ n.coordinates.x }}, {{ n.coordinates.y }}
+            router-link(v-if="node.can_contain_nodes !== false && node.owned_by_me" :to="'/world/nodes/' + node.id + '#build'") Строительство →
+          template(v-else)
+            p(v-if="!map.equipment_cells?.length") На карте нет размещённых предметов.
+            button(v-for="p in map.equipment_cells" :key="p.x + ',' + p.y" @click="locateItem(p)")
+              font-awesome-icon(:icon="p.icon || 'cube'")
+              | {{ p.name || 'Предмет' }}
+              span {{ p.x }}, {{ p.y }}
+            router-link(v-if="node.permissions?.storage && screen.capabilities?.storage_v2" :to="'/world/nodes/' + node.id + '#items'") Управление предметами →
+        .viewport(@pointerdown.capture="closeTools" @wheel.capture="closeTools")
+          span.level(:title="mapTitle") {{ 'Уровень ' + (level + 1) }}
+          world-map-board(:key="space?.entry" ref="board" overview single :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
+            :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
+            :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
+          span.progress(v-if="loading" role="status") Загружаем карту…
+          .failed(v-if="error" role="alert")
+            span {{ error }}
+            button(@click="load()") Повторить
+          p.warning(v-if="!gap && issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
+        p.warning(v-if="status" role="status") {{ status }}
       aside
+        details.surroundings(ref="menu" @pointerdown.capture="cancelEdge" @keydown.capture="cancelEdge" @toggle="menu?.open && (panel = undefined)")
+          summary(title="Соседние карты и стоянки" aria-label="Соседние карты и стоянки") •••
+          .drawer
+            .layouts(role="group" aria-label="Доступные стоянки")
+              button(v-for="camp in screen.camps" :key="camp.id" :aria-pressed="!gap && node.id === camp.id" @click="visit(camp.id); closeTools()") {{ camp.mine ? 'Моя · ' + camp.label : camp.npc ? 'Стоянка бота' : camp.label }}
+              button(@click="load(true); closeTools()")
+                font-awesome-icon(icon="rotate")
+                | Обновить карту
+            .neighbours(v-if="tiles.length > 1" role="group" aria-label="Объекты на общей карте")
+              button(v-for="t in tiles" :key="t.node.id" :aria-pressed="!gap && t.node.id === node.id" @click="centre(t); closeTools()")
+                font-awesome-icon(v-if="t !== active" icon="arrow-right" aria-hidden="true" :style="{ transform: direction(t) }")
+                | {{ t.node.label }}
+            .edges(v-if="!gap && active && neighbour")
+              button(@click="showBoundary(active, neighbour); closeTools()") Показать границу
+              select(v-if="adjoining.length > 1" aria-label="Соседняя карта" :value="neighbour.node.id" @change="chooseEdge")
+                option(v-for="t in adjoining" :key="t.node.id" :value="t.node.id") {{ t.node.label }}
+              span(v-else) {{ neighbour.node.label }}
+            router-link.pair(v-if="!gap && otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
+            router-link.pair(v-if="!gap && innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
         section.card(v-if="gap" aria-live="polite")
           h2 {{ searching ? 'Загружаем участок…' : 'Нет открытого объекта' }}
-          p Эта часть сетки доступна для осмотра. Двигайте карту дальше или отдалите её, чтобы увидеть окрестности.
+          p Двигайте карту дальше или отдалите её, чтобы увидеть окрестности.
           button(@click="load()") Вернуться к исходному объекту
         section.card(v-else aria-live="polite")
-          .meta
-            span.kicker {{ selected ? kind(selected) : cell ? 'Ячейка' : 'Обзор' }}
-            span(v-if="cell") {{ cell.x }}, {{ cell.y }}
-            span(v-else) Объектов · {{ map.items.length }}
-          h2
-            font-awesome-icon(:icon="selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
-            | {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
-          p(v-if="selected") {{ selected.is_here ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? 'Объект на карте' }} · Внутри {{ selected.child_count }}
+          .kicker
+            font-awesome-icon(:icon="build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
+            | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
+          h2 {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
+          p(v-if="selected && !build") {{ selected.is_here ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
-          p(v-else-if="!cell") Выберите объект на карте или в списке. Осмотр не перемещает персонажа.
+          p(v-else-if="!cell && !build") Объектов на карте · {{ map.items.length }}. Выберите объект или участок. Осмотр не перемещает персонажа.
           p.land-info(v-if="resource") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
-          p(v-if="resource && cell && node.type === 'SETTLEMENT'") На стоянке здесь 15 из 25 ячеек будут с таким ресурсом.
+          p(v-if="resource && cell && node.type === 'SETTLEMENT'") На новой стоянке будет преобладать этот ресурс.
           world-start-panel(v-if="canSettle && cell" :key="node.id" :node="node" :spot="cell" :owner="owner" :writable="true" :session="auth.state.auth.revision" @placed="id => router.push('/world/atlas/' + id)")
           .building-state(v-if="build" :data-stage="build.stage")
             .phase
@@ -265,98 +344,106 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }")
                 span {{ build.stage === 'repair' ? 'Прочность' : 'Готовность' }}
                 strong {{ build.percent }}%
               progress(:value="build.percent" max="100" :aria-label="build.stage === 'repair' ? 'Прочность' : 'Готовность'")
-          router-link.atlas-action(v-if="!selected || accessible(selected)" :class="{ primary: build && build.stage !== 'built' }" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
+          router-link.atlas-action.primary(v-if="!selected || accessible(selected)" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
-          button(v-if="selected && accessible(selected)" :class="{ primary: !build || build.stage === 'built' }" @click="open(selected)") Приблизить →
-          button(v-if="node.parent_id" @click="visit(node.parent_id)") ← На уровень выше
-        section.objects(v-if="!gap && map.items.length")
-          h3 На карте
-          button(v-for="n in map.items" :key="n.id" :aria-pressed="selected?.id === n.id" @click="locate(n)")
-            font-awesome-icon(:icon="sceneIcon(n, objectKind(n))")
-            | {{ n.label }}
-            span {{ n.coordinates.x }}, {{ n.coordinates.y }}
-        p.help Перетащите карту мышью или пальцем. Приближайте колесом или двумя пальцами над объектом. Пустые клетки можно пересекать. Осмотр не перемещает персонажа.
+          button(v-if="selected && accessible(selected)" @click="open(selected)") Приблизить
+        atlas-chronicle(v-if="owner && !gap" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision")
 </template>
-
 <style scoped>
-.camp { max-width: 1320px; padding-block: 1.4rem 5rem; --plot-open: #b8834f; --plot-discovered: #5ebdb0; --plot-closed: #686a72; }
-header, .layouts, .trail, .meta, .legend, button, h2 { display: flex; align-items: center; gap: .6rem; }
-header, .meta { justify-content: space-between; }
-header { flex-wrap: wrap; }
-.context { min-width: 0; max-width: 100%; flex: 1 1 16rem; }
-h1, .layouts button { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.trail { min-height: 34px; overflow-x: auto; }
-.trail > * { flex: none; white-space: nowrap; }
-.failed { display: flex; align-items: center; gap: .75rem; }
-.pair, .edges button { display: flex; align-items: center; min-height: 44px; font-size: .88rem; color: var(--primary); }
-.edges { display: flex; align-items: center; gap: .75rem; margin-top: .25rem; }
-.edges span { color: var(--text-muted); font-size: .9rem; }
-.edges select { flex: 1; min-width: 0; min-height: 44px; padding: 0 .45rem; color: var(--text); background: var(--bg-surface-2); border: 1px solid var(--border); border-radius: .6rem; }
-.edges button { background: none; border: 0; padding: 0; white-space: nowrap; flex: none; }
-.neighbours { display: flex; gap: .45rem; overflow-x: auto; margin-top: .7rem; }
-.neighbours button { flex: none; font-size: .86rem; }
-.progress { position: absolute; top: .65rem; left: .65rem; border-radius: .6rem; padding: .5rem; pointer-events: none; background: var(--bg-surface); }
-h1, h2, h3, p { margin: 0; }
-h1 { font-size: clamp(1.35rem, 3vw, 2rem); }
-h2 { font-size: 1.35rem; }
-h3 { font-size: 1rem; margin-bottom: .65rem; }
-.kicker { color: var(--primary); font-weight: 700; font-size: .73rem; letter-spacing: .08em; text-transform: uppercase; }
-button { min-height: 44px; cursor: pointer; border: 1px solid var(--border); background: var(--bg-surface-2); color: var(--text); font-weight: 600; padding: 0 .85rem; border-radius: .6rem; justify-content: center; }
-button:hover, button[aria-pressed=true] { border-color: var(--primary); color: var(--primary); }
-button:focus-visible { outline: 2px solid var(--primary); }
-.layouts { gap: .25rem; flex-wrap: wrap; }
-.warning { color: var(--primary); padding-bottom: .75rem; }
-.camp { overflow-wrap: anywhere; }
-.canvas { position: relative; min-width: 0; }
-.surroundings { grid-column: 1; min-width: 0; }
-aside { grid-area: 1 / 2 / 3 / 3; }
-.trail { margin-block: .4rem .8rem; font-size: .84rem; color: var(--text-muted); }
-.trail button { background: none; padding: 0; border: none; color: inherit; min-height: 34px; }
-.trail button:hover, .trail strong { color: var(--text); }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, 31%); grid-template-rows: auto 1fr; gap: .6rem 1rem; align-items: start; }
-.card, .objects { border: 1px solid var(--border); border-radius: 1rem; background: var(--bg-surface); overflow: hidden; }
-.canvas :deep(.pan-map) { height: clamp(22rem, 56vh, 37rem); max-height: none; aspect-ratio: auto; background: radial-gradient(ellipse at center,#25231d,#141415 75%); }
-.canvas :deep(.map-tools) { padding: .6rem; justify-content: space-between; }
-.canvas :deep(.label) { stroke: #131313; stroke-width: 3px; paint-order: stroke; }
-aside, .card { display: grid; gap: .9rem; }
-.card, .objects { padding: 1.2rem; }
-.meta, p, .objects button span { color: var(--text-muted); }
-.meta { font-size: .86rem; }
-.building-state { display: grid; gap: .6rem; }
-.phase, .atlas-action { display: flex; align-items: center; gap: .6rem; }
-.phase svg { color: var(--primary); }
-.building-state[data-stage="built"] svg { color: #80dfb1; }
-.building-state progress { width: 100%; height: .7rem; border: 0; background: var(--border); border-radius: 1rem; overflow: hidden; accent-color: var(--primary); }
-.building-state progress::-webkit-progress-bar { background: var(--border); }
-.building-state progress::-webkit-progress-value { background: var(--primary); border-radius: 1rem; }
-.atlas-action { justify-content: center; border-radius: .6rem; font-weight: 650; min-height: 44px; }
-.primary { background: var(--primary); color: var(--text-on-acc,#19110a); border-color: transparent; }
-.primary:hover { color: #141414; background: var(--primary-hover); }
-.objects button { width: 100%; justify-content: start; background: none; border-color: transparent; }
-.objects button[aria-pressed=true] { background: var(--primary-soft); }
-.objects button span { margin-left: auto; font-size: .82rem; }
-.help { line-height: 1.5; font-size: .86rem; }
-@media(max-width: 53rem) {
-  .camp { padding-top: .75rem; }
-  .context { flex-basis: 100%; }
-  .layouts { width: 100%; flex-wrap: nowrap; }
-  .layouts button { display: block; min-width: 0; }
-  .layouts button:last-child { flex: none; width: 44px; }
-  .layout { grid-template-columns: minmax(0,1fr); gap: .7rem; }
-  aside { display: contents; }
-  .surroundings { order: 1; }
-  .objects, aside > .help { order: 2; }
-  .card { gap: .45rem; padding: .8rem; }
-  .canvas :deep(.pan-map) { height: clamp(13rem, min(64vw, 32svh), 23rem); }
-  .canvas :deep(.map-tools) { padding: .4rem; }
-  .canvas :deep(.zoom button.percent) { width: 3rem; }
-  .trail { min-height: 30px; margin: .15rem 0 .35rem; gap: .25rem .4rem; }
-  .trail button { min-height: 30px; }
-  .trail { flex-wrap: nowrap; overflow-x: auto; }
-  .trail > * { flex: none; max-width: 80vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .layouts button, .center { padding-inline: .55rem; font-size: .8rem; }
+.camp { width: 100%; max-width: 100rem; padding: 1rem clamp(.8rem, 1.3vw, 1.6rem) 2rem; color: var(--text); overflow-wrap: anywhere; }
+.camp h1, .camp h2, .camp p { margin: 0; line-height: 1.22; }
+.camp h1 { font-size: clamp(1.55rem,2.7vw,2.45rem); letter-spacing: -.025em; font-weight: 800; }
+.camp h2 { font-size: 1.4rem; }
+.camp p { color: var(--text-muted); line-height: 1.45; }
+button, .atlas-action, .objects a, .drawer a, select {
+  display: inline-flex; align-items: center; justify-content: center; gap: .6rem; padding: .5rem .85rem;
+  font: inherit; font-weight: 650; color: var(--text); background: var(--bg-surface-2); cursor: pointer;
+  min-height: 2.5rem; border: 1px solid #ffffff36; border-radius: .5rem; text-decoration: none;
 }
-@media(max-width: 22rem) {
-  .canvas :deep(.label) { font-size: 11px; }
+button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hover, .objects a:hover, .drawer a:hover { color: var(--primary); }
+.trail, .heading, .identity, .facts, .budget, .here, .toolbar, .toolbar h2, .meta, .phase, .kicker { display: flex; align-items: center; gap: .75rem; }
+.heading, .identity, .facts, .trail { flex-wrap: wrap; }
+.heading, .meta { justify-content: space-between; }
+.heading, .trail { padding: 0 .75rem; }
+.heading { margin: .35rem 0 1.15rem; }
+/* The camera must not move under the pointer when the title or ancestry changes. */
+.trail { gap: .55rem; flex-wrap: nowrap; overflow-x: auto; min-height: 1.8rem; scrollbar-width: none; white-space: nowrap; }
+.identity { min-width: 0; flex: 1; flex-wrap: nowrap; }
+.identity h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.here { white-space: nowrap; }
+.trail button { flex-shrink: 0; }
+.trail button, .facts button { padding: 0; background: none; border: 0; min-height: 1.7rem; }
+.trail button { font-size: .9rem; color: var(--text-muted); }
+.trail button:hover { color: var(--text); }
+.trail button:not(:last-child)::after { content: '›'; padding-left: .1rem; }
+.here { color: #78ebc8; font-weight: 700; gap: .45rem; }
+.facts { gap: 1.45rem; }
+.facts .occupants { color: var(--text-muted); }
+.budget { gap: .4rem; font-weight: 700; position: relative; }
+.occupants + .budget { padding-left: 1.35rem; border-left: 1px solid var(--border); }
+.budget :deep(.hero-finances-trigger) { padding: 0; min-height: 1.8rem; font-size: 1.05rem; background: none; }
+.budget :deep(.hero-finances-trigger)::after { content: ''; position: absolute; inset: -.35rem 0; }
+.budget :deep(.world-credits)::after { content: ' Cr'; }
+.budget:hover { color: var(--primary); }
+.layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(19rem,31%); gap: 1rem; align-items: start; }
+.canvas, .card, .chronicle, .objects, .drawer { min-width: 0; background: var(--bg-surface); border: 1px solid #ffffff26; border-radius: .75rem; }
+.canvas, .viewport, aside { position: relative; }
+.canvas, .chronicle { overflow: hidden; }
+.toolbar { padding: .45rem 1rem; border-bottom: 1px solid var(--border); }
+.toolbar h2 { flex: 1; }
+.toolbar button { font-size: .94rem; min-height: 2.35rem; background: #ffffff04; }
+.toolbar button svg { font-size: 1.08rem; }
+.canvas :deep(.board) { border-radius: 0; border: 0; position: relative; }
+.canvas :deep(.pan-map) { height: clamp(25rem,calc(100svh - 15rem),46rem); max-height: none; aspect-ratio: auto; }
+.canvas :deep(.map-tools), .canvas :deep(.zoom) { flex-direction: row-reverse; gap: .55rem; }
+.canvas :deep(.map-tools) { position: absolute; bottom: .7rem; right: .7rem; padding: 0; }
+.canvas :deep(.map-tools button) { width: 2.65rem; min-height: 2.65rem; min-width: 0; padding: 0; background: #121214ed; border: 1px solid #ffffff65; border-radius: .48rem; font-size: 1.2rem; }
+.canvas :deep(.map-tools .percent) { display: none; }
+.level, .progress { position: absolute; top: .7rem; left: .7rem; z-index: 1; pointer-events: none; border-radius: .42rem; padding: .35rem .55rem; background: #0c0d0ed1; font-size: .8rem; font-weight: 650; }
+.progress { left: auto; right: .7rem; }
+.failed, .camp .warning { color: #ffc98f; padding: .75rem; }
+.objects, .drawer { position: absolute; z-index: 3; top: 3.4rem; right: .5rem; min-width: min(18rem,94%); max-width: 96%; max-height: min(20rem,45vh); overflow: auto; padding: .75rem; box-shadow: 0 .6rem 2rem #0008; }
+.objects, .drawer, .drawer > div, aside, .card, .building-state { display: grid; gap: .8rem; }
+.drawer, .drawer > div, .objects { gap: .45rem; }
+.objects button { justify-content: flex-start; }
+.objects button span { margin-left: auto; white-space: nowrap; color: var(--text-muted); }
+aside { min-width: 0; align-self: stretch; grid-template-rows: auto 1fr; }
+.surroundings { position: absolute; top: .15rem; right: .3rem; z-index: 2; }
+summary { display: grid; place-content: center; width: 2.7rem; height: 2.7rem; cursor: pointer; list-style: none; letter-spacing: .12em; }
+summary::-webkit-details-marker { display: none; }
+.drawer { top: 2.6rem; width: min(20rem,88vw); max-width: none; }
+.card { padding: clamp(1rem, 1.4vw, 1.45rem); gap: 1rem; align-content: start; }
+.card h2 { font-size: clamp(1.4rem, 2.1vw, 1.95rem); font-weight: 800; letter-spacing: -.022em; }
+.kicker { font-size: .89rem; text-transform: uppercase; color: var(--primary); font-weight: 750; padding-right: 2rem; }
+.kicker svg, .phase svg { color: var(--primary); font-size: 1.2rem; }
+.phase { font-weight: 550; }
+.meta { font-weight: 650; }
+.meta strong { font-size: 1.15rem; }
+progress { appearance: none; border: 0; background: #ffffff21; border-radius: 1rem; height: .87rem; width: 100%; overflow: hidden; }
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { background: var(--primary); border-radius: 1rem; }
+progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
+.primary { padding: .77rem .5rem; font-size: 1.08rem; color: #180e03; background: var(--primary); font-weight: 800; border: none; }
+.primary:hover { background: var(--primary-hover); }
+@media (max-width: 54rem) {
+  .layout { grid-template-columns: minmax(0,1fr); gap: .8rem; }
+  .canvas :deep(.pan-map) { height: clamp(19rem, min(91vw,48svh),33rem); }
+  .camp { padding: .6rem; }
+  .heading, .trail { padding: 0 .25rem; gap: .4rem; }
+  .heading { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 2rem 1.85rem; margin: .2rem 0 .65rem; }
+  .facts, .identity { gap: .6rem; font-size: .87rem; }
+  .occupants + .budget { padding-left: .6rem; }
+  .budget :deep(.hero-finances-trigger) { font-size: .9rem; }
+  .card { gap: .75rem; }
+  .card .building-state { gap: .45rem; }
 }
+@media (max-width: 39rem) {
+  .toolbar { gap: .4rem; padding: .35rem .5rem; }
+  .toolbar h2 { font-size: 1rem; gap: .45rem; }
+  .toolbar button { width: 2.65rem; min-height: 2.65rem; }
+  .toolbar button span { display: none; }
+  .canvas :deep(.map-tools) { right: .4rem; bottom: .4rem; }
+  .trail button { font-size: .8rem; }
+}
+@media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
 </style>
