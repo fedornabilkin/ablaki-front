@@ -163,7 +163,8 @@ describe('zooming from the city into a campsite', () => {
   function start(items: WorldNode[]) {
     const pending = new Map<number, (page?: WorldScreen) => void>();
     const focus = vi.fn();
-    const camera = useAtlasSpace((id, done) => pending.set(id, done), focus);
+    const read = vi.fn((id: number, done: (page?: WorldScreen) => void) => pending.set(id, done));
+    const camera = useAtlasSpace(read, focus);
     camera.start(tile(path, items));
     const centre = address(path);
     const zoom = (x: number, scale: number, pan = false) => {
@@ -173,8 +174,49 @@ describe('zooming from the city into a campsite', () => {
         track: true, pivot: pan ? undefined : pivot });
       expect(blend(camera.space.value!, scale).active).toBe(camera.depth.value);
     };
-    return { camera, zoom, pending, focus };
+    return { camera, zoom, pending, focus, read };
   }
+  it('warms only the camp under the pivot and switches once each way through small reversals', () => {
+    const neighbour = { ...camp, id: 22, coordinates: { x: 1, y: 0 } };
+    const { camera, zoom, pending, read } = start([camp, neighbour]);
+    zoom(2, 1.82);
+    expect(pending.has(camp.id)).toBe(true);
+    for (const z of [2.52, 2.2]) {
+      zoom(2, z);
+      expect(camera.depth.value).toBe(3);
+      expect(blend(camera.space.value!, z).mix).toBe(0);
+    }
+    pending.get(camp.id)!(tile([...path, camp]).page);
+    expect(blend(camera.space.value!, 2.2).mix).toBeGreaterThan(0);
+    for (const [expected, scales] of [
+      [3, [2.27, 2.20, 2.38, 2.42]], [4, [2.43, 2.39, 3.45, 2.47, 2.22, 2.07]], [3, [2.06, 2.09, 2.20, 1]],
+    ] as const) {
+      for (const z of scales) {
+        zoom(2, z);
+        expect(camera.depth.value).toBe(expected);
+        expect(blend(camera.space.value!, z).mix).toBeCloseTo(blend(atlasSpace(path)!, z).mix, 8);
+      }
+    }
+    expect(read.mock.calls.filter(([id]) => id === camp.id || id === neighbour.id).map(([id]) => id)).toEqual([camp.id]);
+  });
+  it('uses the same crossover on a direct camp visit without changing other zoom levels', () => {
+    const camera = useAtlasSpace((id, done) => { if (id === city.id) done(tile(path, [camp]).page); }, vi.fn());
+    camera.start(tile([...path, camp]));
+    const view = viewAt(address(home)), pivot = { x: .5, y: .5 };
+    for (const [zoom, expected] of [[.55, 4], [.44, 4], [.41, 3], [.45, 3], [.49, 4]]) {
+      camera.viewport({ view: zoomView(view, view, zoom, pivot, pivot, space.limit), zoom, track: true, pivot });
+      expect(camera.depth.value).toBe(expected);
+    }
+  });
+  it('leaves the ordinary zoom threshold intact for other city objects', () => {
+    const { camera, zoom, pending } = start([west]);
+    zoom(2, 2);
+    pending.get(west.id)!(tile(home).page);
+    zoom(2, 2.27);
+    expect(camera.depth.value).toBe(4);
+    zoom(2, 2.2);
+    expect(camera.depth.value).toBe(3);
+  });
   it.each(['empty', 'denied'])('scales the city without fading or requesting a child over %s land', kind => {
     const { camera, pending, focus, zoom } = start(kind === 'empty' ? [] : [denied]);
     for (const scale of [2, 2.5, 5, 3, 1]) {

@@ -10,6 +10,7 @@ export interface AtlasSpace {
   entry: number;
   last: number;
   depthLimit?: number;
+  campSide?: 'city' | 'camp';
   inset: number;
   minZoom: number;
   maxZoom: number;
@@ -86,7 +87,10 @@ export function blend(space: AtlasSpace, zoom: number) {
   const low = Math.floor(depth);
   const t = Math.max(0, Math.min(1, (depth - low - .30) / .40));
   const mix = t * t * (3 - 2 * t);
-  return { low, high: Math.min(space.last, low + 1), mix, active: mix < .5 ? low : Math.min(space.last, low + 1) };
+  // The drawings fade continuously. Only the interactive layer has hysteresis.
+  const switchAt = space.campSide === 'city' ? .55 : space.campSide === 'camp' ? .45 : .5;
+  const high = Math.min(space.last, low + 1);
+  return { low, high, mix, active: depth - low < switchAt ? low : high };
 }
 
 export function tileAddress(p: MapPoint, depth: number): Address {

@@ -17,7 +17,7 @@ export interface BoardProps {
   geography?: AtlasTile[];
   boundary?: MapPoint[];
   focusTile?: (id: number) => void;
-  prepare?: (id: number, immediate?: boolean) => void;
+  prepare?: (id?: number, immediate?: boolean) => void;
   navigate?: (id: number, pivot: MapPoint) => void;
   selectedNode?: WorldNode;
   presence?: Record<number, number>;
@@ -35,7 +35,7 @@ export interface BoardProps {
 </script>
 <script setup lang="ts">
 import { atlasOrigin, blend, inLayer, type AtlasSpace, type AtlasLevel, type CameraFrame } from '@/entities/world/atlasSpace';
-import { localPoint, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import { campsite, localPoint, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { zoomTarget } from '@/entities/world/mapZoom';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { plotAt, plotCenter, plotOutline, plotState, buildMapScene, rowHeight, spacing } from '@/entities/world/mapScene';
@@ -77,12 +77,38 @@ const layers = computed(() => {
     return { depth, factor: 5 ** (depth - space.entry), drawing, board };
   });
 });
+// A delayed response can arrive after the wheel has already passed the whole
+// blend interval. Fade the loaded camp in without moving the camera again.
+const reveal = ref<{ city: number; progress: number }>();
+watch(() => props.space?.depthLimit, (limit, city, cleanup) => {
+  if (city === undefined || limit !== undefined || !props.space || typeof requestAnimationFrame !== 'function') return;
+  if (!props.space.campSide && !(campsite(props.node) && props.levels?.some(level =>
+    level.depth === city && level.tiles.some(t => t.node.type === 'SETTLEMENT' && t.node.id === props.node.parent_id)))) return;
+  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let last = performance.now(), progress = 0;
+  let frame: number;
+  const fade = (now: number) => {
+    // Mounting the detail canvas can consume a whole frame on a phone.
+    progress += Math.min(.25, Math.max(0, now - last) / 140);
+    last = Math.max(now, last);
+    if (progress >= 1) { reveal.value = undefined; return; }
+    reveal.value = { city, progress };
+    frame = requestAnimationFrame(fade);
+  };
+  fade(last);
+  cleanup(() => { cancelAnimationFrame(frame); reveal.value = undefined; });
+});
 const drawings = computed(() => {
   if (!props.space) return [];
   const { low, high, mix, active } = blend(props.space, cameraZoom.value);
   return layers.value.flatMap(layer => {
-    const opacity = layer.depth === low ? 1 - mix : layer.depth === high ? mix : 0;
-    return opacity > 0 ? [{ ...layer, opacity, interactive: layer.depth === active }] : [];
+    let opacity = layer.depth === low ? 1 - mix : layer.depth === high ? mix : 0;
+    const fade = reveal.value;
+    if (fade && (low === fade.city || (low === fade.city + 1 && mix === 0))) {
+      const detail = (low === fade.city ? mix : 1) * fade.progress;
+      opacity = layer.depth === fade.city ? 1 - detail : layer.depth === fade.city + 1 ? detail : 0;
+    }
+    return opacity > 0 || layer.depth === active ? [{ ...layer, opacity, interactive: layer.depth === active }] : [];
   });
 });
 let pending: ReturnType<typeof setTimeout> | undefined;
@@ -98,8 +124,8 @@ function destination(pixel: MapPoint, zoom: number, direction: number) {
 }
 function hover(pixel: MapPoint, immediate = false) {
   if (!props.prepare) return;
-  const id = destination(pixel, 1.8, 1);
-  if (id) props.prepare(id, immediate);
+  const id = props.space?.campSide === 'camp' ? undefined : destination(pixel, 1.8, 1);
+  props.prepare(id, immediate);
 }
 let lastPan: MapPoint | undefined;
 watch(() => props.tiles, (tiles, before) => {

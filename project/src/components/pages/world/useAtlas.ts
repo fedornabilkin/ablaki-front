@@ -44,9 +44,9 @@ export function useAtlas() {
   }
   onScopeDispose(reset);
 
-  function prepare(id: number, immediate = false) {
+  function prepare(id?: number, immediate = false) {
     clearTimeout(intent);
-    if (camera.cached(id)) return;
+    if (!id || camera.cached(id)) return;
     if (immediate) { screens.preload(id); return; }
     intent = setTimeout(() => screens.preload(id), 85);
   }
@@ -89,6 +89,8 @@ export function useAtlas() {
     searching.value = false;
     if (container?.map?.node_id !== tile.node.parent_id) warmParent(tile);
     else extend();
+    // At the city/camp crossover the pivot, not the centre, determines what to warm.
+    if (camera.space.value && (tile.node.type === 'SETTLEMENT' || camera.space.value.campSide === 'camp')) return;
     const child = zoomTarget(tile.node, tile.map, 1.8, 1, { x: 0, y: 0 });
     if (child && !camera.cached(child)) screens.preload(child);
   }, { flush: 'post' });
