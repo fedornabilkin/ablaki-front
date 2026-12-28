@@ -2,9 +2,11 @@
 let nextScene = 0;
 </script>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef, watchEffect, onMounted } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
+import { loadLandscape, paintLandscape } from './paintLandscape';
+import realms from '@/assets/world/objects/realms.webp';
 import buildings from '@/assets/world/objects/buildings.webp';
 import resources from '@/assets/world/objects/resources.webp';
 import frames from '@/assets/world/objects/frames.webp';
@@ -17,7 +19,7 @@ import { localPoint, tileAt } from '@/entities/world/campAtlas';
 import { mapPick, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, plotAt, plotOutline, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ overview?: boolean; markers: Map<string, Marker>; view: View; factor?: number; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
+const props = defineProps<{ overview?: boolean; depth?: number; markers: Map<string, Marker>; view: View; factor?: number; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
 const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
 const prefix = `world-map-${++nextScene}-`;
 const focused = ref<number>();
@@ -30,11 +32,23 @@ const offset = computed(() => ({ x: view.value.x - frame.value.x, y: view.value.
 const paths = computed(() => props.grid && plotPaths(props.grid, view.value, offset.value));
 // The historic node page still uses the original icon-only board.
 const painted = computed(() => props.overview && !!props.board);
-const sheets = { buildings, resources, frames, worn, woodland };
+const sheets = { realms, buildings, resources, frames, worn, woodland };
 const loaded = ref<Partial<Record<Sheet | 'grass', boolean>>>({});
+const surface = ref<HTMLCanvasElement>();
+const art = shallowRef<Awaited<ReturnType<typeof loadLandscape>>>();
+onMounted(() => {
+  if (painted.value && typeof Image !== 'undefined') {
+    loadLandscape().then(images => { art.value = images; }).catch(() => { /* Keep the original SVG grid usable offline. */ });
+  }
+});
+watchEffect(() => {
+  if (art.value && surface.value && props.grid && props.board) {
+    paintLandscape(surface.value, art.value, props.board, props.grid, view.value, props.scale, props.depth);
+  }
+}, { flush: 'post' });
 const terrain = computed(() => {
   const board = props.board;
-  if (!painted.value || !board || !paths.value || !board.node) return;
+  if (art.value || !painted.value || !board || !paths.value || !board.node) return;
   let grass = '';
   const dressing = [];
   for (const { cell, state, x, y } of paths.value.cells) {
@@ -89,12 +103,13 @@ const annotations = computed(() => {
     const explore = state === 'closed' && !item && board.canExploreCell(cell);
     if (state === 'closed' && !explore && !item) return [];
     const free = !item && state === 'open';
-    const icon = item ? item.icon || 'cube' : explore ? 'compass' : '';
+    const purchase = painted.value && !item && state === 'discovered';
+    const icon = item ? item.icon || 'cube' : purchase ? 'coins' : explore ? 'compass' : '';
     const price = !item && state === 'discovered' ? board.cellPrice(cell) : '';
     const hint = item ? item.name || 'Предмет' : free ? 'Свободно' : explore ? 'Можно исследовать' : 'К покупке';
     const label = item ? hint : price ? price + ' Cr' : state === 'discovered' ? hint : '';
     const p = local(cell);
-    return [{ key, x, y, icon, label, free, hint, title: `Ячейка ${p.x}, ${p.y} · ${hint}` }];
+    return [{ key, x, y, icon, label, free, purchase, hint, title: `Ячейка ${p.x}, ${p.y} · ${hint}` }];
   });
 });
 
@@ -207,7 +222,9 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       path(:d="diamond" fill="transparent")
       circle.marker(cy="-7" r="32" vector-effect="non-scaling-stroke")
       font-awesome-icon(:icon="icon" x="-17" y="-24" width="34" height="34" aria-hidden="true")
-  g.plots(v-if="paths")
+  foreignObject(v-if="painted && art && paths" :x="frame.x" :y="frame.y" :width="view.width" :height="view.height" aria-hidden="true" pointer-events="none")
+    canvas(ref="surface" xmlns="http://www.w3.org/1999/xhtml" style="width: 100%; height: 100%; display: block")
+  g.plots(v-if="paths" :class="{ landscape: painted && art }")
     path.unknown(v-if="paths.unknown" :d="paths.unknown" aria-hidden="true")
     path.blocks(v-if="paths.blocks" :d="paths.blocks" aria-hidden="true")
     path.closed(v-if="paths.closed" :d="paths.closed")
@@ -224,9 +241,12 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g.annotation(v-for="a in annotations" :key="a.key" :transform="'translate(' + a.x + ' ' + a.y + ')'" :aria-label="a.hint")
       title {{ a.title }}
       path(:d="diamond" fill="transparent")
-      path.map-free(v-if="a.free" d="M-7 0H7 M0 -7V7")
-      font-awesome-icon(v-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
-      text.label(v-if="a.label && scale >= .45" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
+      path.map-free(v-if="a.free && !painted" d="M-7 0H7 M0 -7V7")
+      g.purchase(v-if="a.purchase" :transform="'scale(' + badgeScale + ')'" aria-label="Исследовано · нужно приобрести")
+        circle(r="14")
+        font-awesome-icon(icon="coins" x="-9" y="-9" width="18" height="18")
+      font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
+      text.label(v-if="a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
   g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here } in visible" :key="key"
     :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active, owned: node.owned_by_me, campsite: details?.home, locked: details?.locked }]" role="button" tabindex="0"
     :data-art="sprite?.sheet" :data-stage="stage?.stage" :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
@@ -284,7 +304,14 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .checks { pointer-events: none; fill: var(--primary); }
 .checks path { fill: none; stroke: #19130a; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .shared-edge { fill: none; stroke: var(--primary); stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linecap: round; pointer-events: none; }
-.camp-border { fill: none; stroke: #dbb078; stroke-width: 1.8; pointer-events: none; vector-effect: non-scaling-stroke; }
+.landscape .closed, .landscape .unknown, .landscape .open, .landscape .discovered { fill: transparent; }
+.landscape .closed, .landscape .unknown, .landscape .edges { stroke: #b6bdcc40; stroke-width: .8; }
+.landscape .open { stroke: #ffd8839c; stroke-width: .95; }
+.landscape .discovered { stroke: #56edd5; stroke-width: 1.3; }
+.landscape .blocks { stroke: #ecd29351; stroke-width: .9; stroke-dasharray: 6 6; }
+.purchase { color: #ffcd68; }
+.purchase circle { fill: #17191dee; stroke: #56edd5; stroke-width: 1.5; }
+.camp-border { fill: none; stroke: #f5bc57; stroke-dasharray: 7 5; stroke-width: 1.55; pointer-events: none; vector-effect: non-scaling-stroke; }
 .plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
 .here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
 .annotation { color: var(--plot-discovered); cursor: pointer; }
