@@ -4,6 +4,13 @@ let nextScene = 0;
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
+import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
+import buildings from '@/assets/world/objects/buildings.webp';
+import resources from '@/assets/world/objects/resources.webp';
+import frames from '@/assets/world/objects/frames.webp';
+import worn from '@/assets/world/objects/worn.webp';
+import woodland from '@/assets/world/decoration/woodland.webp';
+import meadow from '@/assets/world/terrain/meadow.webp';
 import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
 import { localPoint, tileAt } from '@/entities/world/campAtlas';
@@ -21,6 +28,27 @@ const view = computed(() => props.factor ? layerView(props.view, props.factor) :
 const frame = computed(() => ({ x: view.value.x % 1024, y: view.value.y % 1024 }));
 const offset = computed(() => ({ x: view.value.x - frame.value.x, y: view.value.y - frame.value.y }));
 const paths = computed(() => props.grid && plotPaths(props.grid, view.value, offset.value));
+// The historic node page still uses the original icon-only board.
+const painted = computed(() => props.overview && !!props.board);
+const sheets = { buildings, resources, frames, worn, woodland };
+const loaded = ref<Partial<Record<Sheet | 'grass', boolean>>>({});
+const terrain = computed(() => {
+  const board = props.board;
+  if (!painted.value || !board || !paths.value || !board.node) return;
+  let grass = '';
+  const dressing = [];
+  for (const { cell, state, x, y } of paths.value.cells) {
+    if (state !== 'open') continue;
+    const plot = meadowAt(board.node, board.tiles, cell);
+    if (!plot) continue;
+    grass += `M${x} ${y}${diamond}`;
+    if (props.scale < .16 || board.equipment(cell)) continue;
+    for (const d of decorations(plot.id, plot.point, board.occupied(cell))) {
+      dressing.push({ x: x + d.x - d.size / 2, y: y + d.y - d.size * .75, size: d.size, box: d.box });
+    }
+  }
+  return { grass, dressing };
+});
 const selectedPlots = computed(() => {
   const grid = props.grid;
   if (!grid) return [];
@@ -89,7 +117,12 @@ function caption(name: string, suffix: string) {
   }
   return name + suffix;
 }
-const visible = computed(() => visibleMarkers(props.markers, view.value).map(marker => {
+// Include roofs and props just outside the viewport while panning.
+const markerView = computed(() => {
+  const v = view.value;
+  return painted.value ? { x: v.x - 80, y: v.y - 60, width: v.width + 160, height: v.height + 160 } : v;
+});
+const visible = computed(() => visibleMarkers(props.markers, markerView.value).map(marker => {
   const index = marker.nodes.findIndex(n => n.id === props.selected);
   const board = props.board;
   const here = marker.nodes.find(n => board?.locationId === undefined ? n.is_here : n.id === board.locationId);
@@ -97,21 +130,35 @@ const visible = computed(() => visibleMarkers(props.markers, view.value).map(mar
   const coordinates = local(node.coordinates);
   const details = board && markerDetails({ ...node, coordinates }, board.node, board.presence, here === node);
   const kind = landmark(node);
+  const stage = painted.value ? buildingStage(node) : undefined;
+  const sprite = painted.value ? objectArt(node, stage) : undefined;
   const target = index < 0 ? node : marker.nodes[index + 1] ?? marker.nodes[0];
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
   const dense = props.markers.size > 4;
-  const overviewLabel = props.overview && (active || props.scale >= (dense ? .6 : .32));
+  // Reserve room for the roofs of the next row on tightly built maps.
+  const labelScale = painted.value && dense ? 1.15 : dense ? .6 : .32;
+  const overviewLabel = props.overview && (active || props.scale >= labelScale);
   const show = props.overview ? overviewLabel || focused.value === node.id
     : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
+  const label = show ? caption(node.label, suffix) : null;
+  const labelWidth = label && sprite ? Math.ceil(metrics?.measureText(label).width ?? label.length * 7) + 14 : 0;
   const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
     key: marker.x + ':' + marker.y, x, y, node, coordinates, kind, active, target, details, here,
     icon: sceneIcon(node, kind),
-    name: node.label + suffix + (details ? ' · ' + details.description : ''),
-    label: show ? caption(node.label, suffix) : null,
+    name: node.label + suffix + (stage ? ' · ' + stage.label : '') + (details ? ' · ' + details.description : ''),
+    label, labelWidth, sprite, stage,
   };
 }));
+// Draw text after all roofs, keeping the hit targets and tab order intact.
+const captions = computed(() => visible.value.filter(m => m.label && m.sprite && loaded.value[m.sprite.sheet]));
+const usedSheets = computed(() => {
+  const used = new Set<Sheet>();
+  for (const { sprite } of visible.value) if (sprite) used.add(sprite.sheet);
+  if (terrain.value?.dressing.length) used.add('woodland');
+  return [...used];
+});
 const icons = computed(() => [...new Set(visible.value.map(m => m.icon))]);
 const badgeScale = computed(() => Math.min(1.7, Math.max(.85, 1 / props.scale)));
 
@@ -153,6 +200,9 @@ function focus(e: FocusEvent) {
 svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.width, view.height].join(' ')" preserveAspectRatio="none"
   role="group" tabindex="-1" aria-label="Участки и объекты на карте" @click="activate" @keydown="activate" @dblclick="landmarkAction" @dragover.prevent @drop.prevent="landmarkAction" @focusin="focus" @focusout="focused = undefined")
   defs
+    image(v-for="sheet in usedSheets" :id="prefix + sheet" :key="sheet" :href="sheets[sheet]" width="1254" height="1254" @load="loaded[sheet] = true" @error="loaded[sheet] = false")
+    pattern(v-if="terrain?.grass" :id="prefix + 'grass'" width="512" height="512" patternUnits="userSpaceOnUse")
+      image(:href="meadow" width="512" height="512" @load="loaded.grass = true" @error="loaded.grass = false")
     g(v-for="icon in icons" :key="icon" :id="prefix + icon")
       path(:d="diamond" fill="transparent")
       circle.marker(cy="-7" r="32" vector-effect="non-scaling-stroke")
@@ -164,6 +214,10 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     path.edges(v-if="paths.edges" :d="paths.edges")
     path.open(v-if="paths.open" :d="paths.open")
     path.discovered(v-if="paths.discovered" :d="paths.discovered")
+    path.meadow(v-if="terrain?.grass && loaded.grass" :d="terrain.grass" :fill="'url(#' + prefix + 'grass)'" aria-hidden="true")
+    g.dressing(v-if="terrain && loaded.woodland" aria-hidden="true" pointer-events="none")
+      svg(v-for="(d,i) in terrain.dressing" :key="i" :x="d.x" :y="d.y" :width="d.size" :height="d.size" :viewBox="d.box" preserveAspectRatio="none" overflow="hidden")
+        use(:href="'#' + prefix + 'woodland'")
     polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
     polygon.camp-border(v-for="b in borders" :key="'camp-' + b.id" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
     path.selected(v-if="selectedPath" :d="selectedPath")
@@ -173,12 +227,20 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       path.map-free(v-if="a.free" d="M-7 0H7 M0 -7V7")
       font-awesome-icon(v-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
       text.label(v-if="a.label && scale >= .45" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
-  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, details, here } in visible" :key="key"
+  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here } in visible" :key="key"
     :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active, owned: node.owned_by_me, campsite: details?.home, locked: details?.locked }]" role="button" tabindex="0"
-    :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
+    :data-art="sprite?.sheet" :data-stage="stage?.stage" :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
     title {{ name }}
-    use(:href="'#' + prefix + icon")
+    template(v-if="sprite && loaded[sprite.sheet]")
+      path.sprite-hit(:d="'M0 0' + diamond" fill="transparent")
+      ellipse(cx="0" cy="12" rx="60" ry="24" fill="#12150855" pointer-events="none")
+      svg.sprite(x="-74" y="-89" width="148" height="132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
+        use(:href="'#' + prefix + sprite.sheet")
+    use(v-else :href="'#' + prefix + icon")
     template(v-if="details")
+      g.status-icon(v-if="stage?.stage === 'repair' && !details.signs.some(s => s[0] === 'wrench')" :transform="'translate(-40 -45) scale(' + badgeScale + ')'" :aria-label="stage.label")
+        circle(r="11")
+        font-awesome-icon(icon="wrench" x="-7" y="-7" width="14" height="14" aria-hidden="true")
       g.here(v-if="here" :transform="'translate(-34 -6) scale(' + badgeScale + ')'" aria-label="Вы здесь")
         circle(r="10")
         font-awesome-icon(icon="user" x="-5" y="-6" width="10" height="12" aria-hidden="true")
@@ -189,8 +251,12 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
         rect(y="-9" :width="22 + String(details.count).length * 7" height="18" rx="8")
         font-awesome-icon(icon="users" x="4" y="-5" width="12" height="10" aria-hidden="true")
         text(x="18" y="4") {{ details.count }}
-      text.coordinates(v-if="scale >= 1.2" y="54" text-anchor="middle") {{ coordinates.x }}, {{ coordinates.y }}
-    text.label(v-if="label" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
+      text.coordinates(v-if="scale >= 1.2" :y="sprite ? 65 : 54" text-anchor="middle") {{ coordinates.x }}, {{ coordinates.y }}
+    text.label(v-if="label && (!sprite || !loaded[sprite.sheet])" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
+  g(v-if="painted" aria-hidden="true" pointer-events="none")
+    g.sprite-label(v-for="{ key, x, y, label, labelWidth, active, node } in captions" :key="key" :class="{ active: active || focused === node.id }" :transform="'translate(' + x + ' ' + (y + 41) + ') scale(' + 1 / scale + ')'")
+      rect(:x="-labelWidth / 2" y="-8" :width="labelWidth" height="19" rx="4")
+      text(y="6" text-anchor="middle" :style="{ font }") {{ label }}
   g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
       circle(r="10")
@@ -201,6 +267,14 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 <style scoped>
 .terrain { position: absolute; inset: 0; width: 100%; height: 100%; }
 .plots path { cursor: pointer; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.plots .meadow { pointer-events: none; stroke: #e8ba5899; stroke-width: 1; }
+.sprite-label rect { fill: #101210ef; stroke: #c6caad50; }
+.sprite-label text { fill: #fff9ee; }
+.sprite-label.active rect { stroke: var(--primary); }
+.sprite-label.active text { fill: #ffb264; }
+.landmark.active .sprite-hit, .landmark:focus-visible .sprite-hit { stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.landmark:focus-visible .sprite-hit { stroke: white; }
+@media (hover: hover) { .landmark:hover .sprite-hit { fill: #ffcc591f; } }
 .plots .unknown { fill: #191a1c; stroke: #38393c; stroke-width: .8; pointer-events: none; }
 .plots .blocks { fill: none; stroke: #777064; stroke-width: 1.1; pointer-events: none; }
 .plots .closed { fill: #181819; }

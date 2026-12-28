@@ -363,3 +363,38 @@ it('previews pinch targets while moving and commits a single level on release', 
   expect(magnify).toHaveBeenLastCalledWith(2.1, { x: .5, y: .525 }, expect.anything(), 1, false);
   app.unmount();
 });
+
+it('paints only the atlas, preserves the fallback for failed loads and keeps decor out of the hit area', async () => {
+  const parent = { ...camp, details: { plot_kind: 'campsite' } };
+  const child = { ...camp, type: 'BUILDING' as const, id: 12, parent_id: camp.id, details: { map_kind: 'workshop' } };
+  const bounds = { x: 0, y: 1, width: 2, height: 1 };
+  const scene = buildMapScene([child], [{ x: 0, y: 1, state: 'open' }, { x: 1, y: 1, state: 'closed' }], bounds);
+  const board = { node: parent, map: { items: [child] }, occupied: () => true, equipment: () => undefined };
+  const mode = reactive({ overview: false });
+  const { root, app } = mountView(WorldMapScene, () => ({
+    ...mode, board, markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area }, scale: .25, selected: child.id,
+  }));
+  const marker = () => findView(root, n => n.props['data-node-id'] === child.id)!;
+  const sprite = () => findView(marker(), n => n.props.class === 'sprite');
+  const sheet = (name: string) => findView(root, n => n.tag === 'image' && n.props.id?.endsWith('-' + name));
+  expect(sheet('buildings')).toBeUndefined();
+  expect(marker().props['data-stage']).toBeUndefined();
+  mode.overview = true;
+  await flushView();
+  expect(marker().props['aria-label']).toContain('Построена');
+  expect(marker().props['data-stage']).toBe('built');
+  expect(sprite()).toBeUndefined();
+  sheet('buildings')!.props.onLoad();
+  sheet('woodland')!.props.onLoad();
+  await flushView();
+  expect(sprite()?.props['pointer-events']).toBe('none');
+  const decor = findView(root, n => n.props.class === 'dressing')!;
+  expect(decor.props['pointer-events']).toBe('none');
+  expect(decor.children.filter(n => n.tag === 'svg')).toHaveLength(1);
+  expect(findView(decor, n => !!n.props['data-node-id'])).toBeUndefined();
+  sheet('buildings')!.props.onError();
+  await flushView();
+  expect(sprite()).toBeUndefined();
+  expect(findView(marker(), n => n.tag === 'use')).toBeDefined();
+  app.unmount();
+});

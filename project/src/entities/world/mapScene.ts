@@ -46,7 +46,7 @@ export function mapLayer(view: View, scale: number, moving: boolean, previous?: 
 }
 
 const icons = {
-  camp: 'tent', cabin: 'house', market: 'store', square: 'comments',
+  camp: 'tent', estate: 'house', bed: 'seedling', cabin: 'house', market: 'store', square: 'comments',
   mine: 'mountain', forge: 'industry', warehouse: 'cubes', garden: 'carrot',
   chest: 'box', kitchen: 'utensils', site: 'hammer', shelter: 'tent',
   town: 'city', dump: 'trash-can', greenhouse: 'seedling', casino: 'dice',
@@ -70,6 +70,14 @@ export function landmark(node: WorldNode): Landmark | null {
   if (node.status === 'destroyed') return null;
   if (node.status === 'planned') return 'planned';
   if (node.status === 'constructing') return 'site';
+  return legacyKind(node);
+}
+export function objectKind(node: WorldNode): Landmark | null {
+  const visual = node.details?.map_kind;
+  if (typeof visual === 'string' && Object.hasOwn(icons, visual)) return visual as Landmark;
+  return legacyKind(node);
+}
+function legacyKind(node: WorldNode): Landmark | null {
   const known = registered.get(node.code);
   if (known) return known;
   if (node.type === 'SETTLEMENT') return 'town';
