@@ -5,6 +5,7 @@ export interface WorldAction { code: string; allowed: boolean; reasons: WorldRea
 export interface MapBounds { x: number; y: number; width: number; height: number }
 export interface WorldOwnership { id?: number | null; user?: { id: number; username: string; is_online: boolean } | null; owned_by_me: boolean; has_finances?: boolean }
 export interface WorldNode {
+  country?: import('./geography').Country;
   owner?: WorldOwnership;
   extensions?: string[];
   map?: MapBounds; treasury_enabled?: boolean; has_finances?: boolean; can_contain_nodes?: boolean;

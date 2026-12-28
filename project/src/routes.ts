@@ -50,6 +50,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/craft', redirect: legacyCraftLocation, meta: { requiresAuth: true } },
   { path: '/city', component: () => import('./components/pages/city/City.vue'), meta: { requiresAuth: true } },
   { path: '/world', component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
+  { path: '/world/camp', component: () => import('./components/pages/world/CampPreview.vue'), meta: { hideBreadcrumbs: true } },
+  { path: '/world/atlas/:id/:country?', component: () => import('./components/pages/world/WorldAtlas.vue'), meta: { requiresAuth: true, hideBreadcrumbs: true } },
   { path: '/world/character', component: () => import('./components/pages/world/WorldCharacterPage.vue'), meta: { requiresAuth: true } },
   { path: '/world/nodes/:id', children: casinoRoutes, component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
     { path: '/world/storage/:id', component: () => import('./components/pages/world/WorldStoragePage.vue'), meta: { requiresAuth: true } },

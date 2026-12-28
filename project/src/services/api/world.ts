@@ -57,6 +57,32 @@ function parseCapabilities(value: unknown): WorldCapabilities {
   if (flags.contract_version !== 1) invalid();
   return { contract_version: 1, schema_ready: boolean(flags.schema_ready), world_read: boolean(flags.world_read), world_write: boolean(flags.world_write), storage_v2: boolean(flags.storage_v2), economy_tick: boolean(flags.economy_tick) };
 }
+// Assign geographic parents only to visible, direct regions of this world.
+// Their physical parent and coordinates continue to drive movement and commands.
+function readCountries(value: unknown, world: WorldTreeNode) {
+  if (value === undefined) return;
+  const codes = new Set<string>();
+  const regions = new Map(world.children.filter(n => n.type === 'REGION').map(n => [n.id, n]));
+  list(value, item => {
+    const row = record(item), code = text(row.code, 64), name = text(row.name, 100).trim();
+    if (world.type !== 'WORLD' || row.type !== 'COUNTRY' || row.parent_id !== world.id ||
+        !/^[a-z0-9][a-z0-9-]*$/.test(code) || !name || codes.has(code)) invalid();
+    codes.add(code);
+    const children = list(row.children, entry => {
+      const child = record(entry);
+      if (child.type !== 'REGION') invalid();
+      return { type: 'REGION' as const, id: integer(child.id, 1) };
+    }, 10000);
+    const country = { type: 'COUNTRY' as const, code, name, parent_id: world.id,
+      children_loaded: boolean(row.children_loaded), children };
+    if (!children.length || (country.children_loaded && !world.children_loaded)) invalid();
+    for (const { id } of children) {
+      const region = regions.get(id) ?? invalid();
+      if (region.country) invalid();
+      region.country = country;
+    }
+  }, 10000);
+}
 export function parseWorldScreen(value: unknown, requestedId: number | null, pathOnly = false): WorldScreen {
   const row = record(value), capabilities = parseCapabilities(row.capabilities);
   if (row.contract_version !== 1 || row.tree_version !== 2) invalid();
@@ -83,6 +109,7 @@ export function parseWorldScreen(value: unknown, requestedId: number | null, pat
     return node;
   }
   const world = parse(row.world, null, 0), selected = byId.get(focus) ?? invalid();
+  readCountries(record(row.world).countries, world);
   const parsedMap = pathOnly ? null : selected.children_loaded && focusMap ? parseFocusMap(focusMap, selected) : invalid();
   const breadcrumbs: WorldTreeNode[] = []; let ancestor: WorldTreeNode | undefined = selected;
   while (ancestor) { breadcrumbs.unshift(ancestor); ancestor = ancestor.parent_id === null ? undefined : byId.get(ancestor.parent_id); }

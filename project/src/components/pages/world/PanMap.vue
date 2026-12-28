@@ -3,8 +3,10 @@ import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue
 import type { MapPoint } from '@/entities/world/coordinates';
 import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; single?: boolean }>();
-const emit = defineEmits<{ range: [start: MapPoint, end: MapPoint, additive: boolean]; preview: [start?: MapPoint, end?: MapPoint] }>();
+const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; fitHeight?: number; single?: boolean }>();
+const emit = defineEmits<{
+  magnify: [zoom: number, anchor: MapPoint, point: MapPoint, direction: number];
+  range: [start: MapPoint, end: MapPoint, additive: boolean]; preview: [start?: MapPoint, end?: MapPoint] }>();
 let holdTimer: ReturnType<typeof setTimeout> | undefined;
 let selection: { start: MapPoint; rect: DOMRect; additive: boolean } | undefined;
 function position(e: PointerEvent, rect: DOMRect) {
@@ -85,7 +87,10 @@ function resize() {
   const box = pane.value;
   if (!box || !box.clientWidth || !box.clientHeight) return;
   const old = view;
-  baseScale = Math.max(box.clientHeight / props.area.height, Math.min(1, box.clientWidth / (props.minSpan || box.clientWidth)));
+  const across = Math.min(1, box.clientWidth / (props.minSpan || box.clientWidth));
+  baseScale = props.fitHeight
+    ? Math.min(across, box.clientHeight / props.fitHeight)
+    : Math.max(box.clientHeight / props.area.height, across);
   const width = box.clientWidth / (baseScale * zoom), height = box.clientHeight / (baseScale * zoom);
   view = { ...old, width, height };
   if (!old.width) center();
@@ -109,16 +114,28 @@ onScopeDispose(() => {
 });
 // Selection updates the Home target without moving the viewport.
 watch([() => props.area.width, () => props.area.height], () => center());
-defineExpose({ center });
+// Position a new level at the pointer that selected it. Changing the level
+// is a camera operation and must not trigger another magnification event.
+function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }) {
+  clearTimeout(wheelTimer);
+  wheelTimer = undefined;
+  zoom = 1;
+  resize();
+  move(point.x - pivot.x * view.width, point.y - pivot.y * view.height);
+}
+defineExpose({ center, frameAt });
 
 function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {
   return { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
 }
 function setZoom(value: number, point = { x: .5, y: .5 }, origin = { zoom, view, point }) {
   const next = Math.max(minZoom, Math.min(maxZoom, value));
+  const direction = Math.sign(next - zoom);
   view = zoomView(props.area, origin.view, next / origin.zoom, origin.point, point);
   zoom = next;
   redraw();
+  if (direction) emit('magnify', zoom, point,
+    { x: view.x + point.x * view.width, y: view.y + point.y * view.height }, direction);
 }
 function stepZoom(delta: number) {
   clearTimeout(wheelTimer);
@@ -254,6 +271,8 @@ function keys(e: KeyboardEvent) {
 .map-tools, .zoom { display: flex; align-items: center; }
 .map-tools { padding: .375rem; gap: .375rem; justify-content: center; flex-wrap: wrap; }
 .zoom { touch-action: manipulation; }
+.zoom button { cursor: pointer; min-height: 2.75rem; min-width: 2.75rem; border: 1px solid var(--border); background: var(--bg-surface-2); color: var(--text); font-weight: 600; }
+.zoom button:disabled { opacity: .5; cursor: default; }
 .zoom button.sq { font-size: 1.25rem; }
 .zoom button:first-child { border-radius: var(--control-radius) 0 0 var(--control-radius); }
 .zoom button:last-child { border-radius: 0 var(--control-radius) var(--control-radius) 0; }
