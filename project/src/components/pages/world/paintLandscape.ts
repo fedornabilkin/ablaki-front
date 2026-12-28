@@ -47,6 +47,28 @@ function transition(a: number, b: number) {
   return -1;
 }
 
+// Within an object the ground is seen as gravel or fine grass. Both samples
+// wrap at the patch boundary and always come from the same inherited biome.
+function fineGround(source: Uint8ClampedArray, material: number) {
+  if (material >= 6 || material === 3) return source;
+  const pixels = new Uint8ClampedArray(source.length);
+  const wrap = (n: number) => (n + period * 4) % period;
+  const index = (x: number, y: number) => (wrap(y) * period + wrap(x)) * 4;
+  const drift = Array.from({ length: period }, (_, i) => Math.round(32 * Math.sin(i * 2 * Math.PI / period)
+    + 9 * Math.sin(i * 6 * Math.PI / period)));
+  for (let y = 0; y < period; y++) for (let x = 0; x < period; x++) {
+    const p = index(x, y);
+    const a = index(3 * x + y + drift[y], 3 * y - x - drift[x]);
+    const b = index(2 * x - y - drift[y], 2 * y + x + drift[x]);
+    const grain = material === 1 ? .94 : .6;
+    for (let k = 0; k < 3; k++) {
+      const grit = mix(source[b+k], source[a+k], .7);
+      pixels[p+k] = mix(source[p+k], grit, grain);
+    }
+  }
+  return pixels;
+}
+
 // Render between four cell centres instead of stamping a hard-edged square per cell.
 // Edge weights, texture coordinates and noise agree on the adjoining patch.
 function painter(image: HTMLImageElement) {
@@ -54,16 +76,18 @@ function painter(image: HTMLImageElement) {
   // Mature forest uses the meadow floor with a softer moss understory.
   const floor = textures[4];
   for (let k = 0; k < floor.length; k++) floor[k] = mix(textures[0][k], floor[k], .29);
+  let interior: Uint8ClampedArray[] | undefined;
   const cache = new Map<string, HTMLCanvasElement>();
   const wave = Array.from({ length: side }, (_, i) => .048 * Math.sin(i * 4 * Math.PI / (side - 1))
     + .024 * Math.sin(i * 10 * Math.PI / (side - 1)) + .01 * Math.sin(i * 22 * Math.PI / (side - 1)));
-  function patch(px: number, py: number, a: LandCell, b: LandCell, c: LandCell, d: LandCell) {
+  function patch(fine: boolean, px: number, py: number, a: LandCell, b: LandCell, c: LandCell, d: LandCell) {
     const top = edgeShift(a, b), bottom = edgeShift(c, d), left = edgeShift(a, c), right = edgeShift(b, d);
-    const key = [px, py, a.material, b.material, c.material, d.material, a.light, b.light, c.light, d.light, top, bottom, left, right].join('/');
+    const key = [fine, px, py, a.material, b.material, c.material, d.material, a.light, b.light, c.light, d.light, top, bottom, left, right].join('/');
     const cached = cache.get(key);
     if (cached) return cached;
     const g = surface(side), out = g.createImageData(side, side);
-    const A = textures[a.material], B = textures[b.material], C = textures[c.material], D = textures[d.material];
+    const palette = fine ? (interior ??= textures.map(fineGround)) : textures;
+    const A = palette[a.material], B = palette[b.material], C = palette[c.material], D = palette[d.material];
     const ab = transition(a.material,b.material), cd = transition(c.material,d.material);
     const ac = transition(a.material,c.material), bd = transition(b.material,d.material);
     for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
@@ -151,7 +175,7 @@ export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<Return
       const x = (col + r) / 2, y = (col - r) / 2;
       if (x < bounds.x - 1 || x >= bounds.x + bounds.width || y < bounds.y - 1 || y >= bounds.y + bounds.height) continue;
       const a = cell(x,y);
-      const patch = images.patch(x & 3, y & 3, a, cell(x+1,y), cell(x,y+1), cell(x+1,y+1));
+      const patch = images.patch(level >= 5, x & 3, y & 3, a, cell(x+1,y), cell(x,y+1), cell(x+1,y+1));
       const bleed = Math.min(.09, .7 / (rowHeight * ratio));
       g.drawImage(patch, x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
       if (x >= bounds.x && y >= bounds.y && !a.occupied) visible.push({ a, column: x, row: y, x: col * spacing, y: r * rowHeight });
