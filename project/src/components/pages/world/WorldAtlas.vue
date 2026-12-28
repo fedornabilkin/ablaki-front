@@ -37,8 +37,11 @@ watch([active, gap], () => {
   if (box && box.top < 0) minimum.value = Math.ceil(window.innerHeight - box.top);
 });
 const board = ref<InstanceType<typeof WorldMapBoard>>();
-const selected = shallowRef<WorldNode>();
-const selection = ref<MapPoint[]>([]);
+// Only the original, still loaded tile can supply details and actions to the card.
+const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode }>();
+const localMark = computed(() => !gap.value && mark.value?.tile === active.value ? mark.value : undefined);
+const selected = computed(() => localMark.value?.object);
+const selection = computed(() => localMark.value?.points ?? []);
 const focus = computed(() => selected.value ?? (!selection.value.length && !gap.value ? node.value : undefined));
 const build = computed(() => focus.value && buildingStage(focus.value));
 const actionLabel = computed(() => {
@@ -102,9 +105,10 @@ const hits = (p: MapPoint) => sceneMap.value?.items.filter(n => n.status !== 'ar
 const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => map.value?.cells.find(c => cell.value && same(c, cell.value))?.state);
+const canBuildHere = computed(() => !gap.value && owner.value > 0 && screen.value?.capabilities?.world_write
+  && node.value && canPreviewBuilding(node.value));
 const placement = computed(() => {
-  if (loading.value || gap.value || selected.value || !cell.value || !map.value || !node.value
-    || !owner.value || !screen.value?.capabilities?.world_write || !canPreviewBuilding(node.value)) return;
+  if (loading.value || selected.value || !cell.value || !map.value || !canBuildHere.value) return;
   return selectedFreeCell([cell.value], map.value);
 });
 const placementKey = computed(() => placement.value && [node.value?.id, node.value?.revision, owner.value, auth.state.auth.revision].join(':'));
@@ -151,15 +155,20 @@ function direction(tile: AtlasTile) {
   return 'rotate(' + Math.atan2(dx - dy, dx + dy) + 'rad)';
 }
 const noop = () => {};
-function clear() { selected.value = undefined; selection.value = []; }
-watch([active, gap], clear, { flush: 'sync' });
+function clear() { mark.value = undefined; }
+watch([active, gap, tiles], () => {
+  const saved = mark.value;
+  if (!saved) return;
+  // Only a camp object can stay marked across a seam. Never retain a placement preview.
+  if (!tiles.value.includes(saved.tile) || (!localMark.value && (!saved.object || !campsite(saved.tile.node)))) clear();
+}, { flush: 'sync' });
 function focusTile(id: number) {
   if (loading.value) return;
   hold();
   gap.value = false;
   if (active.value?.node.id === id) return;
   const tile = tiles.value.find(t => t.node.id === id);
-  if (tile) { clear(); active.value = tile; }
+  if (tile) active.value = tile;
 }
 function centre(tile: AtlasTile) {
   if (loading.value) return;
@@ -200,10 +209,9 @@ function pick(p: MapPoint) {
   const tile = tileAt(tiles.value, p);
   if (!tile || loading.value) return;
   focusTile(tile.node.id);
-  selection.value = [p];
   const found = hits(p);
   const target = found.length === 1 && !equipment(p) ? found[0] : undefined;
-  selected.value = tile.map.items.find(n => n.id === target?.id);
+  mark.value = { tile, points: [p], object: tile.map.items.find(n => n.id === target?.id) };
   if (selected.value && accessible(selected.value)) prepare(selected.value.id);
 }
 function select(n: WorldNode) {
@@ -212,8 +220,7 @@ function select(n: WorldNode) {
   const original = tile?.map.items.find(child => child.id === n.id);
   if (!tile || !original) return;
   focusTile(tile.node.id);
-  selected.value = original;
-  selection.value = [scenePoint(tile, original.coordinates)];
+  mark.value = { tile, points: [scenePoint(tile, original.coordinates)], object: original };
   if (accessible(original)) prepare(original.id);
 }
 function locate(n: WorldNode) { select(n); if (selection.value[0]) board.value?.locate(selection.value[0]); }
@@ -375,7 +382,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               font-awesome-icon(:icon="sceneIcon(n, objectKind(n))")
               | {{ n.label }}
               span {{ n.coordinates.x }}, {{ n.coordinates.y }}
-            router-link(v-if="node.can_contain_nodes !== false && node.owned_by_me" :to="'/world/nodes/' + node.id + '#build'") Строительство →
+            router-link(v-if="campsite(node) ? canBuildHere : node.can_contain_nodes !== false && node.owned_by_me" :to="'/world/nodes/' + node.id + '#build'") Строительство →
           template(v-else)
             p(v-if="!map.equipment_cells?.length") На карте нет размещённых предметов.
             button(v-for="p in map.equipment_cells" :key="p.x + ',' + p.y" @click="locateItem(p)")
@@ -386,7 +393,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
         .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
           span.level(:title="mapTitle") {{ 'Уровень ' + (level + 1) }}
           button.clear-cell(v-if="cell && !selected && campsite(node)" type="button" @click="clear") Снять выбор
-          world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
+          world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="mark?.points ?? selection" :selected-node="mark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading" role="status") Загружаем карту…
@@ -506,7 +513,9 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .canvas, .chronicle { overflow: hidden; }
 .toolbar { padding: .45rem 1rem; border-bottom: 1px solid var(--border); }
 .toolbar h2 { flex: 1; }
-.toolbar button { font-size: .94rem; min-height: 2.35rem; background: #ffffff04; }
+/* Keep the map at the same height when the tools disappear over an empty tile. */
+.toolbar h2, .toolbar button { min-height: 2.65rem; }
+.toolbar button { padding-block: .3rem; font-size: .94rem; background: #ffffff04; }
 .toolbar button svg { font-size: 1.08rem; }
 .canvas :deep(.board) { border-radius: 0; border: 0; position: relative; }
 .canvas :deep(.pan-map) { height: clamp(25rem,calc(100svh - 15rem),46rem); max-height: none; aspect-ratio: auto; }
@@ -555,7 +564,7 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-width: 39rem) {
   .toolbar { gap: .4rem; padding: .35rem .5rem; }
   .toolbar h2 { font-size: 1rem; gap: .45rem; }
-  .toolbar button { width: 2.65rem; min-height: 2.65rem; }
+  .toolbar button { width: 2.65rem; }
   .toolbar button span { display: none; }
   .canvas :deep(.map-tools) { right: .4rem; bottom: .4rem; }
   .trail { gap: .3rem; }
