@@ -2,7 +2,8 @@ import { occupiesCell, type MapPoint } from './coordinates';
 import type { WorldMapData, WorldNode } from './types';
 
 export function accessible(node: WorldNode): boolean {
-  return node.status !== 'archived' && (node.type !== 'BED' || !!node.details.unlocked);
+  return node.status !== 'archived' && (node.type !== 'BED' || !!node.details.unlocked)
+    && !node.actions?.some(action => action.code === 'open' && !action.allowed);
 }
 
 export function zoomTarget(node: WorldNode, map: WorldMapData, zoom: number, direction: number, point?: MapPoint): number | undefined {

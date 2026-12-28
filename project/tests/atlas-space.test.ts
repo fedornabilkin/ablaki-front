@@ -156,6 +156,64 @@ describe('continuous camera', () => {
   });
 });
 
+describe('zooming from the city into a campsite', () => {
+  const path = [...branch, city];
+  const camp = { ...west, details: { plot_kind: 'campsite' } };
+  const denied = { ...camp, actions: [{ code: 'open', allowed: false, reasons: [] }] };
+  function start(items: WorldNode[]) {
+    const pending = new Map<number, (page?: WorldScreen) => void>();
+    const focus = vi.fn();
+    const camera = useAtlasSpace((id, done) => pending.set(id, done), focus);
+    camera.start(tile(path, items));
+    const centre = address(path);
+    const zoom = (x: number, scale: number, pan = false) => {
+      const view = viewAt({ x: centre.x + x, y: centre.y });
+      const pivot = { x: .5, y: .5 };
+      camera.viewport({ view: zoomView(view, view, scale, pivot, pivot, camera.space.value!.limit), zoom: scale,
+        track: true, pivot: pan ? undefined : pivot });
+      expect(blend(camera.space.value!, scale).active).toBe(camera.depth.value);
+    };
+    return { camera, zoom, pending, focus };
+  }
+  it.each(['empty', 'denied'])('scales the city without fading or requesting a child over %s land', kind => {
+    const { camera, pending, focus, zoom } = start(kind === 'empty' ? [] : [denied]);
+    for (const scale of [2, 2.5, 5, 3, 1]) {
+      zoom(2, scale);
+      expect(camera.depth.value).toBe(3);
+      expect(blend(camera.space.value!, scale).mix).toBe(0);
+      expect(focus.mock.lastCall?.[0].node.id).toBe(city.id);
+      expect(pending.has(camp.id)).toBe(false);
+      if (scale === 5) {
+        zoom(2, scale, true);
+        expect(camera.depth.value).toBe(3);
+      }
+    }
+  });
+  it('uses the latest pivot when a child arrives and zooms out to the same parent', () => {
+    const { camera, pending, focus, zoom } = start([camp]);
+    zoom(2, 2);
+    expect(pending.has(camp.id)).toBe(true);
+    zoom(1, 3);
+    pending.get(camp.id)!(tile([...path, camp]).page);
+    expect(camera.depth.value).toBe(3);
+    expect(focus.mock.lastCall?.[0].node.id).toBe(city.id);
+    zoom(2, 5);
+    expect(camera.depth.value).toBe(4);
+    expect(focus.mock.lastCall?.[0].node.id).toBe(camp.id);
+    zoom(2, 1);
+    expect(camera.depth.value).toBe(3);
+    expect(focus.mock.lastCall?.[0].node.id).toBe(city.id);
+  });
+  it('keeps the exterior if the server denies the requested map', () => {
+    const { camera, pending, focus, zoom } = start([camp]);
+    zoom(2, 5);
+    pending.get(camp.id)!(tile([...path, denied]).page);
+    expect(camera.cached(camp.id)).toBeUndefined();
+    expect(camera.depth.value).toBe(3);
+    expect(focus.mock.lastCall?.[0].node.id).toBe(city.id);
+  });
+});
+
 describe('navigation from real parent maps', () => {
   function load() {
     const pending = new Map<number, (page?: WorldScreen) => void>();

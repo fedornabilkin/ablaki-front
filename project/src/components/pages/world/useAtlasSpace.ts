@@ -1,7 +1,8 @@
 import { computed, shallowRef } from 'vue';
 import type { WorldNode, WorldScreen } from '@/entities/world/types';
 import { withinMap } from '@/entities/world/mapSelection';
-import { atlasTile, drawAtlas, standard, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import { atlasTile, campsite, drawAtlas, standard, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import { accessible } from '@/entities/world/mapZoom';
 import {
   above, address, addressKey, atlasSpace, atPivot, blend, childAt, layerView, levelBounds, placeTile, tileAddress, visibleBlocks,
   type Address, type AtlasLevel, type AtlasSpace, type CameraFrame,
@@ -13,6 +14,10 @@ type Preload = (id: number, done: (page?: WorldScreen) => void) => void;
 // is resolved one ancestor at a time, using only IDs returned by the reader's API.
 export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => void) {
   const space = shallowRef<AtlasSpace>();
+  const depthLimit = shallowRef<number>();
+  const display = computed(() => space.value && depthLimit.value !== undefined
+    ? { ...space.value, depthLimit: depthLimit.value } : space.value);
+  let zoomingIn = false;
   const depth = shallowRef(0);
   const loaded = shallowRef<AtlasTile[]>([]);
   const pending = new Set<number>(), failed = new Set<number>();
@@ -49,6 +54,8 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     pages.clear();
     context.value = [];
     space.value = undefined;
+    depthLimit.value = undefined;
+    zoomingIn = false;
     loaded.value = [];
     error.value = '';
     busy.value = false;
@@ -98,10 +105,33 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     const world = space.value;
     if (!frame || !world) return;
     const { view, zoom } = frame;
-    const { low, high, mix, active } = blend(world, zoom);
     const aim = (d: number) => tileAddress(atPivot(layerView(view, 5 ** (d - world.entry)), frame?.pivot), d);
+    // Limit only the drawing, never the physical scale or the gesture pivot.
+    // Panning across a gap keeps the current layer. A late response must match
+    // the current focus before it can reveal an interior.
+    const requested = blend(world, zoom);
+    const top = requested.mix > 0 ? requested.high : requested.low;
+    let waiting: Address | undefined;
+    if (top <= depth.value) depthLimit.value = undefined;
+    else if (frame.track && frame.pivot && zoomingIn) {
+      let limit: number | undefined;
+      for (let d = depth.value; d < top; d++) {
+        const parent = pages.get(addressKey(aim(d)));
+        if (!parent || (parent.node.type !== 'SETTLEMENT' && !campsite(parent.node))) continue;
+        const target = aim(d + 1);
+        const child = childAt(parent, target);
+        if (child && pages.get(addressKey(target))?.node.id === child.id) continue;
+        limit = d;
+        if (child) waiting = target;
+        break;
+      }
+      depthLimit.value = limit;
+    }
+    const { low, high, mix, active } = blend(display.value!, zoom);
+    depth.value = active;
     const desired = visibleBlocks(world, view, active);
     if (frame.pivot && active) desired.unshift(aim(active));
+    if (waiting) desired.unshift(waiting);
     // Warm the other drawing near the scale crossover, not the entire subtree.
     if (mix > 0 && mix < 1) {
       if (active === low) desired.unshift(aim(high));
@@ -123,7 +153,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
         const parent = resolve(above(target));
         if (parent) node = childAt(parent, target);
       }
-      if (node && !failed.has(node.id) && !pending.has(node.id)) needs.set(node.id, { node, key });
+      if (node && accessible(node) && !failed.has(node.id) && !pending.has(node.id)) needs.set(node.id, { node, key });
     }
     for (const target of desired) resolve(target);
     // Never evict the starting point. Keep recent neighbours for reverse swipes.
@@ -141,7 +171,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
         pending.delete(id);
         const tile = page && atlasTile(page);
         const path = page?.navigation?.breadcrumbs;
-        if (tile && path && path.at(-1)?.id === node.id && tile.node.id === node.id && tile.node.root_id === world.root.id
+        if (tile && accessible(tile.node) && path && path.at(-1)?.id === node.id && tile.node.id === node.id && tile.node.root_id === world.root.id
           && tile.node.type === node.type && (path.length === 1 || standard(tile.bounds))
           && tile.node.parent_id === node.parent_id && tile.node.status === node.status
           && path[0].id === world.root.id && atlasSpace(path) && addressKey(address(path)) === key) {
@@ -159,8 +189,8 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
 
   function viewport(next: CameraFrame) {
     if (!space.value) return;
+    if (next.zoom !== (frame?.zoom ?? 1)) zoomingIn = next.zoom > (frame?.zoom ?? 1);
     frame = next;
-    depth.value = blend(space.value, frame.zoom).active;
     update();
     follow();
   }
@@ -179,5 +209,5 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     loaded.value = Array.from(pages.values());
   }
   function cached(id: number) { return loaded.value.find(t => t.node.id === id)?.page; }
-  return { space, depth, current, loaded, levels, start, reset, viewport, error, busy, cached, replace, hold, context };
+  return { space: display, depth, current, loaded, levels, start, reset, viewport, error, busy, cached, replace, hold, context };
 }

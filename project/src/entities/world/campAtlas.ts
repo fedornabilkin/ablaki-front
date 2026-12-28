@@ -1,5 +1,5 @@
 import { occupiesCell, type MapPoint } from './coordinates';
-import { conflicts } from './mapZoom';
+import { accessible, conflicts } from './mapZoom';
 import { withinMap } from './mapSelection';
 import type { MapBounds, WorldMapData, WorldNode, WorldScreen } from './types';
 
@@ -26,7 +26,7 @@ export const tileAt = (tiles: AtlasTile[], p: MapPoint) => tiles.find(t => withi
 // Both supported transitions subdivide one parent cell into five steps per axis
 // (50 m → 10 m in a settlement, 10 m → 2 m inside a campsite).
 export function atlasLayer(parent: WorldNode, node: WorldNode) {
-  if (node.parent_id !== parent.id || node.root_id !== parent.root_id || node.status !== 'active') return false;
+  if (node.parent_id !== parent.id || node.root_id !== parent.root_id || node.status !== 'active' || !accessible(node)) return false;
   if (parent.type === 'SETTLEMENT') return campsite(node);
   return campsite(parent) && (node.type === 'PLOT' || node.type === 'BUILDING');
 }
