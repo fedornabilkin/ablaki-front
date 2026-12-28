@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { atlasBounds, atlasTile, campsite, drawAtlas, neighbours, type AtlasTile } from '@/entities/world/campAtlas';
+import { atlasBounds, atlasLayer, atlasTile, boundaryLink, campsite, drawAtlas, neighbours, type AtlasTile } from '@/entities/world/campAtlas';
 import { zoomTarget } from '@/entities/world/mapZoom';
 import { atlasScreens } from '@/services/atlasScreens';
 import { loadWorldScreen } from '@/services/api/world';
@@ -13,8 +13,10 @@ export function useAtlas() {
   const bounds = computed(() => tiles.value.length ? atlasBounds(tiles.value[0]) : undefined);
   const sceneMap = computed(() => tiles.value.length ? drawAtlas(tiles.value) : undefined);
   const status = ref('');
+  const otherPair = shallowRef<ReturnType<typeof boundaryLink>>();
+  const searching = ref(false);
   let screens = pool();
-  let settlement: WorldScreen | undefined;
+  let container: WorldScreen | undefined;
   let generation = 0;
   let intent: ReturnType<typeof setTimeout> | undefined;
   const scheduled = new Set<number>();
@@ -26,8 +28,10 @@ export function useAtlas() {
     screens = pool();
     tiles.value = [];
     active.value = undefined;
-    settlement = undefined;
+    container = undefined;
     status.value = '';
+    otherPair.value = undefined;
+    searching.value = false;
   }
   onScopeDispose(reset);
 
@@ -38,21 +42,29 @@ export function useAtlas() {
   }
   function extend() {
     const tile = active.value, origin = tiles.value[0];
-    if (!tile || !settlement || !origin) return;
+    if (!tile || !container || !origin) return;
     const turn = generation;
-    const nearby = neighbours(tile, settlement);
-    if (nearby.incompatible) status.value = 'Границы стоянок не совпадают. Откройте соседнюю стоянку через поселение.';
+    const nearby = neighbours(tile, container);
+    if (nearby.incompatible) status.value = 'Часть карт нельзя соединить. Для общей границы нужны две карты 5 × 5 без пересечений объектов.';
     if (!nearby.incompatible && !nearby.neighbours.length && tiles.value.length === 1) {
-      status.value = 'У этой стоянки нет общей границы с другой доступной стоянкой.';
+      status.value = campsite(tile.node) ? 'У этой стоянки нет общей стороны с другой доступной стоянкой.'
+        : 'У этого объекта нет общей стороны с другой доступной картой.';
     }
+    if (!nearby.neighbours.length && tiles.value.length === 1 && container.navigation && container.map) {
+      otherPair.value = boundaryLink(container.navigation.node, container.map);
+    }
+    let remaining = 0;
     for (const candidate of nearby.neighbours) {
       if (scheduled.has(candidate.id)) continue;
       scheduled.add(candidate.id);
+      remaining++;
+      if (tiles.value.length === 1) searching.value = true;
       screens.preload(candidate.id, page => {
         if (turn !== generation) return;
+        if (--remaining === 0 || page) searching.value = false;
         const next = page && atlasTile(page, origin, candidate);
         if (!next) {
-          status.value = 'Не удалось соединить соседнюю стоянку. Обновите карту, чтобы повторить.';
+          status.value = 'Не удалось соединить соседнюю карту. Обновите карту, чтобы повторить.';
           return;
         }
         tiles.value = [...tiles.value, next];
@@ -61,7 +73,7 @@ export function useAtlas() {
   }
   watch(active, tile => {
     if (!tile) return;
-    if (tile === tiles.value[0] && !settlement) warmParent(tile);
+    if (tile === tiles.value[0] && !container) warmParent(tile);
     else extend();
     const child = zoomTarget(tile.node, tile.map, 1.8, 1, { x: 0, y: 0 });
     if (child) screens.preload(child);
@@ -70,8 +82,10 @@ export function useAtlas() {
     generation++;
     clearTimeout(intent);
     screens.discardQueue();
-    settlement = undefined;
+    container = undefined;
     status.value = '';
+    otherPair.value = undefined;
+    searching.value = false;
     scheduled.clear();
     scheduled.add(tile.node.id);
     tiles.value = [tile];
@@ -81,12 +95,20 @@ export function useAtlas() {
   function warmParent(tile: AtlasTile) {
     const turn = generation;
     const { node } = tile;
-    if (node.parent_id) screens.preload(node.parent_id, parent => {
-      if (turn !== generation || !campsite(node)) return;
-      if (!parent?.map) { status.value = 'Не удалось загрузить границы поселения. Обновите карту, чтобы повторить.'; return; }
-      settlement = parent;
+    const parent = tile.page.navigation?.breadcrumbs.at(-2);
+    if (!node.parent_id) return;
+    if (!parent || !atlasLayer(parent, node)) { screens.preload(node.parent_id); return; }
+    searching.value = true;
+    screens.preload(node.parent_id, page => {
+      if (turn !== generation) return;
+      searching.value = false;
+      if (!page?.map || page.navigation?.node.id !== parent.id || page.navigation.node.root_id !== node.root_id) {
+        status.value = 'Не удалось загрузить родительскую карту. Обновите карту, чтобы повторить.';
+        return;
+      }
+      container = page;
       extend();
     });
   }
-  return { tiles, active, bounds, sceneMap, status, prepare, show, reset, read: (id: number) => screens.read(id) };
+  return { tiles, active, bounds, sceneMap, status, searching, otherPair, prepare, show, reset, read: (id: number) => screens.read(id) };
 }

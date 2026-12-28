@@ -23,14 +23,39 @@ export const scenePoint = (tile: AtlasTile, p: MapPoint) => shift(p, tile.offset
 export const localPoint = (tile: AtlasTile, p: MapPoint) => ({ x: p.x - tile.offset.x, y: p.y - tile.offset.y });
 export const tileAt = (tiles: AtlasTile[], p: MapPoint) => tiles.find(t => withinMap(p, t.bounds));
 
+// Both supported transitions subdivide one parent cell into five steps per axis
+// (50 m → 10 m in a settlement, 10 m → 2 m inside a campsite).
+export function atlasLayer(parent: WorldNode, node: WorldNode) {
+  if (node.parent_id !== parent.id || node.root_id !== parent.root_id || node.status !== 'active') return false;
+  if (parent.type === 'SETTLEMENT') return campsite(node);
+  return campsite(parent) && (node.type === 'PLOT' || node.type === 'BUILDING');
+}
+export function shareSide(a: WorldNode, b: WorldNode) {
+  return Math.abs(a.coordinates.x - b.coordinates.x) + Math.abs(a.coordinates.y - b.coordinates.y) === 1;
+}
+
+// Border vertices use the same corner convention as plotOutline.
+export function sharedEdge(a: AtlasTile, b: AtlasTile) {
+  const x = Math.max(a.bounds.x, b.bounds.x), y = Math.max(a.bounds.y, b.bounds.y);
+  if (a.bounds.y === b.bounds.y && Math.abs(a.bounds.x - b.bounds.x) === 5) return [{ x, y }, { x, y: y + 5 }];
+  if (a.bounds.x === b.bounds.x && Math.abs(a.bounds.y - b.bounds.y) === 5) return [{ x, y }, { x: x + 5, y }];
+}
+
+// A saved single-cell outline is equivalent to an implicit one-cell footprint.
+function single(n: WorldNode) {
+  const { x, y } = n.coordinates;
+  return !n.footprint?.length || n.footprint.every(p => p.x >= x && p.x <= x + 1 && p.y >= y && p.y <= y + 1);
+}
+
 export function atlasTile(page: WorldScreen, origin?: AtlasTile, expected?: WorldNode): AtlasTile | undefined {
   const node = page.navigation?.node, map = page.map;
   if (!node || !map?.bounds || map.node_id !== node.id) return;
   const offset = { x: 0, y: 0 };
   if (origin && expected) {
-    if (node.id !== expected.id || node.root_id !== origin.node.root_id || node.parent_id !== origin.node.parent_id
-      || !same(node.coordinates, expected.coordinates) || !campsite(node) || node.status !== 'active'
-      || node.footprint?.length || !validLayout(map) || !standard(origin.map.bounds)) return;
+    const parent = origin.page.navigation?.breadcrumbs.at(-2);
+    if (!parent || !atlasLayer(parent, node) || node.id !== expected.id || node.root_id !== origin.node.root_id || node.parent_id !== origin.node.parent_id
+      || !same(node.coordinates, expected.coordinates) || node.type !== expected.type
+      || !single(node) || !validLayout(map) || !standard(origin.map.bounds)) return;
     // Keep the first camp at (0, 0) even when a western neighbour arrives late.
     offset.x = (node.coordinates.x - origin.node.coordinates.x) * 5;
     offset.y = (node.coordinates.y - origin.node.coordinates.y) * 5;
@@ -39,35 +64,70 @@ export function atlasTile(page: WorldScreen, origin?: AtlasTile, expected?: Worl
 }
 
 // Use the full access-filtered parent map. The sibling preview is capped at 20.
-export function neighbours(tile: AtlasTile, settlement: WorldScreen) {
-  const { node } = tile;
-  const parent = settlement.navigation?.node;
-  const items = settlement.map?.items.filter(n => n.status !== 'archived') ?? [];
-  const neighbours: WorldNode[] = [];
-  let incompatible = false;
-  if (campsite(node) && node.status === 'active' && parent?.type === 'SETTLEMENT' && parent.id === node.parent_id
-    && parent.root_id === node.root_id && settlement.map?.node_id === parent.id) {
-    const current = items.find(n => n.id === node.id);
-    if (!current || !same(current.coordinates, node.coordinates) || !validLayout(tile.map) || !standard(current.map) || current.footprint?.length) return { neighbours, incompatible: true };
-    const single = (n: WorldNode) => !n.footprint?.length && (!parent.map || withinMap(n.coordinates, parent.map))
-      && !items.some(other => other.id !== n.id && occupiesCell(other, n.coordinates));
-    for (const other of items) {
-      if (!campsite(other) || other.status !== 'active' || other.parent_id !== parent.id || other.root_id !== node.root_id) continue;
-      const a = node.coordinates, b = other.coordinates;
-      if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) !== 1) continue;
-      if (!standard(other.map) || !single(node) || !single(other)) incompatible = true;
-      else neighbours.push(other);
-    }
+// Closed edge cells do not affect adjacency. Empty parent cells have no child map.
+function layerIndex(parent: WorldNode, map: WorldMapData) {
+  const places = new Map<string, WorldNode | null>();
+  const polygons: WorldNode[] = [];
+  const key = (x: number, y: number) => x + ',' + y;
+  for (const n of map.items) {
+    if (n.status === 'archived') continue;
+    const k = key(n.coordinates.x, n.coordinates.y);
+    if (!single(n)) polygons.push(n);
+    places.set(k, places.has(k) ? null : n);
   }
-  return { neighbours, incompatible };
+  const eligible = (n: WorldNode) => {
+    const { x, y } = n.coordinates;
+    return places.get(key(x, y)) === n && single(n) && standard(n.map)
+      && (!map.bounds || withinMap(n.coordinates, map.bounds))
+      && !polygons.some(p => occupiesCell(p, n.coordinates));
+  };
+  function around(n: WorldNode) {
+    const { x, y } = n.coordinates;
+    const neighbours: WorldNode[] = [];
+    let incompatible = false;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, 1], [0, -1]]) {
+      const other = places.get(key(x + dx, y + dy));
+      if (other === null) incompatible = true;
+      if (!other || !atlasLayer(parent, other)) continue;
+      if (eligible(other)) neighbours.push(other);
+      else incompatible = true;
+    }
+    return { neighbours, incompatible };
+  }
+  return { eligible, around };
+}
+
+export function neighbours(tile: AtlasTile, container: WorldScreen) {
+  const { node } = tile;
+  const parent = container.navigation?.node, map = container.map;
+  if (!parent || !map || map.node_id !== parent.id || !atlasLayer(parent, node)) return { neighbours: [], incompatible: false };
+  const index = layerIndex(parent, map);
+  const current = map.items.find(n => n.id === node.id);
+  if (!current || !atlasLayer(parent, current) || !same(current.coordinates, node.coordinates)
+    || !index.eligible(current) || !single(node) || !validLayout(tile.map)) return { neighbours: [], incompatible: true };
+  return index.around(current);
+}
+
+// Provide a reproducible entry point without assuming the two quick links are neighbours.
+export function boundaryLink(parent: WorldNode, map: WorldMapData) {
+  if (map.node_id !== parent.id || !(parent.type === 'SETTLEMENT' || campsite(parent))) return;
+  const index = layerIndex(parent, map);
+  const candidates = map.items.filter(n => atlasLayer(parent, n) && index.eligible(n));
+  const score = (n: WorldNode) => Number(!!n.owned_by_me) + (n.details.plot_kind === 'garden' ? 4 : 0)
+    + (n.details.shelter_instance_id || n.details.building_kind === 'shelter' ? 2 : 0);
+  candidates.sort((a, b) => score(b) - score(a));
+  for (const a of candidates) {
+    const b = index.around(a).neighbours.sort((a, b) => score(b) - score(a))[0];
+    if (b) return { to: '/world/atlas/' + a.id + '?edge=' + b.id, label: a.label + ' ↔ ' + b.label };
+  }
 }
 
 // Reserve space before network responses. Only loaded rectangles are selectable.
 export function atlasBounds(tile: AtlasTile): MapBounds {
   const { node, bounds } = tile;
-  const city = tile.page.navigation?.breadcrumbs.at(-2);
-  if (!campsite(node) || !standard(bounds) || city?.type !== 'SETTLEMENT' || !city.map || !withinMap(node.coordinates, city.map)) return bounds;
-  const { x, y, width, height } = city.map;
+  const parent = tile.page.navigation?.breadcrumbs.at(-2);
+  if (!parent?.map || !atlasLayer(parent, node) || !standard(bounds) || !withinMap(node.coordinates, parent.map)) return bounds;
+  const { x, y, width, height } = parent.map;
   return { x: (x - node.coordinates.x) * 5 - 2, y: (y - node.coordinates.y) * 5 - 2, width: width * 5, height: height * 5 };
 }
 

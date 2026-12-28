@@ -190,6 +190,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
       circle(r="10")
       path(d="M-4 0l3 3 6-7")
+  polyline.shared-edge(v-if="board?.boundary" :points="polygon(board.boundary)" aria-label="Общая граница")
   polygon.range(v-if="outline?.length" :points="polygon(outline)")
 </template>
 <style scoped>
@@ -201,6 +202,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .plots .discovered { fill: #142a29; stroke: var(--plot-discovered); }
 .checks { pointer-events: none; fill: var(--primary); }
 .checks path { fill: none; stroke: #19130a; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.shared-edge { fill: none; stroke: var(--primary); stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linecap: round; pointer-events: none; }
 .camp-border { fill: none; stroke: #dbb078; stroke-width: 1.8; pointer-events: none; vector-effect: non-scaling-stroke; }
 .plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
 .here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
