@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { countryLink } from '@/entities/world/geography';
 import UserAvatar from '@/components/user/UserAvatar.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
@@ -215,6 +214,12 @@ const openingNode = ref<number | null>(null);
 let openingGeneration = 0;
 watch([() => props.node.id, () => props.session], () => { openingGeneration++; openingNode.value = null; }, {flush: 'sync'});
 onScopeDispose(() => { openingGeneration++; });
+function navigate(id: number) {
+  if (openingNode.value !== null) return;
+  if (id === props.node.parent_id) { void router.push(nodeLink(id)); return; }
+  const child = props.map?.items.find(n => n.id === id);
+  if (child) void openNode(child);
+}
 async function openNode(node: WorldNode) {
   if (lockedBed(node) || openingNode.value !== null) return;
   const current = openingGeneration; openingNode.value = node.id; error.value = '';
@@ -297,7 +302,7 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
       .map-opening-indicator(v-if="openingNode !== null" role="status" aria-live="polite" aria-busy="true")
         n-spin(size="small")
         span Открываем объект…
-      world-map-board(:key="node.id" ref="board" :node="node" :map="map" :bounds="bounds" :selection="selected" :selected-node="selectedNode" :single="mode !== 'map'"
+      world-map-board(:key="node.id" :navigate="active && mode === 'map' && !refreshing && !command.busy.value && !command.pending.value ? navigate : undefined" ref="board" :node="node" :map="map" :bounds="bounds" :selection="selected" :selected-node="selectedNode" :single="mode !== 'map'"
         :can-add="!!selectionKind && selected.length < (map.pricing?.max_quantity ?? 100)" :presence="presence" :location-id="locationId"
         :choose="choose" :select-marker="selectMarker" :select-area="selectArea" :clear-selection="clearSelection" :show-actions="showActions" :open-node="openNode" :drop-seed="dropSeed" :cell-price="cellPrice" :can-explore-cell="canExploreCell" :occupied="occupied" :equipment="equipment")
     world-action-bar.world-map-shortcuts(:items="shortcuts" label="Действия с картой" @select="shortcut")
@@ -313,9 +318,6 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
           h3.world-selected-heading
             font-awesome-icon(:icon="worldMapIcon(selectedNode)" :title="nodeLabels[selectedNode.type]" aria-hidden="true")
             span {{ selectedNode.label }}
-          router-link(v-if="selectedNode.country" :to="countryLink(selectedNode.country)")
-            font-awesome-icon(icon="flag")
-            |  {{ selectedNode.country.name }}
           world-object-preview(:node="selectedNode" :session="session ?? 0" :active="active")
           world-repair-panel(:key="selectedNode.id" :node="selectedNode" :owner="owner" :session="session ?? 0" :writable="writable" @changed="emit('changed', [selectedNode.id])")
           world-help-hint.selected-node-info(label="Подробности выбранного объекта")

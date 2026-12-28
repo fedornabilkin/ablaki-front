@@ -1,123 +1,187 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
-import { countryLink } from '@/entities/world/geography';
-import { buildMapScene, rowHeight, spacing } from '@/entities/world/mapScene';
-import type { WorldNode } from '@/entities/world/types';
-import type { MapPoint } from '@/entities/world/coordinates';
-import PanMap from './PanMap.vue';
-import WorldMapScene from './WorldMapScene.vue';
+import { accessible, conflicts } from '@/entities/world/mapZoom';
+import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
+import { sceneIcon } from '@/entities/world/mapScene';
+import { nodeLabels, type WorldNode, type WorldScreen } from '@/entities/world/types';
+import WorldMapBoard from './WorldMapBoard.vue';
 
 const route = useRoute(), router = useRouter(), auth = useStore();
-const world = shallowRef<WorldNode>();
-const regions = shallowRef<WorldNode[]>([]);
+const screen = shallowRef<WorldScreen>();
+const node = computed(() => screen.value?.navigation?.node);
+const map = computed(() => screen.value?.map);
+const issues = computed(() => map.value ? conflicts(map.value) : []);
 const loading = ref(false), error = ref('');
-const code = computed(() => route.params.country);
-const overview = computed(() => '/world/atlas/' + world.value?.id);
-const parent = computed(() => code.value ? overview.value : '/world/nodes/' + world.value?.id);
-const focus = ref<number>();
-const pan = ref<InstanceType<typeof PanMap>>();
+const board = ref<InstanceType<typeof WorldMapBoard>>();
+const selected = shallowRef<WorldNode>();
+const selection = ref<MapPoint[]>([]);
+const cell = computed(() => selection.value[0]);
+const same = (a: MapPoint, b: MapPoint) => a.x === b.x && a.y === b.y;
+const equipment = (p: MapPoint) => map.value?.equipment_cells?.find(item => same(item, p));
+const hits = (p: MapPoint) => map.value?.items.filter(n => n.status !== 'archived' && occupiesCell(n, p)) ?? [];
+const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
+const item = computed(() => cell.value && equipment(cell.value));
+const state = computed(() => map.value?.cells.find(c => cell.value && same(c, cell.value))?.state);
+const description = computed(() => state.value === 'open' ? 'Свободный участок'
+  : state.value === 'discovered' ? 'Исследованный участок' : 'Новый участок');
+const kind = (n: WorldNode) => n.details.plot_kind === 'campsite' ? 'Стоянка' : nodeLabels[n.type];
+const noop = () => {};
+function clear() { selected.value = undefined; selection.value = []; }
+function pick(p: MapPoint) {
+  selection.value = [p];
+  const found = hits(p);
+  selected.value = found.length === 1 && !equipment(p) ? found[0] : undefined;
+}
+function select(n: WorldNode) { selected.value = n; selection.value = [n.coordinates]; }
+function locate(n: WorldNode) { select(n); board.value?.locate(n.coordinates); }
+
 let request = 0;
+let transition: { from: number; to: number; pivot?: MapPoint } | undefined;
+function visit(id: number, pivot?: MapPoint) {
+  if (loading.value || !node.value || id === node.value.id) return;
+  transition = { from: node.value.id, to: id, pivot };
+  void router.push('/world/atlas/' + id);
+}
+function open(n: WorldNode) { if (accessible(n)) visit(n.id); }
 async function load() {
   const turn = ++request;
-  loading.value = true; error.value = ''; world.value = undefined; regions.value = [];
+  const previous = transition;
+  transition = undefined;
+  loading.value = true; error.value = ''; screen.value = undefined; clear();
   try {
-    const id = Number(route.params.id);
-    if (!Number.isSafeInteger(id) || id < 1) throw new Error('invalid-world');
-    const page = await loadWorldScreen(id);
+    const id = route.params.id ? Number(route.params.id) : null;
+    if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw new Error('invalid-node');
+    let page = await loadWorldScreen(id, false, true);
     if (turn !== request) return;
-    if (page.world?.id !== id || page.world.type !== 'WORLD' || !page.map) {
-      error.value = 'Карта мира недоступна.'; return;
+    if (route.params.country) {
+      const match = page.map?.items.find(n => n.type === 'COUNTRY' && n.code === route.params.country);
+      if (!match) { error.value = 'Страна недоступна.'; return; }
+      await router.replace('/world/atlas/' + match.id);
+      return;
     }
-    world.value = page.world;
-    regions.value = page.map.items.filter(n => n.type === 'REGION' && n.status !== 'archived');
+    const first = id === null && page.camps?.[0];
+    if (first && page.navigation?.node.id !== first.id) page = await loadWorldScreen(first.id, false, true);
+    if (turn !== request) return;
+    if (!page.navigation || !page.map?.bounds) { error.value = 'Карта недоступна.'; return; }
+    screen.value = page;
+    if (previous?.to === page.navigation.node.id) {
+      const returning = page.map.items.find(n => n.id === previous.from);
+      if (returning) select(returning);
+    }
+    loading.value = false;
+    await nextTick();
+    if (turn === request && previous?.to === page.navigation.node.id) board.value?.frameAt(previous.pivot);
   } catch (reason) { if (turn === request) error.value = worldError(reason); }
   finally { if (turn === request) loading.value = false; }
 }
-watch([() => route.params.id, () => auth.state.auth.revision], load, { immediate: true });
+watch([() => route.fullPath, () => auth.state.auth.revision], load, { immediate: true });
 onScopeDispose(() => { request++; });
-
-// Countries use one visible region as their overview marker. Never use a
-// geographic marker's ID as the destination of a character command.
-type Entry = { node: WorldNode; title: string; subtitle: string; to: string };
-const entries = computed(() => {
-  const seen = new Set<string>();
-  return regions.value.flatMap<Entry>(region => {
-    const c = region.country;
-    if (code.value && c?.code !== code.value) return [];
-    if (!code.value && c) {
-      if (seen.has(c.code)) return [];
-      seen.add(c.code);
-      return [{ node: { ...region, label: c.name }, title: c.name, subtitle: 'Страна', to: countryLink(c) }];
-    }
-    return [{ node: { ...region, country: undefined }, title: region.label, subtitle: c ? 'Регион' : 'Регион без страны', to: '/world/nodes/' + region.id }];
-  });
-});
-const title = computed(() => code.value ? regions.value.find(n => n.country?.code === code.value)?.country?.name ?? 'Страна недоступна' : 'Атлас стран');
-const scene = computed(() => buildMapScene(entries.value.map(item => item.node)));
-const midpoint = computed(() => ({ x: scene.value.area.width / 2, y: scene.value.area.height / 2 }));
-const selected = computed(() => scene.value.entries.find(e => e.node.id === focus.value) ?? scene.value.first);
-watch(code, () => { focus.value = undefined; });
-function choose(id: number) {
-  focus.value = id;
-  if (selected.value) pan.value?.locate(selected.value.marker);
-}
-function zoom(value: number, _: MapPoint, point: MapPoint, direction: number) {
-  if (value <= .65 && direction < 0 && code.value) { void router.push(overview.value); return; }
-  if (value < 1.8 || direction < 0) return;
-  const hit = scene.value.entries.find(e => Math.abs(e.marker.x - point.x) / spacing + Math.abs(e.marker.y - point.y) / rowHeight <= 1);
-  const destination = hit && entries.value.find(e => e.node.id === hit.node.id);
-  if (destination) void router.push(destination.to);
-}
 </script>
 
 <template lang="pug">
-main.container.atlas
-  p(v-if="loading" role="status") Загружаем атлас…
+main.container.camp
+  p(v-if="loading" role="status") Загружаем карту…
   div(v-else-if="error" role="alert")
     p {{ error }}
     button(@click="load") Повторить
-  template(v-else-if="world")
-    nav(aria-label="География мира")
-      router-link(:to="'/world/nodes/' + world.id") {{ world.label }}
-      span ›
-      router-link(v-if="code" :to="overview") Атлас стран
-      span(v-if="code") ›
-      strong {{ title }}
-    h1 {{ title }}
-    .columns(v-if="selected")
-      section.map
-        pan-map(ref="pan" :key="code || 'atlas'" single :label="title" :area="scene.area" :focus="focus ? selected.marker : midpoint" :min-span="scene.area.width" :fit-height="scene.area.height" @magnify="zoom")
-          template(#default="{ view, scale }")
-            world-map-scene(overview :markers="scene.markers" :view="view" :scale="scale" :selected="selected.node.id" @choose="choose($event)")
-          template(#navigation)
-            button(@click="choose(selected.node.id)") К выбору
-      section.list
-        h2 {{ code ? 'Регионы' : 'Страны и регионы' }}
-        .entry(v-for="item in entries" :key="item.node.id" :class="{active: selected.node.id === item.node.id}")
-          button(:aria-label="'Показать на карте: ' + item.title" @click="choose(item.node.id)")
-            font-awesome-icon(icon="crosshairs")
-          router-link(:to="item.to")
-            small {{ item.subtitle }}
-            strong {{ item.title }} →
-        p Приблизьте отметку или откройте ссылку. Персонаж останется на месте.
-    p(v-else) Нет доступных регионов.
-    router-link(:to="parent") ← {{ code ? 'Все страны' : world.label }}
+    router-link(to="/world") К миру
+  template(v-else-if="node && map && map.bounds && screen?.navigation")
+    header
+      .context
+        span.kicker {{ kind(node) }} · {{ map.bounds.width }} × {{ map.bounds.height }} {{ node.is_here ? '· Вы здесь' : '' }}
+        h1 {{ node.label }}
+      .layouts(role="group" aria-label="Доступные стоянки")
+        button(v-for="camp in screen.camps" :key="camp.id" :aria-pressed="node.id === camp.id" :title="camp.label" @click="visit(camp.id)") {{ camp.mine ? 'Моя · ' + camp.label : camp.npc ? 'Стоянка бота' : camp.label }}
+        button(aria-label="Обновить карту" title="Обновить карту" @click="load")
+          font-awesome-icon(icon="rotate")
+    nav.trail(aria-label="Уровни карты")
+      template(v-for="(n, i) in screen.navigation.breadcrumbs" :key="n.id")
+        span(v-if="i" aria-hidden="true") ›
+        button(v-if="n.id !== node.id" @click="visit(n.id)") {{ n.label }}
+        strong(v-else aria-current="page") {{ n.label }}
+    p(v-if="!route.params.id && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
+    p.warning(v-if="issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
+    .layout
+      section.canvas(aria-label="Карта")
+        world-map-board(ref="board" :key="node.id" overview single :node="node" :map="map" :bounds="map.bounds" :selection="selection" :selected-node="selected" :can-add="false"
+          :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
+          :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
+      aside
+        section.card(aria-live="polite")
+          .meta
+            span.kicker {{ selected ? kind(selected) : cell ? 'Ячейка' : 'Обзор' }}
+            span(v-if="cell") {{ cell.x }}, {{ cell.y }}
+            span(v-else) Объектов · {{ map.items.length }}
+          h2
+            font-awesome-icon(:icon="selected ? sceneIcon(selected) : item?.icon || 'map'")
+            | {{ selected?.label ?? item?.name ?? (cell ? (occupied(cell) ? 'Занятый участок' : description) : node.label) }}
+          p(v-if="selected") {{ selected.is_here ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? 'Объект на карте' }} · Внутри {{ selected.child_count }}
+          p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
+          p(v-else-if="!cell") Выберите объект на карте или в списке. Осмотр не перемещает персонажа.
+          button.primary(v-if="selected && accessible(selected)" @click="open(selected)") Приблизить →
+          router-link(v-if="!selected || accessible(selected)" :to="'/world/nodes/' + (selected ?? node).id") К действиям в объекте
+          button(v-if="node.parent_id" @click="visit(node.parent_id)") ← На уровень выше
+        section.objects(v-if="map.items.length")
+          h3 На карте
+          button(v-for="n in map.items" :key="n.id" :aria-pressed="selected?.id === n.id" @click="locate(n)")
+            font-awesome-icon(:icon="sceneIcon(n)")
+            | {{ n.label }}
+            span {{ n.coordinates.x }}, {{ n.coordinates.y }}
+        p.help Перетащите карту мышью или пальцем. Приближайте колесом или двумя пальцами над объектом. От 180% откроется объект, при 65% и ниже — родитель.
 </template>
+
 <style scoped>
-.atlas { max-width: 1320px; padding-block: 1.5rem 5rem; }
-.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 30%); gap: 1rem; margin-block: 1rem; }
-.map, .list { border: 1px solid var(--border); background: var(--bg-surface); border-radius: 1rem; overflow: hidden; }
-.list { padding: 1rem; }
-h2 { margin: 0 0 .75rem; font-size: 1.1rem; }
-.entry, nav { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
-.entry { padding: .6rem; border-radius: .6rem; }
-.active { background: var(--primary-soft); }
-.entry a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-small { display: block; }
-small, p { color: var(--text-muted); }
-button { min-width: 44px; min-height: 44px; color: var(--text); background: var(--bg-surface-2); border-radius: .5rem; border: 1px solid var(--border); cursor: pointer; }
-@media (max-width: 50rem) { .columns { grid-template-columns: minmax(0, 1fr); } .map :deep(.pan-map) { max-height: 16rem; } }
+.camp { max-width: 1320px; padding-block: 1.4rem 5rem; --plot-open: #b8834f; --plot-discovered: #5ebdb0; --plot-closed: #686a72; }
+header, .layouts, .trail, .meta, .legend, button, h2 { display: flex; align-items: center; gap: .6rem; }
+header, .meta { justify-content: space-between; }
+header, .trail { flex-wrap: wrap; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: clamp(1.35rem, 3vw, 2rem); }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1rem; margin-bottom: .65rem; }
+.kicker { color: var(--primary); font-weight: 700; font-size: .73rem; letter-spacing: .08em; text-transform: uppercase; }
+button { min-height: 44px; cursor: pointer; border: 1px solid var(--border); background: var(--bg-surface-2); color: var(--text); font-weight: 600; padding: 0 .85rem; border-radius: .6rem; justify-content: center; }
+button:hover, button[aria-pressed=true] { border-color: var(--primary); color: var(--primary); }
+button:focus-visible { outline: 2px solid var(--primary); }
+.layouts { gap: .25rem; flex-wrap: wrap; }
+.warning { color: var(--primary); padding-bottom: .75rem; }
+.camp { overflow-wrap: anywhere; }
+.canvas { min-width: 0; padding-bottom: .6rem; }
+.trail { margin-block: .4rem .8rem; font-size: .84rem; color: var(--text-muted); }
+.trail button { background: none; padding: 0; border: none; color: inherit; min-height: 34px; }
+.trail button:hover, .trail strong { color: var(--text); }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, 31%); gap: 1rem; align-items: start; }
+.card, .objects { border: 1px solid var(--border); border-radius: 1rem; background: var(--bg-surface); overflow: hidden; }
+.canvas :deep(.pan-map) { height: clamp(22rem, 56vh, 37rem); max-height: none; aspect-ratio: auto; background: radial-gradient(ellipse at center,#25231d,#141415 75%); }
+.canvas :deep(.map-tools) { padding: .6rem; justify-content: space-between; }
+.canvas :deep(.label) { stroke: #131313; stroke-width: 3px; paint-order: stroke; }
+aside, .card { display: grid; gap: .9rem; }
+.card, .objects { padding: 1.2rem; }
+.meta, p, .objects button span { color: var(--text-muted); }
+.meta { font-size: .86rem; }
+.primary { background: var(--primary); color: var(--text-on-acc,#19110a); border-color: transparent; }
+.primary:hover { color: #141414; background: var(--primary-hover); }
+.objects button { width: 100%; justify-content: start; background: none; border-color: transparent; }
+.objects button[aria-pressed=true] { background: var(--primary-soft); }
+.objects button span { margin-left: auto; font-size: .82rem; }
+.help { line-height: 1.5; font-size: .86rem; }
+@media(max-width: 53rem) {
+  .camp { padding-top: .75rem; }
+  .layout { grid-template-columns: minmax(0,1fr); gap: .7rem; }
+  .card { gap: .45rem; padding: .8rem; }
+  .canvas :deep(.pan-map) { height: clamp(13rem, min(64vw, 32svh), 23rem); }
+  .canvas :deep(.map-tools) { padding: .4rem; }
+  .canvas :deep(.zoom button.percent) { width: 3rem; }
+  .trail { margin: .15rem 0 .35rem; gap: .25rem .4rem; }
+  .trail button { min-height: 30px; }
+  .trail { flex-wrap: nowrap; overflow-x: auto; }
+  .trail > * { flex: none; max-width: 80vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .layouts button, .center { padding-inline: .55rem; font-size: .8rem; }
+}
+@media(max-width: 22rem) {
+  .canvas :deep(.label) { font-size: 11px; }
+}
 </style>

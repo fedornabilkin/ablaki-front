@@ -11,10 +11,10 @@ vi.mock('../src/components/pages/user/NotificationSettings.vue', () => ({ defaul
 vi.mock('../src/components/pages/user/Notifications.vue', () => ({ default: { name: 'Notifications' } }));
 const router = createRouter({ history: createMemoryHistory(), routes });
 describe('portal route access', () => {
-  it('keeps the sample camp public and both live atlas levels behind the session guard', () => {
+  it('protects the real camps and all atlas levels with the session guard', () => {
     const preview = router.resolve('/world/camp');
     expect(preview.matched[0].path).toBe('/world/camp');
-    expect(preview.meta.requiresAuth).toBeFalsy();
+    expect(preview.meta.requiresAuth).toBe(true);
     for (const path of ['/world/atlas/1', '/world/atlas/1/severia']) {
       expect(router.resolve(path).meta.requiresAuth).toBe(true);
     }

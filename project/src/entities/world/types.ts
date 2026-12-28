@@ -1,11 +1,10 @@
-export const nodeTypes = ['WORLD', 'REGION', 'SETTLEMENT', 'BUILDING', 'ROOM', 'PLOT', 'BED', 'CHEST', 'PLACE'] as const;
+export const nodeTypes = ['WORLD', 'COUNTRY', 'REGION', 'SETTLEMENT', 'BUILDING', 'ROOM', 'PLOT', 'BED', 'CHEST', 'PLACE'] as const;
 export type NodeType = typeof nodeTypes[number];
 export interface WorldReason { code: string; message?: string }
 export interface WorldAction { code: string; allowed: boolean; reasons: WorldReason[] }
 export interface MapBounds { x: number; y: number; width: number; height: number }
 export interface WorldOwnership { id?: number | null; user?: { id: number; username: string; is_online: boolean } | null; owned_by_me: boolean; has_finances?: boolean }
 export interface WorldNode {
-  country?: import('./geography').Country;
   owner?: WorldOwnership;
   extensions?: string[];
   map?: MapBounds; treasury_enabled?: boolean; has_finances?: boolean; can_contain_nodes?: boolean;
@@ -27,15 +26,16 @@ export interface WorldTreeNode extends WorldNode {
   map?: MapBounds & Partial<Omit<WorldMapData, 'items' | 'node_id' | 'bounds'>>;
   children: WorldTreeNode[]; children_loaded: boolean;
 }
-export interface WorldScreen { contract_version: number; server_time: number; capabilities: WorldCapabilities; navigation: WorldNavigation | null; map: WorldMapData | null; world: WorldTreeNode | null }
+export interface CampLink { id: number; label: string; mine: boolean; npc: boolean }
+export interface WorldScreen { camps?: CampLink[]; contract_version: number; server_time: number; capabilities: WorldCapabilities; navigation: WorldNavigation | null; map: WorldMapData | null; world: WorldTreeNode | null }
 export interface WorldQuote { quote_id: string; expires_at: number; expected_revisions: Record<string, number>; terms: Record<string, unknown>; server_time: number }
 export interface CraftResult { output: { name: string; quantity: number }; materials: { name: string; quantity: number }[]; price: string; experience: number }
 export interface WorldCommandResult { operation_id: string; request_key: string; contract_version: number; server_time: number; changed_node_ids: number[]; changed_storage_ids?: number[]; node?: WorldNode; amount?: string; count?: number; wallet_after?: string; currency?: 'Cr'; building_id?: number; room_id?: number; project_id?: number; finish_at?: number; return_node_id?: number; craft_result?: CraftResult }
 export interface WorldOnboarding { world_id: number; joined: boolean; starter_site_id: number | null; joined_at: number | null; grace_until: number | null; server_time: number; join_available: boolean }
-export const nodeLabels: Record<NodeType, string> = { WORLD: 'Мир', REGION: 'Регион', SETTLEMENT: 'Поселение', BUILDING: 'Постройка', ROOM: 'Помещение', PLOT: 'Участок', BED: 'Грядка', CHEST: 'Сундук', PLACE: 'Место' };
-export const nodeIcons: Record<NodeType, string> = { WORLD: 'globe', REGION: 'map', SETTLEMENT: 'city', BUILDING: 'home', ROOM: 'door-open', PLOT: 'seedling', BED: 'leaf', CHEST: 'box', PLACE: 'cube' };
+export const nodeLabels: Record<NodeType, string> = { WORLD: 'Мир', COUNTRY: 'Страна', REGION: 'Регион', SETTLEMENT: 'Поселение', BUILDING: 'Постройка', ROOM: 'Помещение', PLOT: 'Участок', BED: 'Грядка', CHEST: 'Сундук', PLACE: 'Место' };
+export const nodeIcons: Record<NodeType, string> = { WORLD: 'globe', COUNTRY: 'flag', REGION: 'map', SETTLEMENT: 'city', BUILDING: 'home', ROOM: 'door-open', PLOT: 'seedling', BED: 'leaf', CHEST: 'box', PLACE: 'cube' };
 
-const mapIcons: Record<NodeType, string> = { WORLD: 'globe', REGION: 'mountain', SETTLEMENT: 'city', BUILDING: 'house', ROOM: 'house', PLOT: 'seedling', BED: 'seedling', CHEST: 'box', PLACE: 'cube' };
+const mapIcons: Record<NodeType, string> = { WORLD: 'globe', COUNTRY: 'flag', REGION: 'mountain', SETTLEMENT: 'city', BUILDING: 'house', ROOM: 'house', PLOT: 'seedling', BED: 'seedling', CHEST: 'box', PLACE: 'cube' };
 export function worldMapIcon(node: Pick<WorldNode, 'type' | 'extensions'> & Partial<Pick<WorldNode, 'details'>>): string {
   if (node.type === 'PLOT' && node.details?.plot_kind === 'square') return 'comments';
   return node.type === 'BUILDING' && node.extensions?.includes('market') ? 'store' : mapIcons[node.type];

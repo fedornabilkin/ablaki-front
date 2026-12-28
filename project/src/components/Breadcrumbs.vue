@@ -2,7 +2,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
-import { geographicPath } from '@/entities/world/geography';
 import { breadcrumbs } from '@/services/breadcrumbs';
 import { useWorldStore } from '@/store/world';
 import { loadWorldPath } from '@/services/api/world';
@@ -31,7 +30,7 @@ const items = computed(() => {
   const section = workspaceSections.find(s => s.id === route.meta.workspaceSection);
   if (section) return [{ title: 'Мир', to: '/world' }, { title: 'Мастерская', to: '/world/workspace' }, { title: section.title }];
   const nodes = nodePage.value && (route.params.id === undefined || Number(route.params.id) === world.node?.id) ? world.breadcrumbs : navigation.value;
-  const path = geographicPath(nodes, nodePage.value);
+  const path = nodes.map((node, index) => ({ title: node.label, to: nodePage.value && index === nodes.length - 1 ? undefined : `/world/nodes/${node.id}` }));
   if (!nodePage.value) path.push({ title: ({ workspace: 'Изготовление', storage: 'Хранилище', character: 'Персонаж', recovery: 'Восстановление вещей', equipment: 'Оборудование' } as Record<string, string>)[route.path.split('/')[2]] ?? 'Объект', to: undefined });
   return path;
 });
