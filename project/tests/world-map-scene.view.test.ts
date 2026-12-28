@@ -414,3 +414,49 @@ it('marks a surveyed empty plot for purchase only in the atlas', async () => {
   expect(coin()?.props['aria-label']).toBe('Исследовано · нужно приобрести');
   app.unmount();
 });
+
+it.each([
+  [[0, 0], [2, 0], [2, 1], [0, 1]],
+  [[-1, 0], [1, 0], [1, 1], [0, 1], [0, 2], [-1, 2]],
+].map(vertices => ({ vertices })))('outlines one atlas workshop across its whole footprint $vertices', async ({ vertices }) => {
+  const footprint = vertices.map(([x, y]) => ({ x, y }));
+  const child = { ...camp, id: 74, parent_id: camp.id, type: 'BUILDING' as const, coordinates: footprint[0],
+    footprint, details: { map_kind: 'workshop' }, status: 'paused' as const };
+  const scene = buildMapScene([child], [], { x: -2, y: -2, width: 5, height: 5 });
+  const board = { node: camp, map: { items: [child] }, occupied: () => true, equipment: () => undefined };
+  const state = reactive({ overview: true, scale: .4, selected: child.id, selection: [child.coordinates] });
+  const { root, app } = mountView(WorldMapScene, () => ({
+    ...state, board, markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area },
+  }));
+  const outline = () => findView(root, n => n.tag === 'polygon' && n.props['data-node-id'] === child.id)!;
+  const cell = () => findView(root, n => n.tag === 'path' && n.props.class === 'selected');
+  const points = footprint.map(p => {
+    const { x, y } = plotCenter(scene.grid, { x: p.x - .5, y: p.y - .5 });
+    return x + ',' + y;
+  }).join(' ');
+  findView(root, n => n.tag === 'image' && n.props.id.endsWith('-frames'))!.props.onLoad();
+  await flushView();
+  const marker = findView(root, n => n.tag === 'g' && n.props['data-node-id'] === child.id)!;
+  expect(marker.children.filter(n => n.props.class === 'sprite')).toHaveLength(1);
+  expect(outline().props.points).toBe(points);
+  expect(outline().props.class).toContain('selected');
+  expect(outline().props['data-target-id']).toBe(child.id);
+  expect(cell()).toBeUndefined();
+  state.scale = .8;
+  state.selection = [{ x: child.coordinates.x + 1, y: child.coordinates.y }];
+  await flushView();
+  expect(outline().props.class).toContain('selected');
+  expect(outline().props.points).toBe(points);
+  expect(cell()).toBeUndefined();
+  state.overview = false;
+  await flushView();
+  expect(outline().props.class).not.toContain('selected');
+  expect(cell()).toBeDefined();
+  state.overview = true;
+  state.selected = 0;
+  state.selection = [{ x: 2, y: 2 }];
+  await flushView();
+  expect(outline().props.class).not.toContain('selected');
+  expect(cell()).toBeDefined();
+  app.unmount();
+});

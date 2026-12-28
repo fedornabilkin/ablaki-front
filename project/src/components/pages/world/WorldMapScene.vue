@@ -64,9 +64,14 @@ const terrain = computed(() => {
   }
   return { grass, dressing };
 });
+const footprints = computed(() => props.board?.map.items.filter(n => n.status !== 'archived' && n.footprint?.length));
+// The atlas selects an object by its anchor, but the visible selection covers its entire server outline.
+const selectedFootprint = computed(() => painted.value && props.selected && props.selection?.length === 1
+  ? footprints.value?.find(n => n.id === props.selected && (n.footprint?.length ?? 0) >= 3)
+  : undefined);
 const selectedPlots = computed(() => {
   const grid = props.grid;
-  if (!grid) return [];
+  if (!grid || selectedFootprint.value) return [];
   return (props.selection ?? []).map(p => {
     const { x, y } = plotCenter(grid, p);
     return { x: x - offset.value.x, y: y - offset.value.y };
@@ -94,7 +99,6 @@ const borders = computed(() => {
     points: polygon(plotOutline(b, { x: b.x + b.width - 1, y: b.y + b.height - 1 })),
   }));
 });
-const footprints = computed(() => props.board?.map.items.filter(n => n.status !== 'archived' && n.footprint?.length));
 const annotations = computed(() => {
   const board = props.board;
   if (!board || !paths.value) return [];
@@ -252,7 +256,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g.dressing(v-if="terrain && loaded.woodland" aria-hidden="true" pointer-events="none")
       svg(v-for="(d,i) in terrain.dressing" :key="i" :x="d.x" :y="d.y" :width="d.size" :height="d.size" :viewBox="d.box" preserveAspectRatio="none" overflow="hidden")
         use(:href="'#' + prefix + 'woodland'")
-    polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
+    polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ selected: child === selectedFootprint, locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
     polygon.camp-border(v-for="b in borders" :key="'camp-' + b.id" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
     path.selected(v-if="selectedPath" :d="selectedPath")
     g.annotation(v-for="a in annotations" :key="a.key" :transform="'translate(' + a.x + ' ' + a.y + ')'" :aria-label="a.hint")
@@ -330,7 +334,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .purchase circle { fill: #17191dee; stroke: #56edd5; stroke-width: 1.5; }
 .camp-border { fill: none; stroke: #edbe69b0; stroke-dasharray: 6 6; stroke-width: 1.15; pointer-events: none; vector-effect: non-scaling-stroke; }
 .landscape .selected { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
+.plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; }
+.plots path.selected { pointer-events: none; }
 .here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
 .annotation { color: var(--plot-discovered); cursor: pointer; }
 .plots .map-free { fill: none; stroke: var(--plot-open); stroke-width: 1.5; }
