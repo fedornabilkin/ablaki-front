@@ -167,6 +167,17 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
   function hold() {
     if (frame) frame = { ...frame, track: false };
   }
+  function replace(tile: AtlasTile, next: AtlasTile, changed: number) {
+    for (const [key, old] of pages) {
+      if (old === tile) pages.set(key, next);
+      else if (old.node.id === changed) pages.delete(key);
+    }
+    for (const [key, source] of sources) {
+      if (source.id === changed) sources.delete(key);
+    }
+    previousKeys = '';
+    loaded.value = Array.from(pages.values());
+  }
   function cached(id: number) { return loaded.value.find(t => t.node.id === id)?.page; }
-  return { space, depth, current, loaded, levels, start, reset, viewport, error, busy, cached, hold, context };
+  return { space, depth, current, loaded, levels, start, reset, viewport, error, busy, cached, replace, hold, context };
 }

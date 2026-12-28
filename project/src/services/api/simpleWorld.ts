@@ -56,8 +56,16 @@ function page<T>(value: unknown, parse: (value: unknown) => T) {
 }
 const url = (path: string) => config.makeApiUrl(`v1/world/${path}`);
 export async function objects(params: Record<string, unknown>) { return page((await readApi(url('objects'), { params: { envelope: 1, ...params } })).data, node); }
-export async function object(id: number) { return node((await readApi(url(`objects/${id}`))).data); }
-export async function builds(params: Record<string, unknown>) { return page((await readApi(url('builds'), { params: { envelope: 1, ...params } })).data, build); }
+export async function object(id: number) {
+  const result = node((await readApi(url(`objects/${id}`))).data);
+  if (result.id !== id) throw new Error('invalid-world-response');
+  return result;
+}
+export async function builds(params: Record<string, unknown>) {
+  const result = page((await readApi(url('builds'), { params: { envelope: 1, ...params } })).data, build);
+  if (params.node_id != null && result.items.some(item => item.node_id !== number(params.node_id))) throw new Error('invalid-world-response');
+  return result;
+}
 export async function templates(parent: number, fullCatalog = false) {
   const parse = (value: unknown): Template => {
     const row = record(value);

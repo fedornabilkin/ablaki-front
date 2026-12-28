@@ -198,6 +198,7 @@ world-panel.build-information(inset v-if="resultVisible || !project || project.s
       n-button(:theme-overrides="worldNeutralButtonTheme" :disabled="busy" @click="cancelOpen = false") Продолжить строительство
       n-button(:theme-overrides="worldActionButtonTheme" v-if="uncertain" :loading="busy" @click="retry") Повторить запрос
       n-button(:theme-overrides="worldDangerButtonTheme" type="error" v-else :loading="busy" :disabled="busy" @click="cancelBuild") Отменить
+slot(v-else)
 </template>
 <style scoped>
 .build-heading { display: flex; align-items: start; justify-content: space-between; gap: .5rem; }.build-heading h3 { margin: 0; }

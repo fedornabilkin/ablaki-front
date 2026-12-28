@@ -13,11 +13,14 @@ import { deposit, landNames, unknownNames } from '@/entities/world/landscape';
 import { buildingStage } from '@/entities/world/mapArt';
 import { objectKind, sceneIcon } from '@/entities/world/mapScene';
 import { nodeLabels, type WorldNode } from '@/entities/world/types';
+import AppDialog from '@/components/AppDialog.vue';
 import WorldMapBoard from './WorldMapBoard.vue';
+
+const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
 const route = useRoute(), router = useRouter(), auth = useStore();
-const { tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport, neighbourInfo, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
+const { tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport, neighbourInfo, status, searching, otherPair, prepare, show, reset, read, refreshTile } = useAtlas();
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
@@ -38,10 +41,55 @@ const focus = computed(() => selected.value ?? (!selection.value.length && !gap.
 const build = computed(() => focus.value && buildingStage(focus.value));
 const actionLabel = computed(() => {
   const phase = build.value?.stage;
-  if (phase === 'placed' || phase === 'building') return 'К строительству';
   if (phase === 'repair' && (focus.value?.owned_by_me || focus.value?.details.repair_active)) return 'К ремонту';
   return 'К действиям в объекте';
 });
+const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
+const construction = computed(() => build.value?.stage === 'placed' || build.value?.stage === 'building');
+const canOpen = computed(() => {
+  const target = selected.value ?? node.value;
+  return target && accessible(target) && !target.actions?.some(a => a.code === 'open' && !a.allowed);
+});
+const canManageBuild = computed(() => construction.value && canOpen.value && owner.value > 0 && screen.value?.capabilities?.world_write);
+const buildOpen = ref(false);
+const mapArea = ref<HTMLElement>();
+const buildChanged = ref(false);
+watch([focus, owner, canManageBuild, () => auth.state.auth.revision], () => {
+  buildOpen.value = false;
+  buildChanged.value = false;
+}, { flush: 'sync' });
+function manageBuild() {
+  if (loading.value || !canManageBuild.value) return;
+  closeTools();
+  hold();
+  buildOpen.value = true;
+}
+function returnToMap() {
+  void closeBuild();
+  void nextTick(() => {
+    const area = mapArea.value;
+    if (!area) return;
+    // On a small phone the card may have pushed the whole map out of sight.
+    // Scroll the page, without asking the camera to centre or change its zoom.
+    const rect = area.getBoundingClientRect();
+    if (rect.bottom < rect.height / 2 || rect.top > window.innerHeight - rect.height / 2) {
+      area.scrollIntoView({ block: 'center' });
+    }
+  });
+}
+async function closeBuild() {
+  buildOpen.value = false;
+  const tile = active.value, target = focus.value;
+  if (!buildChanged.value || !tile || !target) return;
+  buildChanged.value = false;
+  // Replace only the changed map. A normal load would reframe the camera.
+  const previous = selected.value;
+  const updated = await refreshTile(tile, target.id, () => focus.value === target && !buildOpen.value);
+  if (updated && previous) {
+    const child = updated.map.items.find(n => n.id === previous.id && n.status !== 'archived');
+    if (child) select(child);
+  }
+}
 const cell = computed(() => active.value && selection.value[0] && localPoint(active.value, selection.value[0]));
 const same = (a: MapPoint, b: MapPoint) => a.x === b.x && a.y === b.y;
 const equipment = (p: MapPoint) => sceneMap.value?.equipment_cells?.find(item => same(item, p));
@@ -49,7 +97,6 @@ const hits = (p: MapPoint) => sceneMap.value?.items.filter(n => n.status !== 'ar
 const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => map.value?.cells.find(c => cell.value && same(c, cell.value))?.state);
-const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
 // Keep one subscription per entry, independent of pan, zoom and neighbour prefetch.
 const anchor = ref<number | null>(null);
 const presence = useWorldPresence(computed(() => owner.value ? anchor.value : null),
@@ -319,7 +366,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               | {{ p.name || 'Предмет' }}
               span {{ p.x }}, {{ p.y }}
             router-link(v-if="node.permissions?.storage && screen.capabilities?.storage_v2" :to="'/world/nodes/' + node.id + '#items'") Управление предметами →
-        .viewport(@pointerdown.capture="closeTools" @wheel.capture="closeTools")
+        .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
           span.level(:title="mapTitle") {{ 'Уровень ' + (level + 1) }}
           world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
             :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
@@ -375,10 +422,18 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
                 span {{ build.stage === 'repair' ? 'Прочность' : 'Готовность' }}
                 strong {{ build.percent }}%
               progress(:value="build.percent" max="100" :aria-label="build.stage === 'repair' ? 'Прочность' : 'Готовность'")
-          router-link.atlas-action.primary(v-if="!selected || accessible(selected)" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
+          button.atlas-action.primary(v-if="canManageBuild" :disabled="loading" aria-haspopup="dialog" @click="manageBuild") К строительству
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
-          button(v-if="selected && accessible(selected)" @click="open(selected)") Приблизить
+          p(v-else-if="construction" role="status") Стройка доступна только для просмотра.
+          router-link.atlas-action.primary(v-if="!canManageBuild && canOpen" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
+            font-awesome-icon(icon="arrow-right" aria-hidden="true")
+          button(v-if="selected && canOpen" @click="open(selected)") Приблизить
         atlas-chronicle(v-if="owner && !gap" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision")
+    app-dialog(v-if="buildOpen && focus && canManageBuild" :show="true" icon="hammer" :title="focus.label" @update:show="!$event && closeBuild()")
+      world-build-panel(:key="focus.id" embedded :node-id="focus.id" :revision="focus.revision" :session="auth.state.auth.revision" :owner="owner" @changed="buildChanged = true")
+        p Здесь сейчас нет доступной стройки.
+      template(#footer)
+        button.back-to-map(type="button" @click="returnToMap") Вернуться к карте
 </template>
 <style scoped>
 .camp { width: 100%; max-width: 100rem; padding: 1rem clamp(.8rem, 1.3vw, 1.6rem) 2rem; color: var(--text); overflow-wrap: anywhere; }

@@ -8,7 +8,7 @@ import { loadStorageContents } from '../src/services/api/worldStorage';
 import { loadPresenceUsers } from '../src/services/api/worldPresence';
 import { parseWorkspace } from '../src/services/api/worldWorkspace';
 import { parseMining } from '../src/services/api/worldMining';
-import { build, gatherState, startOverview, templates } from '../src/services/api/simpleWorld';
+import { build, builds, object, gatherState, startOverview, templates } from '../src/services/api/simpleWorld';
 import { loadCharacterOverview, parseProgression } from '../src/services/api/worldCharacter';
 import { explorationPredecessors } from '../src/entities/world/mapSelection';
 import { narrateActivity } from '../src/entities/world/activityStory';
@@ -437,4 +437,17 @@ it('treats footprint cells as occupied even away from the object anchor', () => 
   const node = { coordinates: { x: 0, y: 0 }, footprint: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }, { x: 0, y: 2 }] };
   expect(occupiesCell(node, { x: 1, y: 1 })).toBe(true);
   expect(occupiesCell(node, { x: 2, y: 1 })).toBe(false);
+});
+
+it('refuses to open commands for another object or its project', async () => {
+  const other = { id: 71, parent_id: 20, name: 'Склад', hierarchy_level: 5, node_type: 'BUILDING',
+    building_kind: 'storage', owner_user_id: 1, status: 'constructing', revision: 2 };
+  const project = { id: 91, node_id: 71, owner_user_id: 1, status: 'building',
+    required_seconds: 60, worked_seconds: 30, labor_budget: '0.0000' };
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: other })
+    .mockResolvedValue({ data: { items: [project], _meta: { totalCount: 1, perPage: 20 } } });
+  await expect(object(72)).rejects.toThrow('invalid-world-response');
+  await expect(builds({ node_id: 72 })).rejects.toThrow('invalid-world-response');
+  expect((await builds({ node_id: 71 })).items[0].id).toBe(91);
+  expect(get).toHaveBeenCalledTimes(3);
 });

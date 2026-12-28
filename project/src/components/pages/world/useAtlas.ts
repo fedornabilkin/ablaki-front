@@ -131,7 +131,27 @@ export function useAtlas() {
       extend();
     });
   }
+  async function refreshTile(tile: AtlasTile, changed: number, current: () => boolean) {
+    const turn = generation;
+    const valid = () => turn === generation && active.value === tile && current();
+    screens.invalidate(tile.node.id);
+    screens.invalidate(changed);
+    try {
+      const fresh = atlasTile(await loadWorldScreen(tile.node.id, false, true));
+      if (!valid()) return;
+      if (!fresh || fresh.node.id !== tile.node.id || fresh.node.root_id !== tile.node.root_id ||
+        fresh.node.parent_id !== tile.node.parent_id || fresh.bounds.width !== tile.bounds.width ||
+        fresh.bounds.height !== tile.bounds.height) throw new Error('invalid-world-response');
+      const next = { ...fresh, offset: tile.offset, bounds: tile.bounds };
+      if (camera.space.value) camera.replace(tile, next, changed);
+      local.value = local.value.map(t => t === tile ? next : t);
+      active.value = next;
+      return next;
+    } catch {
+      if (valid()) status.value = 'Не удалось обновить данные после работ. Обновите карту.';
+    }
+  }
   return { tiles, active, geography: camera.loaded, depth: camera.depth, bounds, sceneMap, gap, context: camera.context, hold: camera.hold, space: camera.space, levels: camera.levels, viewport: camera.viewport,
     neighbourInfo, status: computed(() => camera.error.value || (gap.value ? '' : status.value)), searching: computed(() => camera.busy.value || searching.value),
-    otherPair, prepare, show, reset, read: (id: number) => screens.read(id) };
+    otherPair, prepare, show, reset, refreshTile, read: (id: number) => screens.read(id) };
 }

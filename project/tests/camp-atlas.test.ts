@@ -142,6 +142,17 @@ describe('atlas reads', () => {
     await reads.read(1);
     expect(fetch.mock.calls).toEqual([[1], [2], [4]]);
   });
+  it('discards cached pages and speculative reads that predate construction work', async () => {
+    const fetch = vi.fn(async () => screen(home));
+    const reads = atlasScreens(fetch);
+    const pending = reads.read(home.id);
+    reads.invalidate(home.id);
+    await Promise.all([pending, reads.read(home.id)]);
+    await reads.read(home.id);
+    reads.invalidate(home.id);
+    await reads.read(home.id);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
   it('retries failed reads, expires results and isolates sessions', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
     try {

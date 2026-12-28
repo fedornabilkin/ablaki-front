@@ -19,5 +19,6 @@ onScopeDispose(() => { generation++; });
 <template lang="pug">
 n-alert(closable v-if="error" type="error" role="alert") {{ error }}
 simple-build-panel(v-else-if="node" :node="node" :owner="owner" :session="session" :template-id="templateId" :embedded="embedded" :active="active" :show-result="showResult" @changed="emit('changed')")
+  slot
 n-spin(v-else aria-label="Загрузка строительства")
 </template>
