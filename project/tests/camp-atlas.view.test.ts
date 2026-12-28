@@ -70,7 +70,7 @@ it('does not replace the camera on a late seam and can focus the neighbour witho
   await flushView();
   const button = findView(root, n => n.tag === 'button' && viewText(n).endsWith('Дальняя'));
   expect(button).toBeDefined();
-  expect(viewText(button!)).toContain('↙');
+  expect(findView(button!, n => n.props.style?.transform?.startsWith('rotate('))).toBeDefined();
   vi.stubGlobal('window', { innerHeight: 900 });
   button!.props.onClick();
   await flushView();
@@ -100,5 +100,30 @@ it('drops private data and late neighbours when the auth revision changes', asyn
   await flushView();
   expect(viewText(root)).toContain('Город');
   expect(viewText(root)).not.toMatch(/Лесная|Дальняя/);
+  app.unmount();
+});
+
+it('offers a visible pair in the same city without fetching it until requested', async () => {
+  const { root, app } = mount();
+  const a = { ...home, id: 21, coordinates: { x: -2, y: -1 }, label: 'Берег' };
+  const b = { ...home, id: 22, coordinates: { x: -2, y: -2 }, label: 'Луг' };
+  mocks.read.mockResolvedValueOnce(page(city, [home, a, b]));
+  await flushView();
+  expect(viewText(root)).toContain('нет общей стороны');
+  expect(findView(root, n => n.tag === 'a' && viewText(n).includes('Берег ↔ Луг'))?.props.to)
+    .toBe('/world/atlas/21?edge=22');
+  expect(mocks.read.mock.calls.map(args => args[0])).toEqual([8, 4]);
+  app.unmount();
+});
+
+it('ignores a foreign edge ID in a link and only exposes validated neighbours', async () => {
+  const { root, app, delayed } = mount();
+  mocks.route.query = { edge: '999' };
+  await flushView();
+  expect(viewText(root)).not.toContain('Показать границу');
+  delayed.resolve(page(neighbour));
+  await flushView();
+  expect(viewText(root)).toContain('Показать границу');
+  expect(mocks.read.mock.calls.map(args => args[0])).toEqual([8, 4, 9]);
   app.unmount();
 });

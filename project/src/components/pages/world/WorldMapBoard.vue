@@ -10,6 +10,7 @@ export interface BoardProps {
   single: boolean;
   overview?: boolean;
   tiles?: AtlasTile[];
+  boundary?: MapPoint[];
   focusTile?: (id: number) => void;
   prepare?: (id: number, immediate?: boolean) => void;
   navigate?: (id: number, pivot: MapPoint) => void;

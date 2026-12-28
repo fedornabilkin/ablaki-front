@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { atlasBounds, atlasTile, drawAtlas, localPoint, neighbours, scenePoint, tileAt } from '../src/entities/world/campAtlas';
+import { atlasBounds, atlasTile, boundaryLink, drawAtlas, localPoint, neighbours, scenePoint, sharedEdge, tileAt } from '../src/entities/world/campAtlas';
 import { buildMapScene, plotAt, plotCenter, plotPaths, plotState } from '../src/entities/world/mapScene';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 import { atlasScreens } from '../src/services/atlasScreens';
@@ -20,6 +20,54 @@ const west = camp(11, -2, 0);
 const second = atlasTile(screen(west), first, west)!;
 
 describe('continuous settlement coordinates', () => {
+  it('finds a garden and shelter on opposite sides of an entirely unexplored seam', () => {
+    const garden = { ...camp(21, 0, 0), label: 'Огород', details: { plot_kind: 'garden' }, parent_id: home.id };
+    const shelter = { ...camp(22, 0, 1), type: 'BUILDING' as const, label: 'Шалаш',
+      details: { shelter_instance_id: 3 }, parent_id: home.id };
+    const other = { ...shelter, id: 23, coordinates: { x: 1, y: 0 }, details: {} };
+    const inside = (n: WorldNode) => {
+      const page = screen(n);
+      page.navigation!.breadcrumbs = [city, home, n];
+      return page;
+    };
+    const campPage = screen(home, [other, garden, shelter]);
+    expect(boundaryLink(home, campPage.map!)).toEqual({ to: '/world/atlas/21?edge=22', label: 'Огород ↔ Шалаш' });
+    const origin = atlasTile(inside(garden))!;
+    expect(neighbours(origin, campPage).neighbours).toEqual([other, shelter]);
+    const north = atlasTile(inside(shelter), origin, shelter)!;
+    expect(north.offset).toEqual({ x: 0, y: 5 });
+    expect(sharedEdge(origin, north)).toEqual([{ x: -2, y: 3 }, { x: 3, y: 3 }]);
+    expect(sharedEdge(north, origin)).toEqual(sharedEdge(origin, north));
+    expect(sharedEdge(first, second)).toEqual([{ x: -2, y: -2 }, { x: -2, y: 3 }]);
+    expect(neighbours(north, campPage).neighbours).toEqual([garden]);
+    const grid = buildMapScene([], [], atlasBounds(origin)).grid;
+    grid.regions = [origin.bounds, north.bounds];
+    for (let x = -2; x <= 2; x++) {
+      expect(plotState(grid, { x, y: 2 })).toBe('closed');
+      expect(plotState(grid, { x, y: 3 })).toBe('closed');
+      expect(localPoint(north, { x, y: 3 })).toEqual({ x, y: -2 });
+    }
+    expect(plotState(grid, { x: 3, y: 3 })).toBeUndefined();
+  });
+
+  it('keeps space for empty cells and skips non-territorial objects or mismatched sizes', () => {
+    const garden = { ...camp(32, -1, 0), parent_id: home.id, details: { plot_kind: 'garden' } };
+    const next = { ...garden, id: 33, coordinates: { x: 0, y: 0 } };
+    for (const change of [{ type: 'BED' as const }, { type: 'ROOM' as const }, { type: 'CHEST' as const },
+      { coordinates: { x: 1, y: 0 } }, { coordinates: { x: 0, y: 1 } }, { map: { ...bounds, height: 2 } },
+      { footprint: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 1 }, { x: 0, y: 1 }] }]) {
+      expect(boundaryLink(home, screen(home, [garden, { ...next, ...change }]).map!)).toBeUndefined();
+    }
+    const outline = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+    expect(boundaryLink(home, screen(home, [garden, { ...next, footprint: outline }]).map!)?.to).toBe('/world/atlas/32?edge=33');
+  });
+
+  it('can offer a real pair in the same settlement when the current camp stands alone', () => {
+    const lone = camp(89, 2, 0);
+    const parent = screen(city, [lone, west, home]);
+    expect(neighbours(atlasTile(screen(lone))!, parent).neighbours).toEqual([]);
+    expect(boundaryLink(city, parent.map!)?.to).toBe('/world/atlas/11?edge=10');
+  });
   it('joins only unambiguous edges of visible active camps from the same world and settlement', () => {
     const sides = [west, camp(12, 0, 0), camp(13, -1, 1), camp(14, -1, -1)];
     const other = [camp(15, 0, -1), camp(16, 1, 0), { ...camp(17, -2, 0), status: 'archived' }];

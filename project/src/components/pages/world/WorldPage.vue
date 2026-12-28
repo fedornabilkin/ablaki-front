@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue';
+import { atlasLayer, boundaryLink, campsite } from '@/entities/world/campAtlas';
 import WorldHero from './WorldHero.vue';
 import WorldObjectNameEditor from './WorldObjectNameEditor.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
@@ -182,6 +183,11 @@ const activeView = computed<WorldView>(() => {
   const requested = route.hash.slice(1) as WorldView;
   return views.value.includes(requested) ? requested : activeTab.value;
 });
+const innerPair = computed(() => world.node && world.map && boundaryLink(world.node, world.map));
+const hasAtlasLayer = computed(() => {
+  const parent = world.breadcrumbs.at(-2);
+  return parent && world.node && atlasLayer(parent, world.node);
+});
 const mapActive = computed(() => !game.value && ['map', 'build', 'items'].includes(activeView.value));
 const mapMode = computed<'map' | 'build' | 'items'>(() => activeView.value === 'build' || activeView.value === 'items' ? activeView.value : 'map');
 const craftVisited = ref(false);
@@ -309,6 +315,9 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
         world-travel-notice(v-else-if="isCasino" :node-id="world.node.id" :session="session" message="Для игры дойдите до казино.")
         p(v-else role="alert") Игры доступны в казино на стоянке бота.
       section#map.world-panel.world-map-panel(v-show="mapActive" aria-label="Карта и объекты")
+        nav.atlas-links(v-if="activeView === 'map' && !world.loading && (innerPair || hasAtlasLayer)" aria-label="Соседние карты")
+          router-link(v-if="hasAtlasLayer" :to="'/world/atlas/' + world.node.id") {{ campsite(world.node) ? 'Соседние стоянки в атласе' : 'Соседние участки в атласе' }}
+          router-link(v-if="innerPair" :to="innerPair.to") Показать границу · {{ innerPair.label }}
         .world-children
           world-map(:mode="mapMode" :can-build="views.includes('build')" :can-place="views.includes('items')" :presence="presence.counts.value" :location-id="presence.current.value?.node_id" :active="mapActive" :working-node-id="activeWork?.node_id" v-model:selection="mapSelection" :node="world.node" :map="world.map" :session="session" :refreshing="world.loading || !!world.error" :writable="Boolean(world.capabilities?.world_write)" :command="command" @changed="changed" @change-mode="changeMode")
             template(#information)
@@ -352,6 +361,8 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
 .world-panel, .world-tab-panel { min-width: 0; }
 .casino-game { display: grid; gap: var(--gutter); }
 .world-tab-panel { display: grid; gap: var(--gutter); }
+.atlas-links { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+.atlas-links a { display: flex; align-items: center; min-height: 44px; font-size: .9rem; color: var(--primary); overflow-wrap: anywhere; }
 .world-map-tools { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
 .world-mode-nav :deep(.map-info) { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--control-radius); }
 .world-mode-nav :deep(.map-info:hover) { color: var(--primary); }

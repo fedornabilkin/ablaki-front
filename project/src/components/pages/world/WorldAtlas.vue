@@ -3,7 +3,7 @@ import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
-import { atlasTile, localPoint, scenePoint, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import { atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, shareSide, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { useAtlas } from './useAtlas';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
@@ -12,10 +12,11 @@ import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import WorldMapBoard from './WorldMapBoard.vue';
 
 const route = useRoute(), router = useRouter(), auth = useStore();
-const { tiles, active, bounds, sceneMap, status, prepare, show, reset, read } = useAtlas();
+const { tiles, active, bounds, sceneMap, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
+const innerPair = computed(() => node.value && map.value && boundaryLink(node.value, map.value));
 const issues = computed(() => map.value ? conflicts(map.value) : []);
 const loading = ref(false), error = ref('');
 // A shorter object list must not clamp the page scroll while changing levels.
@@ -42,7 +43,7 @@ const kind = (n: WorldNode) => n.details.plot_kind === 'campsite' ? 'Стоян�
 function direction(tile: AtlasTile) {
   if (!active.value || active.value === tile) return '';
   const dx = tile.offset.x - active.value.offset.x, dy = tile.offset.y - active.value.offset.y;
-  return ['↖', '↑', '↗', '←', '', '→', '↙', '↓', '↘'][4 + 3 * Math.sign(dx - dy) + Math.sign(dx + dy)];
+  return 'rotate(' + Math.atan2(dx - dy, dx + dy) + 'rad)';
 }
 const noop = () => {};
 function clear() { selected.value = undefined; selection.value = []; }
@@ -57,6 +58,35 @@ function centre(tile: AtlasTile) {
   clear();
   board.value?.locate(tile.offset);
 }
+const adjoining = computed(() => {
+  const tile = active.value;
+  return tile ? tiles.value.filter(t => shareSide(t.node, tile.node)) : [];
+});
+const chosen = ref<number>();
+const neighbour = computed(() => adjoining.value.find(t => t.node.id === chosen.value) ?? adjoining.value[0]);
+const boundary = computed(() => active.value && neighbour.value && sharedEdge(active.value, neighbour.value));
+watch(active, () => { chosen.value = undefined; }, { flush: 'sync' });
+function showBoundary(a: AtlasTile, b: AtlasTile) {
+  chosen.value = b.node.id;
+  clear();
+  board.value?.locate({ x: (a.offset.x + b.offset.x) / 2, y: (a.offset.y + b.offset.y) / 2 });
+}
+function chooseEdge(event: Event) {
+  const id = Number((event.target as HTMLSelectElement).value);
+  const target = adjoining.value.find(t => t.node.id === id);
+  if (active.value && target) showBoundary(active.value, target);
+}
+// A link can request a particular side. It never authorizes or initiates a read by ID.
+// Wait for the normal adjacency check and give up if the player already moved the map.
+let requestedEdge: number | undefined;
+function cancelEdge() { requestedEdge = undefined; }
+watch([tiles, loading], () => {
+  if (!requestedEdge || loading.value || !active.value) return;
+  const target = adjoining.value.find(t => t.node.id === requestedEdge);
+  if (!target) return;
+  cancelEdge();
+  showBoundary(active.value, target);
+}, { flush: 'post' });
 function pick(p: MapPoint) {
   const tile = tileAt(tiles.value, p);
   if (!tile || loading.value) return;
@@ -113,6 +143,8 @@ async function load(refresh = false) {
     const tile = atlasTile(page);
     if (!tile) { error.value = 'Карта недоступна.'; return; }
     clear();
+    const edge = route.query?.edge;
+    requestedEdge = typeof edge === 'string' && /^[1-9]\d*$/.test(edge) ? Number(edge) : undefined;
     show(tile);
     const arrival = previous?.to === tile.node.id ? previous : undefined;
     const returning = arrival && tile.map.items.find(n => n.id === arrival.from);
@@ -156,19 +188,27 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }")
     p(v-if="!route.params.id && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
     p.warning(v-if="issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
     .layout
-      section.canvas(aria-label="Карта")
-        world-map-board(ref="board" overview single :tiles="tiles" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
+      section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
+        world-map-board(ref="board" overview single :tiles="tiles" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
           :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
           :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
         span.progress(v-if="loading" role="status") Загружаем карту…
         .failed(v-if="error" role="alert")
           span {{ error }}
           button(@click="load()") Повторить
-        .neighbours(v-if="tiles.length > 1" role="group" aria-label="Стоянки на общей карте")
+        p.help(v-if="searching" role="status") Ищем соседние карты…
+        .neighbours(v-if="tiles.length > 1" role="group" aria-label="Объекты на общей карте")
           button(v-for="t in tiles" :key="t.node.id" :aria-pressed="t.node.id === node.id" @click="centre(t)")
-            span(v-if="t !== active" aria-hidden="true") {{ direction(t) }}
+            font-awesome-icon(v-if="t !== active" icon="arrow-right" aria-hidden="true" :style="{ transform: direction(t) }")
             | {{ t.node.label }}
+        .edges(v-if="active && neighbour")
+          button(@click="showBoundary(active, neighbour)") Показать границу
+          select(v-if="adjoining.length > 1" aria-label="Соседняя карта" :value="neighbour.node.id" @change="chooseEdge")
+            option(v-for="t in adjoining" :key="t.node.id" :value="t.node.id") {{ t.node.label }}
+          span(v-else) {{ neighbour.node.label }}
         p.help(v-if="status" role="status") {{ status }}
+        router-link.pair(v-if="otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
+        router-link.pair(v-if="innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
       aside
         section.card(aria-live="polite")
           .meta
@@ -203,7 +243,12 @@ h1, .layouts button { max-width: 100%; white-space: nowrap; overflow: hidden; te
 .trail { min-height: 34px; overflow-x: auto; }
 .trail > * { flex: none; white-space: nowrap; }
 .failed { display: flex; align-items: center; gap: .75rem; }
-.neighbours { display: flex; gap: .45rem; overflow-x: auto; margin-block: .7rem; }
+.pair, .edges button { display: flex; align-items: center; min-height: 44px; font-size: .88rem; color: var(--primary); }
+.edges { display: flex; align-items: center; gap: .75rem; margin-top: .25rem; }
+.edges span { color: var(--text-muted); font-size: .9rem; }
+.edges select { flex: 1; min-width: 0; min-height: 44px; padding: 0 .45rem; color: var(--text); background: var(--bg-surface-2); border: 1px solid var(--border); border-radius: .6rem; }
+.edges button { background: none; border: 0; padding: 0; white-space: nowrap; flex: none; }
+.neighbours { display: flex; gap: .45rem; overflow-x: auto; margin-top: .7rem; }
 .neighbours button { flex: none; font-size: .86rem; }
 .progress { position: absolute; top: .65rem; left: .65rem; border-radius: .6rem; padding: .5rem; pointer-events: none; background: var(--bg-surface); }
 h1, h2, h3, p { margin: 0; }
