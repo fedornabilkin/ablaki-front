@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useAtlasSpace } from '../src/components/pages/world/useAtlasSpace';
 import { above, address, atlasOrigin, atlasSpace, atPivot, blend, childAt, inLayer, layerView, levelBounds, placeTile, tileAddress, visibleBlocks } from '../src/entities/world/atlasSpace';
-import { atlasTile, sharedEdge } from '../src/entities/world/campAtlas';
-import { buildMapScene, plotAt, plotCenter, plotPaths, zoomView } from '../src/entities/world/mapScene';
+import { atlasTile, drawAtlas, localPoint, scenePoint, shareSide, sharedEdge, tileAt } from '../src/entities/world/campAtlas';
+import { buildMapScene, plotAt, plotCenter, plotPaths, rowHeight, spacing, zoomView } from '../src/entities/world/mapScene';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 
 const map = { x: -2, y: -2, width: 5, height: 5 };
@@ -30,6 +30,68 @@ function viewAt({ x, y }: { x: number; y: number }) {
   const center = plotCenter(grid, { x, y });
   return { x: center.x - 600, y: center.y - 400, width: 1200, height: 800 };
 }
+
+describe('neighbouring camps in world coordinates', () => {
+  const path = [...branch, city];
+  const camp = (id: number, x: number, y: number) => ({
+    ...node(id, 'PLOT', city.id, x, y), details: { plot_kind: 'campsite' },
+  });
+  const a = camp(20, 0, 0);
+  const first = placeTile(tile([...path, a]));
+
+  it.each([[1, 0], [-1, 0], [0, 1], [0, -1]])('joins all five plots towards (%i, %i) without moving the originals', (dx, dy) => {
+    const b = camp(21, dx, dy);
+    const shed = node(22, 'BUILDING', b.id, -2 * dx, -2 * dy);
+    const source = tile([...path, b], [shed]);
+    source.map.equipment_cells = [{ x: 1, y: 1, item_id: 7 }];
+    const before = structuredClone(source);
+    const second = placeTile(source);
+    const pair = [first, second];
+    const drawing = drawAtlas(pair, bounds);
+    const layer = { ...grid, regions: pair.map(t => t.bounds) };
+    const center = plotCenter(layer, { x: first.offset.x + 2.5 * dx, y: first.offset.y + 2.5 * dy });
+    const view = { x: center.x - 8 * spacing, y: center.y - 8 * rowHeight, width: 16 * spacing, height: 16 * rowHeight };
+    const cells = plotPaths(layer, view, { x: 0, y: 0 }).cells;
+    expect(cells).toHaveLength(50);
+    expect(new Set(cells.map(p => p.cell.x + ',' + p.cell.y)).size).toBe(50);
+    expect(new Set(cells.map(p => p.cell.x)).size).toBe(dx ? 10 : 5);
+    expect(new Set(cells.map(p => p.cell.y)).size).toBe(dy ? 10 : 5);
+    for (const { cell } of cells) {
+      const owner = tileAt(pair, cell)!;
+      expect(tileAt([second, first], cell)).toBe(owner);
+      expect(tileAddress(cell, space.entry)).toEqual(address(owner.page.navigation!.breadcrumbs));
+      expect(scenePoint(owner, localPoint(owner, cell))).toEqual(cell);
+      expect(plotAt(layer, plotCenter(layer, cell))).toEqual(cell);
+    }
+
+    expect(shareSide(a, b)).toBe(true);
+    const edge = sharedEdge(first, second)!;
+    expect(sharedEdge(second, first)).toEqual(edge);
+    expect(edge).toEqual([
+      { x: first.offset.x + (dx > 0 ? 3 : -2), y: first.offset.y + (dy > 0 ? 3 : -2) },
+      { x: first.offset.x + (dx < 0 ? -2 : 3), y: first.offset.y + (dy < 0 ? -2 : 3) },
+    ]);
+    const across = (normal: number, along: number) => dx ? { x: normal * dx, y: along } : { x: along, y: normal * dy };
+    for (let i = -2; i <= 2; ++i) {
+      const p = scenePoint(first, across(2, i)), q = scenePoint(second, across(-2, i));
+      expect(q).toEqual({ x: p.x + dx, y: p.y + dy });
+      // An exact hit on the shared edge belongs to the positive side.
+      const middle = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+      expect(plotAt(layer, plotCenter(layer, middle))).toEqual(dx + dy > 0 ? q : p);
+    }
+    expect(drawing.items[0].coordinates).toEqual(scenePoint(first, across(3, 0)));
+    expect(localPoint(second, drawing.equipment_cells![0])).toEqual({ x: 1, y: 1 });
+    expect(source).toEqual(before);
+  });
+
+  it.each([[1, 1], [-1, 1], [1, -1], [-1, -1]])('does not turn a shared corner (%i, %i) into a side', (x, y) => {
+    const diagonal = camp(23, x, y);
+    const other = placeTile(tile([...path, diagonal]));
+    expect(shareSide(a, diagonal)).toBe(false);
+    expect(sharedEdge(first, other)).toBeUndefined();
+    expect(sharedEdge(other, first)).toBeUndefined();
+  });
+});
 
 describe('continuous camera', () => {
   it('carries signed coordinates across the last cell of one city to the first in the next', () => {

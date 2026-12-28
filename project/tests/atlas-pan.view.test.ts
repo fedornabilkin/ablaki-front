@@ -1,0 +1,138 @@
+import { reactive } from 'vue';
+import { afterEach, expect, it, vi } from 'vitest';
+import WorldAtlas from '../src/components/pages/world/WorldAtlas.vue';
+import { rowHeight, spacing } from '../src/entities/world/mapScene';
+import type { WorldNode, WorldScreen } from '../src/entities/world/types';
+import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
+
+const mocks = vi.hoisted(() => ({ auth: null as any, read: vi.fn(), templates: vi.fn() }));
+vi.mock('vuex', () => ({ useStore: () => mocks.auth }));
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ params: { id: '8' }, fullPath: '/world/atlas/8' }), useRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock('../src/services/api/world', () => ({ loadWorldScreen: mocks.read, worldError: () => 'Ошибка' }));
+vi.mock('../src/services/api/simpleWorld', () => ({ templates: mocks.templates }));
+vi.mock('../src/hooks/useWorldPresence', () => ({
+  useWorldPresence: () => ({ counts: { value: {} }, enabled: { value: false } }),
+}));
+vi.mock('../src/components/pages/world/WorldHeroFinances.vue', () => ({ __esModule: true, default: { render: () => null } }));
+vi.mock('../src/components/pages/world/AtlasChronicle.vue', () => ({ __esModule: true, default: { render: () => null } }));
+// Drive real atlas viewport events without depending on browser pointer capture.
+vi.mock('../src/components/pages/world/WorldMapBoard.vue', async () => {
+  const { h } = await import('vue');
+  return { default: {
+    inheritAttrs: false,
+    props: ['viewport', 'selection', 'selectedNode', 'selectMarker', 'clearSelection', 'choose', 'map'],
+    methods: { frameAt() {} },
+    render(this: any) { return h('div', { class: 'probe', ...this.$props }); },
+  } };
+});
+clientView(WorldAtlas, 'components/pages/world/WorldAtlas.vue');
+afterEach(() => vi.resetAllMocks());
+
+const bounds = { x: -2, y: -2, width: 5, height: 5 };
+function make(id: number, type: WorldNode['type'], parent_id: number | null, label: string, x = 0) {
+  return { id, type, parent_id, label, coordinates: { x, y: 0 }, map: bounds, root_id: 1, status: 'active',
+    details: { plot_kind: 'campsite' }, owned_by_me: id === 8, has_finances: true,
+    permissions: { storage: id === 8, manage: id === 8 }, actions: [{ code: 'build', allowed: id === 8, reasons: [] }],
+  } as WorldNode;
+}
+const city = make(4, 'SETTLEMENT', 3, 'Город');
+const path = [make(1, 'WORLD', null, 'Мир'), make(2, 'COUNTRY', 1, 'Страна'), make(3, 'REGION', 2, 'Регион'), city];
+const home = make(8, 'PLOT', 4, 'Сосны'), other = make(9, 'PLOT', 4, 'Ручей', 1);
+const shop = { ...make(10, 'BUILDING', 8, 'Моя стройка'), status: 'paused' };
+function screen(node: WorldNode, items: WorldNode[]): WorldScreen {
+  return { navigation: { node, breadcrumbs: node === city ? path : [...path, node] },
+    capabilities: { world_write: true, storage_v2: true }, camps: [],
+    map: { bounds, node_id: node.id, items, cells: [{ x: 1, y: 0, state: 'open' }] },
+  } as WorldScreen;
+}
+async function mount(allowed = true, writable = true) {
+  mocks.auth = reactive({ state: { auth: { revision: 1 } }, getters: { 'auth/user': { id: 12 } } });
+  mocks.read.mockImplementation(async (id: number) => {
+    if (id === 8) {
+      const page = screen({ ...home, actions: [{ code: 'build', allowed, reasons: [] }] }, [shop]);
+      page.capabilities!.world_write = writable;
+      return page;
+    }
+    if (id === 9) return screen(other, []);
+    if (id === 4) return screen(city, [home, other]);
+    throw new Error('unavailable');
+  });
+  const { root, app } = mountView(WorldAtlas);
+  const board = () => findView(root, n => n.props.class === 'probe')!.props;
+  const pan = async (x: number) => {
+    board().viewport({ track: true, zoom: 1, view: {
+      x: (x + .5) * spacing - 480, y: (x + .5) * rowHeight - 300, width: 960, height: 600,
+    } });
+    await flushView();
+  };
+  await flushView();
+  await pan(0);
+  const tools = async (label: string) => {
+    findView(root, n => n.props['aria-label'] === label)!.props.onClick();
+    await flushView();
+    return findView(root, n => n.tag === 'a' && n.props.to?.includes?.('#'))?.props.to;
+  };
+  return { app, board, root, pan, tools };
+}
+
+it('keeps the scene mark but switches card, budget, build and storage controls at a seam and a vacant tile', async () => {
+  const { app, board, root, pan, tools } = await mount();
+  board().selectMarker(shop);
+  await flushView();
+  expect(viewText(root)).toContain('К строительству');
+  expect(await tools('Постройки')).toBe('/world/nodes/8#build');
+  expect(await tools('Предметы')).toBe('/world/nodes/8#items');
+  await pan(5);
+  expect(board().selectedNode?.id).toBe(shop.id);
+  expect(board().selection).toEqual([{ x: 0, y: 0 }]);
+  expect(viewText(root)).toContain('Ручей');
+  expect(viewText(root)).not.toMatch(/Моя стройка|К строительству|Бюджет/);
+  expect(await tools('Постройки')).toBeUndefined();
+  expect(await tools('Предметы')).toBeUndefined();
+  await pan(10);
+  expect(viewText(root)).toContain('Нет открытого объекта');
+  expect(viewText(root)).not.toMatch(/Моя стройка|К строительству|Бюджет/);
+  await pan(0);
+  expect(viewText(root)).toContain('Моя стройка');
+  expect(viewText(root)).toContain('К строительству');
+  expect(viewText(root)).toContain('Бюджет');
+  await pan(5);
+  board().clearSelection();
+  await pan(0);
+  expect(board().selection).toEqual([]);
+  expect(viewText(root)).not.toContain('К строительству');
+  app.unmount();
+});
+
+it('forgets land selection across the seam and an object mark after a session change', async () => {
+  const { app, board, pan } = await mount();
+  await pan(5);
+  board().choose({ x: 6, y: 0 });
+  await flushView();
+  expect(board().selection).toHaveLength(1);
+  await pan(0);
+  expect(board().selection).toEqual([]);
+  expect(mocks.templates).not.toHaveBeenCalled();
+  board().selectMarker(shop);
+  await pan(5);
+  expect(board().selectedNode?.id).toBe(shop.id);
+  mocks.auth.state.auth.revision++;
+  await flushView();
+  expect(board().selectedNode).toBeUndefined();
+  expect(board().selection).toEqual([]);
+  app.unmount();
+});
+
+it.each([[false, true], [true, false]])('does not infer building access from ownership alone (build %s, write %s)', async (allowed, writable) => {
+  const { app, board, pan, tools } = await mount(allowed, writable);
+  await pan(5);
+  await pan(0);
+  expect(await tools('Постройки')).toBeUndefined();
+  expect(await tools('Предметы')).toBe('/world/nodes/8#items');
+  board().choose({ x: 1, y: 0 });
+  await flushView();
+  expect(mocks.templates).not.toHaveBeenCalled();
+  app.unmount();
+});

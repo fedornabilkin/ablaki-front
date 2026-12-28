@@ -150,6 +150,11 @@ function frameAt(pivot?: MapPoint) {
   cameraZoom.value = 1;
   pan.value?.frameAt(target.value, pivot);
 }
+function recenter() {
+  const tile = point.value && props.tiles && tileAt(props.tiles, point.value);
+  if (tile) props.focusTile?.(tile.node.id);
+  pan.value?.center();
+}
 defineExpose({ locate, frameAt });
 function marker(id: number, mode: MapPick) {
   const node = props.map.items.find(n => n.id === id);
@@ -201,7 +206,7 @@ function keys(e: KeyboardEvent) {
             :inert="!d.interactive" :aria-hidden="!d.interactive" @choose="marker" @plot="choose")
         world-map-scene(v-else :overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
       template(#navigation)
-        button.recenter(v-if="overview" @click="pan?.center()" title="Центр карты" aria-label="Показать выбор на карте")
+        button.recenter(v-if="overview" @click="recenter" title="Центр карты" aria-label="Показать выбор на карте")
           font-awesome-icon(icon="crosshairs" aria-hidden="true")
         .line.locate(v-else)
           button.sq(aria-label="Предыдущий объект" :disabled="scene.entries.length < 2" @click="step(-1)")
