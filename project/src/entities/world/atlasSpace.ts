@@ -9,6 +9,7 @@ export interface AtlasSpace {
   root: WorldNode;
   entry: number;
   last: number;
+  depthLimit?: number;
   inset: number;
   minZoom: number;
   maxZoom: number;
@@ -81,7 +82,7 @@ export function atlasSpace(path: WorldNode[]): AtlasSpace | undefined {
 
 // Both drawings occupy exactly the same physical rectangle at the crossover.
 export function blend(space: AtlasSpace, zoom: number) {
-  const depth = Math.max(0, Math.min(space.last, space.entry + Math.log(zoom) / Math.log(5)));
+  const depth = Math.max(0, Math.min(space.depthLimit ?? space.last, space.entry + Math.log(zoom) / Math.log(5)));
   const low = Math.floor(depth);
   const t = Math.max(0, Math.min(1, (depth - low - .30) / .40));
   const mix = t * t * (3 - 2 * t);

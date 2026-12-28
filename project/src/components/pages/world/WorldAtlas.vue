@@ -60,7 +60,7 @@ const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
 const construction = computed(() => build.value?.stage === 'placed' || build.value?.stage === 'building');
 const canOpen = computed(() => {
   const target = selected.value ?? node.value;
-  return target && accessible(target) && !target.actions?.some(a => a.code === 'open' && !a.allowed);
+  return target && accessible(target);
 });
 const canManageBuild = computed(() => construction.value && canOpen.value && owner.value > 0 && screen.value?.capabilities?.world_write);
 const buildOpen = ref(false);

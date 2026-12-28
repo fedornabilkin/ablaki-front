@@ -29,7 +29,9 @@ describe('navigation on a server map', () => {
   });
   it('does not navigate on stale, archived or locked data', () => {
     expect(zoomTarget(node, { ...map, node_id: 14 }, 2, 1, cell)).toBeUndefined();
-    for (const n of [{ ...building, status: 'archived' }, { ...building, parent_id: 20 }, { ...building, type: 'BED' as const, details: { unlocked: false } }]) {
+    for (const n of [{ ...building, status: 'archived' }, { ...building, parent_id: 20 },
+      { ...building, actions: [{ code: 'open', allowed: false, reasons: [] }] },
+      { ...building, type: 'BED' as const, details: { unlocked: false } }]) {
       expect(zoomTarget(node, { ...map, items: [n] }, 2, 1, cell)).toBeUndefined();
     }
   });
