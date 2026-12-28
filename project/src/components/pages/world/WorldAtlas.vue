@@ -66,13 +66,16 @@ function manageBuild() {
 }
 function returnToMap() {
   void closeBuild();
+  scrollMapIntoView();
+}
+function scrollMapIntoView(force = false) {
   void nextTick(() => {
     const area = mapArea.value;
     if (!area) return;
     // On a small phone the card may have pushed the whole map out of sight.
     // Scroll the page, without asking the camera to centre or change its zoom.
     const rect = area.getBoundingClientRect();
-    if (rect.bottom < rect.height / 2 || rect.top > window.innerHeight - rect.height / 2) {
+    if (force || rect.bottom < rect.height / 2 || rect.top > window.innerHeight - rect.height / 2) {
       area.scrollIntoView({ block: 'center' });
     }
   });
@@ -428,7 +431,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           router-link.atlas-action.primary(v-if="!canManageBuild && canOpen" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
           button(v-if="selected && canOpen" @click="open(selected)") Приблизить
-        atlas-chronicle(v-if="owner && !gap" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision")
+        atlas-chronicle(v-if="owner && !gap" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)")
     app-dialog(v-if="buildOpen && focus && canManageBuild" :show="true" icon="hammer" :title="focus.label" @update:show="!$event && closeBuild()")
       world-build-panel(:key="focus.id" embedded :node-id="focus.id" :revision="focus.revision" :session="auth.state.auth.revision" :owner="owner" @changed="buildChanged = true")
         p Здесь сейчас нет доступной стройки.
