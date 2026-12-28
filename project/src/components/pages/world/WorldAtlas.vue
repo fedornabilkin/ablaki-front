@@ -5,6 +5,8 @@ import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
 import { atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, shareSide, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { useAtlas } from './useAtlas';
+import { useWorldPresence } from '@/hooks/useWorldPresence';
+import { faLocationDot } from '@fortawesome/free-solid-svg-icons';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
 import { deposit, landNames, unknownNames } from '@/entities/world/landscape';
@@ -15,7 +17,7 @@ import WorldMapBoard from './WorldMapBoard.vue';
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
 const route = useRoute(), router = useRouter(), auth = useStore();
-const { tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
+const { tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport, neighbourInfo, status, searching, otherPair, prepare, show, reset, read } = useAtlas();
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
@@ -48,6 +50,24 @@ const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => map.value?.cells.find(c => cell.value && same(c, cell.value))?.state);
 const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
+// Keep one subscription per entry, independent of pan, zoom and neighbour prefetch.
+const anchor = ref<number | null>(null);
+const presence = useWorldPresence(computed(() => owner.value ? anchor.value : null),
+  computed(() => auth.state.auth.revision), { readOnly: true });
+const location = computed(() => presence.enabled.value ? presence.current.value : null);
+const here = (n: WorldNode) => location.value ? location.value.node_id === n.id : n.is_here;
+const count = computed(() => node.value && (presence.counts.value[node.value.id] ?? node.value.presence_count));
+const remote = computed(() => {
+  const pos = location.value;
+  if (!pos || (!gap.value && pos.node_id === node.value?.id)) return;
+  if (pos.journey) {
+    const target = pos.journey.target_node_name?.trim();
+    return { label: target ? 'В пути · ' + target : 'В пути' };
+  }
+  if (!pos.node_id) return;
+  const name = pos.node_name?.trim();
+  return name ? { label: 'Персонаж · ' + name, name, id: pos.node_id } : { label: 'Персонаж в другом месте' };
+});
 const canSettle = computed(() => !!owner.value && screen.value?.capabilities?.world_write && map.value?.terrain &&
   node.value?.type === 'SETTLEMENT' && node.value.status === 'active' && node.value.visibility === 'public' &&
   cell.value && !occupied(selection.value[0]) && state.value !== 'discovered' && !screen.value.camps?.some(c => c.mine));
@@ -150,7 +170,7 @@ async function load(refresh = false) {
   const previous = transition;
   transition = undefined;
   const current = refresh && node.value?.id;
-  if (refresh) { reset(); clear(); }
+  if (refresh) { anchor.value = null; reset(); clear(); }
   loading.value = true; error.value = '';
   try {
     const id = current || (route.params.id ? Number(route.params.id) : null);
@@ -172,6 +192,7 @@ async function load(refresh = false) {
     const edge = route.query?.edge;
     requestedEdge = typeof edge === 'string' && /^[1-9]\d*$/.test(edge) ? Number(edge) : undefined;
     show(tile);
+    anchor.value = tile.node.id;
     const arrival = previous?.to === tile.node.id ? previous : undefined;
     const returning = arrival && tile.map.items.find(n => n.id === arrival.from);
     if (returning) select(returning);
@@ -182,6 +203,7 @@ async function load(refresh = false) {
 }
 watch(() => auth.state.auth.revision, () => {
   transition = undefined;
+  anchor.value = null;
   reset();
   clear();
   void load();
@@ -248,13 +270,21 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
     header.heading
       .identity
         h1(:title="title") {{ title }}
-        span.here(v-if="!gap && node.is_here")
-          font-awesome-icon(icon="crosshairs" aria-hidden="true")
+        span.here(v-if="!gap && here(node)")
+          font-awesome-icon(:icon="faLocationDot" aria-hidden="true")
           | Вы здесь
+        button.away(v-else-if="remote?.id" type="button" :disabled="loading" :title="remote.label + ' · Показать на карте'" :aria-label="remote.label + '. Показать на карте'" @click="visit(remote.id)")
+          font-awesome-icon(:icon="faLocationDot" aria-hidden="true")
+          span
+            b Персонаж · 
+            | {{ remote.name }}
+        span.away(v-else-if="remote" :title="remote.label")
+          font-awesome-icon(:icon="location?.journey ? 'clock' : 'eye'" aria-hidden="true")
+          span {{ remote.label }}
       .facts(v-if="!gap && owner")
-        button.occupants(v-if="node.presence_count !== undefined" aria-haspopup="dialog" title="Персонажи в объекте и его ветке" @click="people = true")
+        button.occupants(v-if="count !== undefined" aria-haspopup="dialog" title="Персонажи в объекте и его ветке" @click="people = true")
           font-awesome-icon(icon="users" aria-hidden="true")
-          | {{ players(node.presence_count) }}
+          | {{ players(count) }}
         world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
         .budget(v-if="node.has_finances !== false && node.permissions?.storage && (node.permissions.manage || node.permissions.administer)")
           span Бюджет
@@ -291,7 +321,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             router-link(v-if="node.permissions?.storage && screen.capabilities?.storage_v2" :to="'/world/nodes/' + node.id + '#items'") Управление предметами →
         .viewport(@pointerdown.capture="closeTools" @wheel.capture="closeTools")
           span.level(:title="mapTitle") {{ 'Уровень ' + (level + 1) }}
-          world-map-board(:key="space?.entry" ref="board" overview single :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
+          world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="selection" :selected-node="selected" :can-add="false"
             :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading" role="status") Загружаем карту…
@@ -309,6 +339,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               button(@click="load(true); closeTools()")
                 font-awesome-icon(icon="rotate")
                 | Обновить карту
+            p(v-if="neighbourInfo && !gap && !adjoining.length") {{ neighbourInfo }}
             .neighbours(v-if="tiles.length > 1" role="group" aria-label="Объекты на общей карте")
               button(v-for="t in tiles" :key="t.node.id" :aria-pressed="!gap && t.node.id === node.id" @click="centre(t); closeTools()")
                 font-awesome-icon(v-if="t !== active" icon="arrow-right" aria-hidden="true" :style="{ transform: direction(t) }")
@@ -329,7 +360,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             font-awesome-icon(:icon="build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
           h2 {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
-          p(v-if="selected && !build") {{ selected.is_here ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
+          p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell && !build") Объектов на карте · {{ map.items.length }}. Выберите объект или участок. Осмотр не перемещает персонажа.
           p.land-info(v-if="resource") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
@@ -371,6 +402,15 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .identity { min-width: 0; flex: 1; flex-wrap: nowrap; }
 .identity h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .here { white-space: nowrap; }
+.identity .away { display: inline-flex; gap: .45rem; align-items: center; max-width: 46%; min-width: 0; min-height: 2rem; padding: 0; flex: none; font-weight: 650; color: var(--text-muted); background: transparent; border: 0; }
+.away svg { color: var(--primary); }
+.away span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.identity button.away:hover { color: var(--primary); }
+@media (max-width: 39rem) {
+  .identity .away { font-size: .82rem; max-width: 45%; }
+  .identity .away b { display: none; }
+  .identity button.away span::before { content: 'Вы · '; }
+}
 .trail button { flex-shrink: 0; }
 .trail button, .facts button { padding: 0; background: none; border: 0; min-height: 1.7rem; }
 .trail button { font-size: .9rem; color: var(--text-muted); }

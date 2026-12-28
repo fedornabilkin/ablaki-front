@@ -6,7 +6,7 @@ import { subscribeSocket } from '@/services/worldSocket';
 
 type WorkBlockHandler = (resume: () => Promise<void>) => Promise<boolean>;
 
-export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { enter?: boolean; onWorkBlocked?: WorkBlockHandler } = {}) {
+export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { readOnly?: boolean; enter?: boolean; onWorkBlocked?: WorkBlockHandler } = {}) {
   const enabled = ref(false), groundEnabled = ref(false), counts = ref<Record<number, number>>({}), current = ref<CharacterLocation | null>(null);
   const destination = ref<Destination | null>(null), serverTime = ref<number>(), busy = ref(false);
   const commandError = ref(''), readError = ref('');
@@ -35,7 +35,7 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
       return true;
     }
     depart = async () => {
-      if (busy.value || !enabled.value || !current.value || !destination.value) return;
+      if (options.readOnly || busy.value || !enabled.value || !current.value || !destination.value) return;
       busy.value = true; commandError.value = '';
       sequence++;
       try {
@@ -66,7 +66,8 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
         // Old API versions moved the player on navigation. Timed routes require an explicit departure.
         const legacyEntry = entering && !state.destination;
         entering = false;
-        if (state.enabled && (legacyEntry || state.current.node_id === id || state.current.journey?.target_node_id === id)) {
+        // The atlas follows presence while browsing. Even a heartbeat is a write.
+        if (!options.readOnly && state.enabled && (legacyEntry || state.current.node_id === id || state.current.journey?.target_node_id === id)) {
           await visitNode(id!, state.current.revision, !legacyEntry, signal);
           if (token !== generation || request !== sequence) return;
           const fresh = await loadPresence(id!, signal);
