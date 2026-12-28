@@ -7,7 +7,10 @@ import PanMap from '../src/components/pages/world/PanMap.vue';
 import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 
-const mocks = vi.hoisted(() => ({ route: null as any, auth: null as any, read: vi.fn() }));
+const mocks = vi.hoisted(() => ({ route: null as any, auth: null as any, read: vi.fn(), position: null as any }));
+vi.mock('../src/hooks/useWorldPresence', () => ({
+  useWorldPresence: () => ({ counts: { value: {} }, enabled: { value: true }, get current() { return mocks.position; } }),
+}));
 vi.mock('vue-router', () => ({ useRoute: () => mocks.route, useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('vuex', () => ({ useStore: () => mocks.auth }));
 vi.mock('../src/services/api/world', () => ({ loadWorldScreen: mocks.read, worldError: () => 'Ошибка' }));
@@ -29,6 +32,7 @@ function page(node: WorldNode, items: WorldNode[] = []) {
 function mount() {
   const delayed = Promise.withResolvers<WorldScreen>();
   mocks.route = reactive({ fullPath: '/world/atlas/8', params: { id: '8' } });
+  mocks.position = reactive({ value: null });
   mocks.auth = reactive({ state: { auth: { revision: 1 } } });
   mocks.read.mockImplementation(async (id: number) => {
     if (mocks.auth.state.auth.revision !== 1) return page(city);
@@ -129,5 +133,35 @@ it('ignores a foreign edge ID in a link and only exposes validated neighbours', 
   await flushView();
   expect(viewText(root)).toContain('Показать границу');
   expect(mocks.read.mock.calls.map(args => args[0])).toEqual([8, 4, 9]);
+  app.unmount();
+});
+
+it('takes the character location from presence and returns the camera without moving the player', async () => {
+  const { root, delayed, app, pane } = mount();
+  delayed.resolve(page(neighbour));
+  await flushView();
+  const camera = pane();
+  const badge = () => findView(root, n => n.tag === 'button' && n.props.class === 'away');
+  const header = () => viewText(findView(root, n => n.props.class === 'identity')!);
+  mocks.position.value = { node_id: 9, node_name: 'Дальняя' };
+  await flushView();
+  expect(header()).toContain('Лесная');
+  expect(header()).not.toContain('Вы здесь');
+  expect(badge()?.props['aria-label']).toContain('Дальняя');
+  vi.stubGlobal('window', { innerHeight: 900 });
+  badge()!.props.onClick();
+  await flushView();
+  expect(pane()).toBe(camera);
+  expect(header()).toContain('Дальняя');
+  expect(header()).toContain('Вы здесь');
+  expect(badge()).toBeUndefined();
+  mocks.position.value = { node_id: null, journey: { target_node_name: 'Город' } };
+  await flushView();
+  expect(header()).toContain('В пути');
+  expect(header()).not.toContain('Вы здесь');
+  mocks.position.value = { node_id: 56789 };
+  await flushView();
+  expect(badge()).toBeUndefined();
+  expect(header()).not.toContain('56789');
   app.unmount();
 });

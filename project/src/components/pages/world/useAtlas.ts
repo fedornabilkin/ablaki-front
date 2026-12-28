@@ -20,7 +20,7 @@ export function useAtlas() {
   const active = shallowRef<AtlasTile>();
   const bounds = computed(() => camera.current.value?.bounds ?? (local.value.length ? atlasBounds(local.value[0]) : undefined));
   const sceneMap = computed(() => camera.current.value?.map ?? (local.value.length ? drawAtlas(local.value) : undefined));
-  const status = ref('');
+  const status = ref(''), neighbourInfo = ref('');
   const otherPair = shallowRef<ReturnType<typeof boundaryLink>>();
   const searching = ref(false);
   let container: WorldScreen | undefined;
@@ -38,7 +38,7 @@ export function useAtlas() {
     local.value = [];
     active.value = undefined;
     container = undefined;
-    status.value = '';
+    neighbourInfo.value = status.value = '';
     otherPair.value = undefined;
     searching.value = false;
   }
@@ -57,7 +57,7 @@ export function useAtlas() {
     const nearby = neighbours(tile, container);
     if (nearby.incompatible) status.value = 'Часть карт нельзя соединить. Для общей границы нужны две карты 5 × 5 без пересечений объектов.';
     if (!nearby.incompatible && !nearby.neighbours.length && (camera.space.value || tiles.value.length === 1)) {
-      status.value = campsite(tile.node) ? 'У этой стоянки нет общей стороны с другой доступной стоянкой.'
+      neighbourInfo.value = campsite(tile.node) ? 'У этой стоянки нет общей стороны с другой доступной стоянкой.'
         : 'У этого объекта нет общей стороны с другой доступной картой.';
     }
     if (!nearby.neighbours.length && (camera.space.value || tiles.value.length === 1) && container.navigation && container.map) {
@@ -84,7 +84,7 @@ export function useAtlas() {
   }
   watch(active, tile => {
     if (!tile) return;
-    status.value = '';
+    neighbourInfo.value = status.value = '';
     otherPair.value = undefined;
     searching.value = false;
     if (container?.map?.node_id !== tile.node.parent_id) warmParent(tile);
@@ -97,7 +97,7 @@ export function useAtlas() {
     clearTimeout(intent);
     screens.discardQueue();
     container = undefined;
-    status.value = '';
+    neighbourInfo.value = status.value = '';
     otherPair.value = undefined;
     searching.value = false;
     scheduled.clear();
@@ -132,6 +132,6 @@ export function useAtlas() {
     });
   }
   return { tiles, active, geography: camera.loaded, depth: camera.depth, bounds, sceneMap, gap, context: camera.context, hold: camera.hold, space: camera.space, levels: camera.levels, viewport: camera.viewport,
-    status: computed(() => camera.error.value || (gap.value ? '' : status.value)), searching: computed(() => camera.busy.value || searching.value),
+    neighbourInfo, status: computed(() => camera.error.value || (gap.value ? '' : status.value)), searching: computed(() => camera.busy.value || searching.value),
     otherPair, prepare, show, reset, read: (id: number) => screens.read(id) };
 }

@@ -80,6 +80,25 @@ describe('character presence lifecycle', () => {
     expect(calls.visit.mock.calls[0].slice(0, 3)).toEqual([83, 4, false]);
     expect(result.current.value?.revision).toBe(5);
   });
+  it('only reads in the atlas even at the current object, on arrival and with a legacy API', async () => {
+    const journey = { ...state(null, 2), current: { node_id: null, revision: 2, journey: { target_node_id: 83, arrives_at: 21 } }, serverTime: 20 };
+    calls.load.mockResolvedValueOnce(state(56)).mockResolvedValueOnce(journey)
+      .mockResolvedValue({ ...state(83, 3), destination: { node_id: 83 } });
+    const { result, node } = setup({ readOnly: true });
+    await flush();
+    expect(result.current.value?.node_id).toBe(56);
+    node.value = 84;
+    await flush();
+    expect(result.current.value?.journey?.target_node_id).toBe(83);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(result.current.value?.node_id).toBe(83);
+    await result.go();
+    node.value = 83;
+    await flush();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(calls.visit).not.toHaveBeenCalled();
+  });
+
   it('keeps presence while crafting or storing at the current location without moving', async () => {
     calls.load.mockResolvedValue(state(83, 3)); calls.visit.mockResolvedValue({ node_id: 83, revision: 3 });
     setup({ enter: false }); await flush();
