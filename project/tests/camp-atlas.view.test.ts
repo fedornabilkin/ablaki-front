@@ -48,6 +48,10 @@ it('shows the main map before neighbours and keeps the same camera while the nex
   const camera = pane();
   expect(camera).toBeDefined();
   expect(viewText(root)).toContain('Лесная');
+  expect(viewText(root)).toContain('Уровень');
+  expect(viewText(root)).toContain('Постройки');
+  expect(viewText(root)).not.toContain('Приобретён');
+  expect(findView(root, n => n.tag === 'summary')).toBeDefined();
   expect(viewText(root)).not.toContain('Дальняя');
   expect(mocks.read.mock.calls).toEqual([[8, false, true], [4, false, true], [9, false, true]]);
   mocks.route.params.id = '9';

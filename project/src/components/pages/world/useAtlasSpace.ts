@@ -168,5 +168,5 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     if (frame) frame = { ...frame, track: false };
   }
   function cached(id: number) { return loaded.value.find(t => t.node.id === id)?.page; }
-  return { space, depth, current, levels, start, reset, viewport, error, busy, cached, hold, context };
+  return { space, depth, current, loaded, levels, start, reset, viewport, error, busy, cached, hold, context };
 }

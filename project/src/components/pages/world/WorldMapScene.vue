@@ -17,7 +17,7 @@ import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
 import { localPoint, tileAt } from '@/entities/world/campAtlas';
 import { mapPick, type MapPick } from '@/entities/world/mapSelection';
-import { diamond, landmark, markerDetails, plotAt, plotOutline, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
+import { diamond, landmark, markerDetails, plotAt, plotOutline, plotCenter, plotPaths, rowHeight, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
 const props = defineProps<{ overview?: boolean; depth?: number; markers: Map<string, Marker>; view: View; factor?: number; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
 const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
@@ -35,10 +35,11 @@ const painted = computed(() => props.overview && !!props.board);
 const sheets = { realms, buildings, resources, frames, worn, woodland };
 const loaded = ref<Partial<Record<Sheet | 'grass', boolean>>>({});
 const surface = ref<HTMLCanvasElement>();
+const fallback = ref(typeof Image === 'undefined');
 const art = shallowRef<Awaited<ReturnType<typeof loadLandscape>>>();
 onMounted(() => {
   if (painted.value && typeof Image !== 'undefined') {
-    loadLandscape().then(images => { art.value = images; }).catch(() => { /* Keep the original SVG grid usable offline. */ });
+    loadLandscape().then(images => { art.value = images; }).catch(() => { fallback.value = true; });
   }
 });
 watchEffect(() => {
@@ -48,7 +49,7 @@ watchEffect(() => {
 }, { flush: 'post' });
 const terrain = computed(() => {
   const board = props.board;
-  if (art.value || !painted.value || !board || !paths.value || !board.node) return;
+  if (!fallback.value || props.depth !== undefined || art.value || !painted.value || !board || !paths.value || !board.node) return;
   let grass = '';
   const dressing = [];
   for (const { cell, state, x, y } of paths.value.cells) {
@@ -137,6 +138,9 @@ const markerView = computed(() => {
   const v = view.value;
   return painted.value ? { x: v.x - 80, y: v.y - 60, width: v.width + 160, height: v.height + 160 } : v;
 });
+// A busy neighbour entering the camera must not resize the houses of a small camp.
+const smallCamps = computed(() => new Set(props.depth === 4
+  ? props.board?.tiles?.filter(t => t.map.items.length <= 5).map(t => t.node.id) : []));
 const visible = computed(() => visibleMarkers(props.markers, markerView.value).map(marker => {
   const index = marker.nodes.findIndex(n => n.id === props.selected);
   const board = props.board;
@@ -150,9 +154,10 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const target = index < 0 ? node : marker.nodes[index + 1] ?? marker.nodes[0];
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
-  const dense = props.markers.size > 4;
+  const sparse = !!node.parent_id && smallCamps.value.has(node.parent_id);
+  const dense = !sparse && props.markers.size > 4;
   // Reserve room for the roofs of the next row on tightly built maps.
-  const labelScale = painted.value && dense ? 1.15 : dense ? .6 : .32;
+  const labelScale = painted.value && dense ? .96 : dense ? .6 : .32;
   const overviewLabel = props.overview && (active || props.scale >= labelScale);
   const show = props.overview ? overviewLabel || focused.value === node.id
     : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
@@ -163,11 +168,23 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
     key: marker.x + ':' + marker.y, x, y, node, coordinates, kind, active, target, details, here,
     icon: sceneIcon(node, kind),
     name: node.label + suffix + (stage ? ' · ' + stage.label : '') + (details ? ' · ' + details.description : ''),
-    label, labelWidth, sprite, stage,
+    label, labelWidth, sprite, stage, sparse,
   };
 }));
 // Draw text after all roofs, keeping the hit targets and tab order intact.
-const captions = computed(() => visible.value.filter(m => m.label && m.sprite && loaded.value[m.sprite.sheet]));
+const captions = computed(() => {
+  const markers = visible.value;
+  return markers.flatMap(m => {
+    if (!m.label || !m.sprite || !loaded.value[m.sprite.sheet]) return [];
+    let y = m.y - (m.sparse ? 116 : 92);
+    // Keep a foreground label off the roof of the building behind it.
+    if (m.sparse && markers.some(b => b.x === m.x && b.y === m.y - 2 * rowHeight)) {
+      if (!m.active && markers.some(b => b.x === m.x && b.y === m.y + 2 * rowHeight)) return [];
+      y = m.y + 47 + 10 / props.scale;
+    }
+    return [{ ...m, y }];
+  });
+});
 const usedSheets = computed(() => {
   const used = new Set<Sheet>();
   for (const { sprite } of visible.value) if (sprite) used.add(sprite.sheet);
@@ -247,14 +264,14 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
         font-awesome-icon(icon="coins" x="-9" y="-9" width="18" height="18")
       font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
       text.label(v-if="a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
-  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here } in visible" :key="key"
+  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here, sparse } in visible" :key="key"
     :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active, owned: node.owned_by_me, campsite: details?.home, locked: details?.locked }]" role="button" tabindex="0"
     :data-art="sprite?.sheet" :data-stage="stage?.stage" :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
     title {{ name }}
     template(v-if="sprite && loaded[sprite.sheet]")
       path.sprite-hit(:d="'M0 0' + diamond" fill="transparent")
       ellipse(cx="0" cy="12" rx="60" ry="24" fill="#12150855" pointer-events="none")
-      svg.sprite(x="-74" y="-89" width="148" height="132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
+      svg.sprite(:x="sparse ? -90 : -74" :y="sparse ? -111 : -89" :width="sparse ? 180 : 148" :height="sparse ? 154 : 132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
         use(:href="'#' + prefix + sprite.sheet")
     use(v-else :href="'#' + prefix + icon")
     template(v-if="details")
@@ -274,7 +291,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       text.coordinates(v-if="scale >= 1.2" :y="sprite ? 65 : 54" text-anchor="middle") {{ coordinates.x }}, {{ coordinates.y }}
     text.label(v-if="label && (!sprite || !loaded[sprite.sheet])" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
   g(v-if="painted" aria-hidden="true" pointer-events="none")
-    g.sprite-label(v-for="{ key, x, y, label, labelWidth, active, node } in captions" :key="key" :class="{ active: active || focused === node.id }" :transform="'translate(' + x + ' ' + (y + 41) + ') scale(' + 1 / scale + ')'")
+    g.sprite-label(v-for="{ key, x, y, label, labelWidth, active, node } in captions" :key="key" :class="{ active: active || focused === node.id }" :transform="'translate(' + x + ' ' + y + ') scale(' + 1 / scale + ')'")
       rect(:x="-labelWidth / 2" y="-8" :width="labelWidth" height="19" rx="4")
       text(y="6" text-anchor="middle" :style="{ font }") {{ label }}
   g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
@@ -303,15 +320,16 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .plots .discovered { fill: #142a29; stroke: var(--plot-discovered); }
 .checks { pointer-events: none; fill: var(--primary); }
 .checks path { fill: none; stroke: #19130a; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.shared-edge { fill: none; stroke: var(--primary); stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linecap: round; pointer-events: none; }
+.shared-edge { fill: none; stroke: #ffac35cb; stroke-width: 1.8; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; stroke-linecap: round; pointer-events: none; }
 .landscape .closed, .landscape .unknown, .landscape .open, .landscape .discovered { fill: transparent; }
-.landscape .closed, .landscape .unknown, .landscape .edges { stroke: #b6bdcc40; stroke-width: .8; }
+.landscape .closed, .landscape .unknown, .landscape .edges { stroke: #cfdbb426; stroke-width: .65; }
 .landscape .open { stroke: #ffd8839c; stroke-width: .95; }
 .landscape .discovered { stroke: #56edd5; stroke-width: 1.3; }
 .landscape .blocks { stroke: #ecd29351; stroke-width: .9; stroke-dasharray: 6 6; }
 .purchase { color: #ffcd68; }
 .purchase circle { fill: #17191dee; stroke: #56edd5; stroke-width: 1.5; }
-.camp-border { fill: none; stroke: #f5bc57; stroke-dasharray: 7 5; stroke-width: 1.55; pointer-events: none; vector-effect: non-scaling-stroke; }
+.camp-border { fill: none; stroke: #edbe69b0; stroke-dasharray: 6 6; stroke-width: 1.15; pointer-events: none; vector-effect: non-scaling-stroke; }
+.landscape .selected { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; pointer-events: none; }
 .here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
 .annotation { color: var(--plot-discovered); cursor: pointer; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AtlasTile } from '../src/entities/world/campAtlas';
-import { deposit, edgeShift, landscapeCell } from '../src/entities/world/landscape';
+import { inheritedGround, foliage, deposit, edgeShift, landscapeCell } from '../src/entities/world/landscape';
 import { objectArt } from '../src/entities/world/mapArt';
 import { buildMapScene } from '../src/entities/world/mapScene';
 import type { WorldNode } from '../src/entities/world/types';
@@ -13,6 +13,30 @@ const grid = buildMapScene([], [], bounds).grid;
 const source = { version: 1, tiles: '0123401234012340123401235', survey: [[-2, 0, 100]] };
 
 describe('terrain in the atlas', () => {
+  it('inherits across signed cell addresses and every inner level, preferring the nearest surveyed ancestor', () => {
+    const tile = (d: number, x: number, tiles: string) => ({
+      offset: { x, y: 0 }, page: { navigation: { breadcrumbs: Array(d + 1) } }, map: { terrain: { tiles } },
+    }) as AtlasTile;
+    const geography = [tile(3, 0, '4'.repeat(25)), tile(4, -5, source.tiles)];
+    for (const d of [5, 6, 7]) {
+      const sample = inheritedGround(geography, d), span = 5 ** (d - 4), radius = (span - 1) / 2;
+      for (let x = -radius; x <= radius; x++) {
+        expect(sample({ x: -4 * span + x, y: radius })).toBe(3);
+        expect(sample({ x: -5 * span + x, y: -radius })).toBe(2);
+        expect(sample({ x, y: radius })).toBe(4);
+      }
+    }
+    expect(inheritedGround([], 5)(origin)).toBeUndefined();
+  });
+
+  it('keeps dense forest on the camp fringe, only low props one level down and none deeper', () => {
+    const land = landscapeCell(grid, [], camp, origin, 4, false, 1);
+    expect(land.material).toBe(1);
+    expect([4, 5, 6, 7].map(d => foliage(land, d))).toEqual(['wild', 'small', 'none', 'none']);
+    expect(foliage({ ...land, state: 'open' }, 4)).toBe('sparse');
+    expect(foliage({ ...land, occupied: true }, 5)).toBe('none');
+  });
+
   it('accepts pre-migration maps and limits the dimensions, version, biome and survey coordinates', () => {
     expect(parseTerrain(undefined)).toBeUndefined();
     for (const invalid of [{ version: 2 }, { tiles: source.tiles.slice(1) }, { tiles: '6'.repeat(25) },

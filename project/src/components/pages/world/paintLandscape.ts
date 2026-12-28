@@ -1,9 +1,9 @@
-import { edgeShift, landscapeCell, type LandCell } from '@/entities/world/landscape';
+import { edgeShift, foliage, inheritedGround, landscapeCell, type LandCell } from '@/entities/world/landscape';
 import { plotCenter, rowHeight, spacing, type PlotGrid, type View } from '@/entities/world/mapScene';
 import type { BoardProps } from './WorldMapBoard.vue';
 import ground from '@/assets/world/terrain/biomes.webp';
 import realms from '@/assets/world/objects/realms.webp';
-import woods from '@/assets/world/decoration/woodland.webp';
+import woods from '@/assets/world/decoration/forest-edge.webp';
 
 type Surface = CanvasRenderingContext2D;
 function surface(size: number) {
@@ -12,15 +12,25 @@ function surface(size: number) {
   return tile.getContext('2d')!;
 }
 const side = 96;
+const period = 4 * (side - 1);
+// Cross-fade the last quarter into the beginning instead of reflecting each
+// texture four times inside every diamond. Adjacent patches share an edge.
 function texture(image: HTMLImageElement, index: number) {
-  // A mirrored repeat meets its neighbour on every side, with a small inset to exclude sheet gutters.
-  const g = surface(side);
-  const x = Math.floor(index % 3 * image.width / 3), y = Math.floor(index / 3) * image.height / 3;
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    g.setTransform(sx, 0, 0, sy, side / 2, side / 2);
-    g.drawImage(image, x + 5, y + 5, image.width / 3 - 10, image.height / 3 - 10, 0, 0, side / 2, side / 2);
+  const overlap = 76, size = period + overlap;
+  const g = surface(size);
+  const x = index % 3 * image.width / 3, y = Math.floor(index / 3) * image.height / 3;
+  g.drawImage(image, x + 7, y + 7, image.width / 3 - 14, image.height / 3 - 14, 0, 0, size, size);
+  const source = g.getImageData(0, 0, size, size).data;
+  const out = new Uint8ClampedArray(period * period * 4);
+  for (let j = 0; j < period; j++) for (let i = 0; i < period; i++) {
+    const u = Math.min(1, i / overlap), v = Math.min(1, j / overlap);
+    const pixel = (j * period + i) * 4;
+    for (let k = 0; k < 3; k++) {
+      const row = (r: number) => mix(source[(r * size + (i < overlap ? i + period : i)) * 4 + k], source[(r * size + i) * 4 + k], u);
+      out[pixel + k] = mix(row(j < overlap ? j + period : j), row(j), v);
+    }
   }
-  return g.getImageData(0, 0, side, side).data;
+  return out;
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -31,6 +41,7 @@ function fade(v: number) {
 function transition(a: number, b: number) {
   if (a === b) return -1;
   if (a === 3 || b === 3) return 8;
+  if (![0,4].includes(a) && ![0,4].includes(b)) return -1;
   if (a === 1 || b === 1) return 6;
   if (a === 2 || b === 2 || a === 5 || b === 5) return 7;
   return -1;
@@ -40,12 +51,15 @@ function transition(a: number, b: number) {
 // Edge weights, texture coordinates and noise agree on the adjoining patch.
 function painter(image: HTMLImageElement) {
   const textures = Array.from({ length: 9 }, (_, i) => texture(image, i));
+  // Mature forest uses the meadow floor with a softer moss understory.
+  const floor = textures[4];
+  for (let k = 0; k < floor.length; k++) floor[k] = mix(textures[0][k], floor[k], .29);
   const cache = new Map<string, HTMLCanvasElement>();
   const wave = Array.from({ length: side }, (_, i) => .048 * Math.sin(i * 4 * Math.PI / (side - 1))
     + .024 * Math.sin(i * 10 * Math.PI / (side - 1)) + .01 * Math.sin(i * 22 * Math.PI / (side - 1)));
-  function patch(a: LandCell, b: LandCell, c: LandCell, d: LandCell) {
+  function patch(px: number, py: number, a: LandCell, b: LandCell, c: LandCell, d: LandCell) {
     const top = edgeShift(a, b), bottom = edgeShift(c, d), left = edgeShift(a, c), right = edgeShift(b, d);
-    const key = [a.material,b.material,c.material,d.material,a.light,b.light,c.light,d.light,top,bottom,left,right].join('/');
+    const key = [px, py, a.material, b.material, c.material, d.material, a.light, b.light, c.light, d.light, top, bottom, left, right].join('/');
     const cached = cache.get(key);
     if (cached) return cached;
     const g = surface(side), out = g.createImageData(side, side);
@@ -66,11 +80,12 @@ function painter(image: HTMLImageElement) {
       const east = bd < 0 ? 0 : vertical * x * 1.65;
       const inside = 1 - north - south - west - east;
       const pos = (j * side + i) * 4;
-      for (let k = pos; k < pos + 3; k++) {
+      const sample = (((j + (side - 1) * py) % period) * period + (i + (side - 1) * px) % period) * 4;
+      for (let k = sample; k < sample + 3; k++) {
         const color = mix(mix(A[k], B[k], x), mix(C[k], D[k], x), y);
         const value = inside * color + (north && textures[ab][k] * north) + (south && textures[cd][k] * south)
           + (west && textures[ac][k] * west) + (east && textures[bd][k] * east);
-        out.data[k] = value * light + (1 - light) * (k === pos + 2 ? 26 : 9);
+        out.data[pos + k - sample] = value * light + (1 - light) * (k === sample + 2 ? 23 : 8);
       }
       out.data[pos + 3] = 255;
     }
@@ -115,13 +130,15 @@ export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<Return
   g.beginPath();
   g.rect(bounds.x - .5, bounds.y - .5, bounds.width, bounds.height);
   g.clip();
+  const level = depth ?? Math.max(0, (board.tiles?.[0]?.page.navigation?.breadcrumbs.length ?? 5) - 1);
+  const inherit = inheritedGround(board.geography, level);
   const cells = new Map<string, LandCell>();
   function cell(x: number, y: number) {
     const key = x + ':' + y;
     let land = cells.get(key);
     if (!land) {
       const point = { x, y };
-      land = landscapeCell(grid, board.tiles, board.node, point, depth, !!board.equipment(point) || board.occupied(point));
+      land = landscapeCell(grid, board.tiles, board.node, point, level, !!board.equipment(point) || board.occupied(point), inherit(point));
       cells.set(key, land);
     }
     return land;
@@ -134,14 +151,14 @@ export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<Return
       const x = (col + r) / 2, y = (col - r) / 2;
       if (x < bounds.x - 1 || x >= bounds.x + bounds.width || y < bounds.y - 1 || y >= bounds.y + bounds.height) continue;
       const a = cell(x,y);
-      const patch = images.patch(a, cell(x+1,y), cell(x,y+1), cell(x+1,y+1));
+      const patch = images.patch(x & 3, y & 3, a, cell(x+1,y), cell(x,y+1), cell(x+1,y+1));
       const bleed = Math.min(.09, .7 / (rowHeight * ratio));
       g.drawImage(patch, x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
-      if (x >= bounds.x && y >= bounds.y && !a.occupied) visible.push({ a, x: col * spacing, y: r * rowHeight });
+      if (x >= bounds.x && y >= bounds.y && !a.occupied) visible.push({ a, column: x, row: y, x: col * spacing, y: r * rowHeight });
     }
   }
   g.setTransform(sx, 0, 0, sy, sx * ox, sy * oy);
-  for (const { a, x, y } of visible) {
+  for (const { a, x, y, column, row } of visible) {
     const n = a.seed;
     const dx = (n % 51) - 25, dy = (n >>> 12) % 25 - 12;
     const flip = !!(n & 128);
@@ -158,19 +175,58 @@ export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<Return
       g.restore();
       continue;
     }
-    if (scale < .09 || a.material === 3) continue;
-    g.globalAlpha = Math.sqrt(a.light);
-    if (a.material === 4) {
-      const size = 114 + n % 60;
-      if (n % 3) detail(g, images.sky, 15, x + dx, y + dy - 20, size, size * .87);
-      else detail(g, images.plants, flip ? 12 : 13, x + dx, y + dy - 32, size * .75, size * .85);
-      detail(g, images.plants, 4 + n % 7, x - dx - 23, y + 11, 36, 36);
+    if (scale < .09) continue;
+    const mode = foliage(a, level);
+    if (mode === 'none') continue;
+    const lush = a.material === 0 || a.material === 4;
+    const rock = a.material === 1, water = a.material === 3;
+    const wild = mode === 'wild';
+    g.globalAlpha = wild ? .91 : Math.sqrt(a.light);
+    function plant(index: number, X: number, Y: number, size: number, height = size) {
+      // Sheet rows have slightly different heights. Use the actual transparent gutters.
+      const cuts = [0, 346, 618, 928, 1254];
+      const row = Math.floor(index / 4);
+      const w = images.plants.width / 4;
+      if (flip) { g!.save(); g!.scale(-1, 1); X = -X; }
+      g!.drawImage(images.plants, index % 4 * w + 3, cuts[row] + 1, w - 6, cuts[row+1] - cuts[row] - 3,
+        X - size / 2, Y - height * .74, size, height);
+      if (flip) g!.restore();
+    }
+    if (mode === 'small') {
+      if (n % 4 === 0) continue;
+      const choice = lush ? (n % 5 === 0 ? 15 : [4,6,7][n % 3]) : water ? 14 : rock ? 11 : n % 3 ? 11 : 12;
+      plant(choice, x + dx, y + dy, 19 + n % 20);
+      continue;
+    }
+    if (water) {
+      if (n % 3 === 0) plant(14, x + dx, y + dy, wild ? 77 : 43);
+      continue;
+    }
+    if (!wild) {
+      const size = a.city ? 68 + n % 41 : 24 + n % 21;
+      const choice = lush ? (a.city && a.material === 4 ? n % 3 : [4,6,7,15][n % 4])
+        : rock ? (a.city ? 8 + n % 3 : 11) : n % 2 ? 12 : 11;
+      plant(choice, x + dx, y + dy + 8, size);
+      continue;
+    }
+    // Wild areas are composed back-to-front, with the low fringe in front of
+    // the canopy. None of these props take pointer events or create world items.
+    const size = 115 + n % 49;
+    if (lush) {
+      plant(4, x - dx - 26, y + 10, 112);
+      plant(4 + (n >>> 6) % 4, x + 46, y + 28, 83);
+      const tall = a.material === 4 || n % 4 !== 0;
+      const edge = cell(column - 1, row).light > .7
+        || cell(column, row + 1).light > .7;
+      const h = edge ? 94 + n % 27 : size + 22;
+      plant(tall ? n % 4 : 5, x + dx, y + dy + 25, h * .88, h);
+      if (!edge && n % 3) plant((n >>> 4) % 3, x - 49, y + 34, 86, 108);
+      plant(4 + (n >>> 9) % 4, x - dx + 13, y + 45, 54 + n % 29);
     } else {
-      const size = a.material === 1 ? 32 + n % 55 : a.material === 0 ? 35 + n % 28 : 19 + n % 18;
-      const index = a.material === 1 || a.material === 2 || a.material === 5 ? n % 4 : 4 + n % 8;
-      detail(g, images.plants, index, x + dx, y + dy, size, size);
-      if (a.material === 0 && n % 3 === 0) detail(g, images.plants, 12 + n % 4, x - 43, y - 27, 85, 90);
-      if (n % 3) detail(g, images.plants, a.material === 1 ? 7 : 8 + n % 4, x - dx * 1.5, y - dy, 28, 28);
+      const boulder = rock ? 8 + n % 3 : [12, 13, 11, 12, 13][n % 5];
+      const width = rock ? size : 64 + (n >>> 8) % 87;
+      plant(boulder, x + dx, y + dy + 14, width, width * .82);
+      plant(rock || n % 3 === 0 ? 11 : 12, x - dx - 34, y + dy + 23, 44 + n % 46);
     }
   }
 }
