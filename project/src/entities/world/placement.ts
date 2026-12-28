@@ -1,5 +1,13 @@
 import { occupiesCell, type MapPoint } from './coordinates';
-import type { WorldMapData } from './types';
+import { campsite } from './campAtlas';
+import type { WorldMapData, WorldNode } from './types';
+
+export function canPreviewBuilding(node: WorldNode): boolean {
+  return campsite(node) && node.owned_by_me && node.status === 'active' && node.can_contain_nodes !== false
+    && !!node.actions?.some(a => a.code === 'build' && a.allowed)
+    && !node.actions.some(a => a.code === 'open' && !a.allowed);
+}
+
 export function selectedFreeCell(selection: MapPoint[], map: WorldMapData | null): MapPoint | null {
   if (selection.length !== 1 || !map) return null;
   const point = selection[0];
