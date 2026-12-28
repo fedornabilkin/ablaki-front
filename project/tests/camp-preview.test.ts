@@ -1,31 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import { levels, previewCells, previewPlaces, zoomTarget, type PreviewLevel } from '../src/entities/world/campPreview';
-import { buildMapScene, plotAt, plotCenter } from '../src/entities/world/mapScene';
+import { conflicts, zoomTarget } from '../src/entities/world/mapZoom';
+import type { WorldMapData, WorldNode } from '../src/entities/world/types';
 
-describe('read-only campsite', () => {
-  it('uses the same four sites on distinct open cells in both layouts', () => {
-    const cells = previewCells('camp');
-    const yard = previewPlaces('camp', 'yard'), edge = previewPlaces('camp', 'edge');
-    expect(yard.map(p => p.name)).toEqual(edge.map(p => p.name));
-    for (const places of [yard, edge]) {
-      const coords = places.map(p => p.node.coordinates);
-      expect(new Set(coords.map(p => JSON.stringify(p))).size).toBe(4);
-      for (const p of coords) expect(cells).toContainEqual({ ...p, state: 'open' });
-      const { grid } = buildMapScene(places.map(p => p.node), cells);
-      const hit = plotAt(grid, plotCenter(grid, coords[0]));
-      expect(zoomTarget('camp', places === yard ? 'yard' : 'edge', 1.8, 1, hit)).toBe('shop');
-    }
-    expect(edge[0].node.coordinates).not.toEqual(yard[0].node.coordinates);
+const node = { id: 12, parent_id: 7 } as WorldNode;
+const cell = { x: 1, y: 0 };
+const building = { id: 42, type: 'BUILDING', status: 'active', parent_id: node.id, coordinates: { x: 0, y: 0 },
+  footprint: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 1 }, { x: 0, y: 1 }] } as WorldNode;
+const map: WorldMapData = { node_id: 12, bounds: { x: -2, y: -2, width: 5, height: 5 }, items: [building], cells: [], can_expand: false };
+
+describe('navigation on a server map', () => {
+  it('uses the parent id, zoom direction and an entire building footprint', () => {
+    expect(zoomTarget(node, map, .65, -1)).toBe(7);
+    expect(zoomTarget(node, map, .65, 1)).toBeUndefined();
+    expect(zoomTarget(node, map, 1.8, 1, cell)).toBe(42);
+    expect(zoomTarget(node, map, 1.79, 1, cell)).toBeUndefined();
+    expect(zoomTarget(node, map, 2, 1, { x: 2, y: 0 })).toBeUndefined();
+    expect(zoomTarget(node, map, 2, -1, cell)).toBeUndefined();
+    expect(conflicts(map)).toEqual([]);
   });
-  it('descends only on the zoomed object and uses distinct return thresholds', () => {
-    expect(zoomTarget('camp', 'edge', 2, 1, { x: 0, y: 0 })).toBeUndefined();
-    expect(zoomTarget('camp', 'yard', 1.79, 1, { x: 0, y: 0 })).toBeUndefined();
-    expect(zoomTarget('camp', 'yard', 2, -1, { x: 0, y: 0 })).toBeUndefined();
-    expect(zoomTarget('camp', 'yard', .66, -1)).toBeUndefined();
-    for (const key of Object.keys(levels) as PreviewLevel[]) {
-      const parent = zoomTarget(key, 'yard', .65, -1);
-      expect(parent).toBe(levels[key].parent);
-      if (parent) expect(zoomTarget(parent, 'yard', 2, 1, { x: 0, y: 0 })).toBe(key);
+  it('reports collisions without moving objects or guessing a destination', () => {
+    const other = { ...building, id: 43, coordinates: cell, footprint: null };
+    for (const data of [{ ...map, items: [building, other] }, { ...map, equipment_cells: [cell] }]) {
+      expect(conflicts(data)).toEqual(['1, 0']);
+      expect(zoomTarget(node, data, 2, 1, cell)).toBeUndefined();
+    }
+    expect(conflicts({ ...map, equipment_cells: [{ x: -3, y: 0 }] })).toEqual(['-3, 0']);
+    expect(other.coordinates).toEqual({ x: 1, y: 0 });
+  });
+  it('does not navigate on stale, archived or locked data', () => {
+    expect(zoomTarget(node, { ...map, node_id: 14 }, 2, 1, cell)).toBeUndefined();
+    for (const n of [{ ...building, status: 'archived' }, { ...building, parent_id: 20 }, { ...building, type: 'BED' as const, details: { unlocked: false } }]) {
+      expect(zoomTarget(node, { ...map, items: [n] }, 2, 1, cell)).toBeUndefined();
     }
   });
 });

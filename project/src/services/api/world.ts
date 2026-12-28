@@ -57,32 +57,6 @@ function parseCapabilities(value: unknown): WorldCapabilities {
   if (flags.contract_version !== 1) invalid();
   return { contract_version: 1, schema_ready: boolean(flags.schema_ready), world_read: boolean(flags.world_read), world_write: boolean(flags.world_write), storage_v2: boolean(flags.storage_v2), economy_tick: boolean(flags.economy_tick) };
 }
-// Assign geographic parents only to visible, direct regions of this world.
-// Their physical parent and coordinates continue to drive movement and commands.
-function readCountries(value: unknown, world: WorldTreeNode) {
-  if (value === undefined) return;
-  const codes = new Set<string>();
-  const regions = new Map(world.children.filter(n => n.type === 'REGION').map(n => [n.id, n]));
-  list(value, item => {
-    const row = record(item), code = text(row.code, 64), name = text(row.name, 100).trim();
-    if (world.type !== 'WORLD' || row.type !== 'COUNTRY' || row.parent_id !== world.id ||
-        !/^[a-z0-9][a-z0-9-]*$/.test(code) || !name || codes.has(code)) invalid();
-    codes.add(code);
-    const children = list(row.children, entry => {
-      const child = record(entry);
-      if (child.type !== 'REGION') invalid();
-      return { type: 'REGION' as const, id: integer(child.id, 1) };
-    }, 10000);
-    const country = { type: 'COUNTRY' as const, code, name, parent_id: world.id,
-      children_loaded: boolean(row.children_loaded), children };
-    if (!children.length || (country.children_loaded && !world.children_loaded)) invalid();
-    for (const { id } of children) {
-      const region = regions.get(id) ?? invalid();
-      if (region.country) invalid();
-      region.country = country;
-    }
-  }, 10000);
-}
 export function parseWorldScreen(value: unknown, requestedId: number | null, pathOnly = false): WorldScreen {
   const row = record(value), capabilities = parseCapabilities(row.capabilities);
   if (row.contract_version !== 1 || row.tree_version !== 2) invalid();
@@ -109,12 +83,18 @@ export function parseWorldScreen(value: unknown, requestedId: number | null, pat
     return node;
   }
   const world = parse(row.world, null, 0), selected = byId.get(focus) ?? invalid();
-  readCountries(record(row.world).countries, world);
+  const campIds = new Set<number>();
+  const camps = row.camps === undefined ? undefined : list(row.camps, value => {
+    const entry = record(value), id = integer(entry.id, 1);
+    if (campIds.has(id) || entry.world_id !== world.id) invalid();
+    campIds.add(id);
+    return { id, label: text(entry.label, 120), mine: boolean(entry.mine), npc: boolean(entry.npc) };
+  }, 2);
   const parsedMap = pathOnly ? null : selected.children_loaded && focusMap ? parseFocusMap(focusMap, selected) : invalid();
   const breadcrumbs: WorldTreeNode[] = []; let ancestor: WorldTreeNode | undefined = selected;
   while (ancestor) { breadcrumbs.unshift(ancestor); ancestor = ancestor.parent_id === null ? undefined : byId.get(ancestor.parent_id); }
   const siblings = selected.parent_id === null ? [] : byId.get(selected.parent_id)?.children ?? [];
-  return { contract_version: 1, server_time, capabilities, world, map: parsedMap, navigation: { node: selected, breadcrumbs, parent_id: selected.parent_id,
+  return { contract_version: 1, server_time, capabilities, world, ...(camps ? { camps } : {}), map: parsedMap, navigation: { node: selected, breadcrumbs, parent_id: selected.parent_id,
     siblings: { items: siblings, total: siblings.length, pageSize: Math.max(20, siblings.length), currentPage: 1, pageCount: siblings.length ? 1 : 0 } } };
 }
 export function parseRevisions(value: unknown): Record<string, number> {
@@ -153,9 +133,9 @@ export function parseWorldCommandResult(value: unknown): WorldCommandResult {
     changed_node_ids: list(row.changed_node_ids, value => integer(value, 1), 10000), ...(row.changed_storage_ids === undefined ? {} : { changed_storage_ids: list(row.changed_storage_ids, value => integer(value, 1), 10000) }), ...(row.node === undefined ? {} : { node: parseWorldNode(row.node) }) };
 }
 const url = (path: string) => config.makeApiUrl(`v1/world${path}`);
-export async function loadWorldScreen(id: number | null, pathOnly = false): Promise<WorldScreen> {
+export async function loadWorldScreen(id: number | null, pathOnly = false, atlas = false): Promise<WorldScreen> {
   const path = id === null ? '' : `/nodes/${integer(id, 1)}/navigation`;
-  const response = await readApi(url(path), pathOnly ? { params: { view: 'path' } } : {});
+  const response = await readApi(url(path), pathOnly ? { params: { view: 'path' } } : atlas ? { params: { view: 'atlas' } } : {});
   return parseWorldScreen(response.data, id, pathOnly);
 }
 export async function loadCitySquare(id?: number) {

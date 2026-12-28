@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue';
-import { countryLink, type Country } from '@/entities/world/geography';
 import WorldHero from './WorldHero.vue';
 import WorldObjectNameEditor from './WorldObjectNameEditor.vue';
 import WorldActivityPanel from './WorldActivityPanel.vue';
@@ -203,13 +202,8 @@ const statusIcons: Record<string, string> = { active: 'check-circle', archived: 
 const nodeIcon = computed(() => world.node ? worldMapIcon(world.node) : 'globe');
 const nodeKind = computed(() => world.node ? nodeLabels[world.node.type] : 'Мир');
 const parentName = computed(() => world.breadcrumbs.find(node => node.id === world.node?.parent_id)?.label ?? 'Родительский объект');
-const countries = computed(() => {
-  const result = new Map<string, Country>();
-  if (world.node?.type === 'WORLD' && world.map?.node_id === world.node.id) {
-    for (const { country } of world.map.items) if (country) result.set(country.code, country);
-  }
-  return Array.from(result.values());
-});
+const countries = computed(() => world.node?.type === 'WORLD' && world.map?.node_id === world.node.id
+  ? world.map.items.filter(item => item.type === 'COUNTRY' && item.status !== 'archived') : []);
 const travelLabel = computed(() => world.node?.status === 'constructing' ? parentName.value : world.node?.label ?? '');
 provide(worldTravelKey, { node: presenceNode, label: travelLabel, presence, onWorkBlocked: blockedDeparture });
 const detail = computed(() => world.node?.details ?? {});
@@ -275,12 +269,12 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
   n-alert(closable v-else-if="!world.node" type="info") В этом мире пока нет опубликованных объектов.
   template(v-else)
     n-alert(closable v-if="world.error" type="error" role="alert") {{ world.error }}
-    world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.country ? countryLink(world.node.country) : world.node.parent_id ? nodeLink(world.node.parent_id) : undefined" :parent-label="world.node.country?.name ?? parentName" :aria-label="nodeKind + ': ' + world.node.label")
+    world-hero(:title="world.node.label" :icon="nodeIcon" :parent-to="world.node.parent_id ? nodeLink(world.node.parent_id) : undefined" :parent-label="parentName" :aria-label="nodeKind + ': ' + world.node.label")
       template(#title-action)
         world-object-name-editor(v-if="world.node.owned_by_me && world.capabilities?.world_write" :key="owner + '.' + session + '.' + world.node.id" :node="world.node" :owner="owner" :session="session" @refresh="load(true)" @saved="changed([world.node.id, ...(world.node.parent_id ? [world.node.parent_id] : [])])")
       world-presence-badge(v-if="(presence.counts.value[world.node.id] ?? world.node.presence_count) !== undefined" :count="presence.counts.value[world.node.id] ?? world.node.presence_count ?? 0" :here="isHere" @click="userListOpen = true")
-      router-link(v-if="world.node.type === 'WORLD' || world.node.details.plot_kind === 'campsite'" :to="'/world/atlas/' + world.node.root_id") Атлас стран
-      router-link(v-if="world.node.type === 'WORLD' || world.node.details.plot_kind === 'campsite'" to="/world/camp" target="_blank" rel="noopener") Макет стоянки ↗
+      router-link(:to="'/world/atlas/' + world.node.id") Открыть атлас
+      router-link(to="/world/camp") Стоянки
       span.world-node-reference(:aria-label="`${nodeKind} №${world.node.id}`")
         span.world-node-kind {{ nodeKind }} ·
         | №{{ world.node.id }}
@@ -291,9 +285,9 @@ function changeMode(mode: 'map' | 'build' | 'items') { if (views.value.includes(
         world-page-actions(:node="world.node" @snapshot="progressSnapshot = $event")
         world-node-extensions(slot="header" v-bind="extensionProps" @changed="changed([world.node.id])")
     nav.country-links(v-if="countries.length" aria-label="Страны мира")
-      router-link(v-for="country in countries" :key="country.code" :to="countryLink(country)")
+      router-link(v-for="country in countries" :key="country.id" :to="nodeLink(country.id)")
         font-awesome-icon(icon="flag" aria-hidden="true")
-        |  {{ country.name }}
+        |  {{ country.label }}
     world-presence-users(v-if="userListOpen" :key="world.node.id" :node-id="world.node.id" :label="world.node.label" @close="userListOpen = false")
     p(v-if="world.node.details.inn_capacity") {{ world.node.details.inn_capacity }} мест · {{ Number(world.node.details.inn_price_cr) }} Cr за ночь. Если своей кровати нет, ночью место оплачивается при прибытии.
     world-travel(v-if="presence.destination.value && presence.current.value" :current="presence.current.value" :destination="presence.destination.value" :destination-label="travelLabel" :server-time="presence.serverTime.value" :busy="presence.busy.value" :error="presence.error.value" @go="presence.go")

@@ -58,7 +58,7 @@ const font = '600 12px Inter, system-ui, sans-serif';
 if (metrics) metrics.font = font;
 function caption(name: string, suffix: string) {
   const width = (s: string) => metrics?.measureText(s + suffix).width ?? s.length * 7;
-  const max = spacing * Math.max(1, props.scale) - 12;
+  const max = spacing * Math.max(props.overview ? 1.15 : 1, props.scale) - 12;
   if (width(name) > max) {
     const chars = Array.from(name);
     let lo = 0, hi = chars.length;
@@ -81,12 +81,14 @@ const visible = computed(() => visibleMarkers(props.markers, props.view).map(mar
   const target = index < 0 ? node : marker.nodes[index + 1] ?? marker.nodes[0];
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
-  const overviewLabel = props.overview && (active || props.scale >= (props.grid ? .28 : .2));
-  const show = overviewLabel || props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
+  const dense = props.markers.size > 4;
+  const overviewLabel = props.overview && (active || props.scale >= (dense ? .6 : .32));
+  const show = props.overview ? overviewLabel || focused.value === node.id
+    : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
   const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
     key: marker.x + ':' + marker.y, x, y, node, kind, active, target, details, here,
-    icon: props.overview && (node.country || node.code === 'country') ? 'flag' : sceneIcon(node, kind),
+    icon: sceneIcon(node, kind),
     name: node.label + suffix + (details ? ' · ' + details.description : ''),
     label: show ? caption(node.label, suffix) : null,
   };

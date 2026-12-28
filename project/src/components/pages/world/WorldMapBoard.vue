@@ -8,6 +8,8 @@ export interface BoardProps {
   selection: MapPoint[];
   canAdd: boolean;
   single: boolean;
+  overview?: boolean;
+  navigate?: (id: number, pivot: MapPoint) => void;
   selectedNode?: WorldNode;
   presence?: Record<number, number>;
   locationId?: number | null;
@@ -23,8 +25,9 @@ export interface BoardProps {
 }
 </script>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { plotAt, plotCenter, plotOutline, plotState, buildMapScene, spacing } from '@/entities/world/mapScene';
+import { zoomTarget } from '@/entities/world/mapZoom';
+import { computed, onScopeDispose, ref, watch } from 'vue';
+import { plotAt, plotCenter, plotOutline, plotState, buildMapScene, rowHeight, spacing } from '@/entities/world/mapScene';
 import type { MapPoint } from '@/entities/world/coordinates';
 import type { MapBounds, PlacedWorldItem, WorldMapData, WorldNode } from '@/entities/world/types';
 import type { MapPick } from '@/entities/world/mapSelection';
@@ -32,16 +35,36 @@ import PanMap from './PanMap.vue';
 import WorldMapScene from './WorldMapScene.vue';
 
 const props = defineProps<BoardProps>();
-const scene = computed(() => buildMapScene(props.map.items, props.map.cells, props.bounds));
+const scene = computed(() => {
+  const b = props.bounds;
+  const padded = { x: b.x - 4, y: b.y - 4, width: b.width + 8, height: b.height + 8 };
+  const result = buildMapScene(props.map.items, props.map.cells, props.overview ? padded : b);
+  result.grid.bounds = b;
+  return result;
+});
+let pending: ReturnType<typeof setTimeout> | undefined;
+function cancelZoom() { clearTimeout(pending); }
+watch([() => props.selection, () => props.map, () => props.navigate], cancelZoom);
+onScopeDispose(cancelZoom);
+function magnify(zoom: number, pivot: MapPoint, point: MapPoint, direction: number) {
+  cancelZoom();
+  if (!props.navigate || (!props.overview && (props.single || props.selection.length > 1))) return;
+  const next = zoomTarget(props.node, props.map, zoom, direction, plotAt(scene.value.grid, point));
+  if (next) pending = setTimeout(() => props.navigate?.(next, pivot), 170);
+}
 const pan = ref<InstanceType<typeof PanMap>>();
 const outline = ref<MapPoint[]>([]);
 const point = computed(() => props.selection.at(-1));
 const target = computed(() => point.value ? plotCenter(scene.value.grid, point.value)
+  : props.overview ? plotCenter(scene.value.grid, { x: props.bounds.x + Math.floor(props.bounds.width / 2), y: props.bounds.y + Math.floor(props.bounds.height / 2) })
   : scene.value.first?.marker ?? { x: scene.value.area.width / 2, y: scene.value.area.height / 2 });
 function locate(point: MapPoint) {
-  pan.value?.center(plotCenter(scene.value.grid, point));
+  const pixel = plotCenter(scene.value.grid, point);
+  if (props.overview) pan.value?.locate(pixel);
+  else pan.value?.center(pixel);
 }
-defineExpose({ locate });
+function frameAt(pivot?: MapPoint) { pan.value?.frameAt(target.value, pivot); }
+defineExpose({ locate, frameAt });
 function marker(id: number, mode: MapPick) {
   const node = props.map.items.find(n => n.id === id);
   if (node) props.selectMarker(node, mode);
@@ -82,9 +105,9 @@ function keys(e: KeyboardEvent) {
 <template lang="pug">
 .stage
   section.pane.board(@keydown.capture="keys")
-    pan-map(ref="pan" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="5 * spacing" :area="scene.area" :focus="target" :single="single" @preview="preview" @range="range")
+    pan-map(ref="pan" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="(overview ? 10.6 : 5) * spacing" :fit-height="overview ? 10.6 * rowHeight : undefined" @magnify="magnify" :area="scene.area" :focus="target" :single="single" @preview="preview" @range="range")
       template(#default="{ view, scale }")
-        world-map-scene(:markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
+        world-map-scene(:overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
       template(#navigation)
         .line.locate
           button.sq(aria-label="Предыдущий объект" :disabled="scene.entries.length < 2" @click="step(-1)")
@@ -98,7 +121,7 @@ function keys(e: KeyboardEvent) {
     span.open Приобретён
     span.discovered Исследован
     span.closed Новый
-  .line.selection-tools(v-if="selection.length")
+  .line.selection-tools(v-if="selection.length && !overview")
     button.count(aria-live="polite" title="К действиям с выбранными участками" @click="showActions")
       | Выбрано · {{ selection.length }}
       font-awesome-icon(icon="arrow-down" aria-hidden="true")

@@ -422,36 +422,20 @@ it('hides all finance controls for a terminal node but keeps its items and craft
   expect(() => parseWorldNode({ ...leaf, can_contain_nodes: 'false' })).toThrow('invalid-world-response');
 });
 
-describe('geographic country layer', () => {
-  function atlas() {
+describe('database geography', () => {
+  it('uses the country as the real parent and filters camp links by world', () => {
     const page = nestedScreen();
     page.world.type = 'WORLD';
-    page.world.children[0].type = 'REGION';
-    const country = { type: 'COUNTRY', name: 'Северия', code: 'severia', children_loaded: false,
-      parent_id: 1, children: [{ type: 'REGION', id: 10 }] };
-    return { ...page, world: { ...page.world, countries: [country] } };
-  }
-  it('keeps the physical tree stable and inserts a navigable country in the path', async () => {
-    const { geographicPath } = await import('../src/entities/world/geography');
-    const page = atlas();
-    const screen = parseWorldScreen(page, 10);
-    expect(screen.navigation?.node.parent_id).toBe(1);
-    expect(geographicPath(screen.navigation!.breadcrumbs, true).map(e => e.to)).toEqual([
-      '/world/nodes/1', '/world/atlas/1/severia', undefined,
-    ]);
-    expect(parseWorldScreen(page, 10, true).navigation?.node.country?.name).toBe('Северия');
-    expect(parseWorldScreen(nestedScreen(), 10).navigation?.node.country).toBeUndefined();
-  });
-  it('rejects duplicate, unknown, non-region, cross-world and incomplete references', () => {
-    const page = atlas();
-    const countries = page.world.countries, first = countries[0];
-    for (const change of [{ parent_id: 14 }, { code: '../' }, { children_loaded: true }, { children: [] },
-      { children: [{ type: 'REGION', id: 11 }] }, { children: [{ type: 'REGION', id: 72 }] },
-      { children: [...first.children, ...first.children] }]) {
-      countries[0] = { ...first, ...change };
-      expect(() => parseWorldScreen(page, 10)).toThrow('invalid-world-response');
+    page.world.children[0].type = 'COUNTRY';
+    page.world.children[0].children[0].type = 'REGION';
+    const camp = { world_id: 1, id: 901, label: 'Лагерь', mine: true, npc: false };
+    const screen = parseWorldScreen({ ...page, camps: [camp] }, 10);
+    expect(screen.navigation?.breadcrumbs.map(n => n.type)).toEqual(['WORLD','COUNTRY']);
+    expect(screen.map?.items[0]).toMatchObject({ type: 'REGION', parent_id: 10 });
+    expect(screen.camps?.[0].id).toBe(901);
+    for (const camps of [[camp, camp], [{ ...camp, world_id: 2 }], [{ ...camp, id: -1 }]]) {
+      expect(() => parseWorldScreen({ ...page, camps }, 10)).toThrow('invalid-world-response');
     }
-    countries.splice(0, 1, first, { ...first, code: 'another' });
-    expect(() => parseWorldScreen(page, 10)).toThrow('invalid-world-response');
+    expect(parseWorldScreen(page, 10).camps).toBeUndefined();
   });
 });
