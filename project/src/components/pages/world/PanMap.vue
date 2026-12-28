@@ -3,9 +3,11 @@ import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue
 import type { MapPoint } from '@/entities/world/coordinates';
 import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; fitHeight?: number; single?: boolean }>();
+const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; fitHeight?: number; single?: boolean; trackPointer?: boolean }>();
 const emit = defineEmits<{
-  magnify: [zoom: number, anchor: MapPoint, point: MapPoint, direction: number];
+  magnify: [zoom: number, anchor: MapPoint, point: MapPoint, direction: number, preview: boolean];
+  hover: [point: MapPoint, immediate?: boolean];
+  pan: [point: MapPoint];
   range: [start: MapPoint, end: MapPoint, additive: boolean]; preview: [start?: MapPoint, end?: MapPoint] }>();
 let holdTimer: ReturnType<typeof setTimeout> | undefined;
 let selection: { start: MapPoint; rect: DOMRect; additive: boolean } | undefined;
@@ -71,6 +73,10 @@ function move(x: number, y: number) {
   view = limitView(props.area, { ...view, x, y });
   redraw();
 }
+function dragTo(x: number, y: number) {
+  move(x, y);
+  emit('pan', { x: view.x + view.width / 2, y: view.y + view.height / 2 });
+}
 function center(point: MapPoint = props.focus) {
   move(point.x - view.width / 2, point.y - view.height / 2);
 }
@@ -126,8 +132,13 @@ watch([() => props.area.width, () => props.area.height], () => center());
 // Position a new level at the pointer that selected it. Changing the level
 // is a camera operation and must not trigger another magnification event.
 function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }) {
+  suppressTail = wheelTimer !== undefined;
   clearTimeout(wheelTimer);
   wheelTimer = undefined;
+  if (frame !== undefined) cancelAnimationFrame(frame);
+  frame = undefined;
+  clearTimeout(readoutTimer);
+  readoutTimer = undefined;
   zoom = 1;
   resize();
   move(point.x - pivot.x * view.width, point.y - pivot.y * view.height);
@@ -143,17 +154,26 @@ function setZoom(value: number, point = { x: .5, y: .5 }, origin = { zoom, view,
   view = zoomView(props.area, origin.view, next / origin.zoom, origin.point, point);
   zoom = next;
   redraw();
-  if (direction) emit('magnify', zoom, point,
-    { x: view.x + point.x * view.width, y: view.y + point.y * view.height }, direction);
+  if (direction) {
+    const pixel = { x: view.x + point.x * view.width, y: view.y + point.y * view.height };
+    if (pinch) pinchTarget = { point, pixel, direction };
+    emit('magnify', zoom, point, pixel, direction, !!pinch);
+  }
 }
 function stepZoom(delta: number) {
   clearTimeout(wheelTimer);
   wheelTimer = undefined;
   setZoom(delta ? zoom + delta : 1);
 }
+let lastWheel = 0, lastWheelSign = 0, suppressTail = false;
 function wheel(e: WheelEvent) {
   if (!e.deltaY || e.ctrlKey || e.metaKey || points.size) return;
   e.preventDefault();
+  const tail = suppressTail && e.timeStamp - lastWheel < 140 && Math.sign(e.deltaY) === lastWheelSign;
+  lastWheel = e.timeStamp;
+  lastWheelSign = Math.sign(e.deltaY);
+  if (tail) return;
+  suppressTail = false;
   const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
   const delta = Math.min(300, Math.max(-300, e.deltaY * unit));
   clearTimeout(wheelTimer);
@@ -166,9 +186,11 @@ function measurePinch(rect: DOMRect) {
   const point = anchor((a.x + b.x) / 2, (a.y + b.y) / 2, rect);
   return { point, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
 }
+let pinchTarget: { point: MapPoint; pixel: MapPoint; direction: number } | undefined;
 function beginPinch() {
   const rect = pane.value!.getBoundingClientRect();
   pinch = { ...measurePinch(rect), view, zoom, rect };
+  emit('hover', { x: view.x + pinch.point.x * view.width, y: view.y + pinch.point.y * view.height }, true);
 }
 function capture() {
   dragging.value = true;
@@ -203,7 +225,10 @@ function start(e: PointerEvent) {
 }
 function pan(e: PointerEvent) {
   const previous = points.get(e.pointerId);
-  if (!previous) return;
+  if (!previous) {
+    if (props.trackPointer && !points.size && e.pointerType === 'mouse') emit('hover', position(e, pane.value!.getBoundingClientRect()));
+    return;
+  }
   const dx = previous.x - e.clientX, dy = previous.y - e.clientY;
   if (!dragging.value && dx * dx + dy * dy < 36) return;
   if (!dragging.value) { clearTimeout(holdTimer); capture(); }
@@ -214,7 +239,7 @@ function pan(e: PointerEvent) {
     const { distance, point } = measurePinch(pinch.rect);
     setZoom(pinch.zoom * distance / pinch.distance, point, pinch);
   } else {
-    move(view.x + dx / (baseScale * zoom), view.y + dy / (baseScale * zoom));
+    dragTo(view.x + dx / (baseScale * zoom), view.y + dy / (baseScale * zoom));
   }
 }
 function end(e: PointerEvent) {
@@ -225,6 +250,10 @@ function end(e: PointerEvent) {
   }
   cancelRange();
   pinch = undefined;
+  if (pinchTarget && e.type === 'pointerup') {
+    emit('magnify', zoom, pinchTarget.point, pinchTarget.pixel, pinchTarget.direction, false);
+  }
+  pinchTarget = undefined;
   showZoom();
   // If one finger remains, continue panning from its last position.
   if (!points.size && dragging.value) {
@@ -248,10 +277,10 @@ function keys(e: KeyboardEvent) {
   const { x, y } = view;
   const distance = 90 / (baseScale * zoom);
   switch (e.key) {
-    case 'ArrowLeft': move(x - distance, y); break;
-    case 'ArrowRight': move(x + distance, y); break;
-    case 'ArrowUp': move(x, y - distance); break;
-    case 'ArrowDown': move(x, y + distance); break;
+    case 'ArrowLeft': dragTo(x - distance, y); break;
+    case 'ArrowRight': dragTo(x + distance, y); break;
+    case 'ArrowUp': dragTo(x, y - distance); break;
+    case 'ArrowDown': dragTo(x, y + distance); break;
     case 'Home': center(); break;
     case '+': case '=': stepZoom(step); break;
     case '-': stepZoom(-step); break;

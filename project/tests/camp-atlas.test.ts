@@ -1,0 +1,113 @@
+import { describe, expect, it, vi } from 'vitest';
+import { atlasBounds, atlasTile, drawAtlas, localPoint, neighbours, scenePoint, tileAt } from '../src/entities/world/campAtlas';
+import { buildMapScene, plotAt, plotCenter, plotPaths, plotState } from '../src/entities/world/mapScene';
+import type { WorldNode, WorldScreen } from '../src/entities/world/types';
+import { atlasScreens } from '../src/services/atlasScreens';
+
+const bounds = { x: -2, y: -2, width: 5, height: 5 };
+function camp(id: number, x: number, y: number) {
+  return { id, root_id: 1, parent_id: 4, type: 'PLOT', details: { plot_kind: 'campsite' }, status: 'active',
+    coordinates: { x, y }, map: bounds } as WorldNode;
+}
+const city = { ...camp(4, 0, 0), type: 'SETTLEMENT' as const };
+function screen(node: WorldNode, items: WorldNode[] = []) {
+  return { navigation: { node, breadcrumbs: [city, node] }, map: { node_id: node.id, bounds: node.map,
+    items, cells: [], can_expand: true } } as WorldScreen;
+}
+const home = camp(10, -1, 0);
+const first = atlasTile(screen(home))!;
+const west = camp(11, -2, 0);
+const second = atlasTile(screen(west), first, west)!;
+
+describe('continuous settlement coordinates', () => {
+  it('joins only unambiguous edges of visible active camps from the same world and settlement', () => {
+    const sides = [west, camp(12, 0, 0), camp(13, -1, 1), camp(14, -1, -1)];
+    const other = [camp(15, 0, -1), camp(16, 1, 0), { ...camp(17, -2, 0), status: 'archived' }];
+    expect(neighbours(first, screen(city, [home, ...other, ...sides])).neighbours).toEqual(sides);
+    for (const change of [{ parent_id: 2 }, { root_id: 5 }, { details: {} }, { status: 'archived' },
+      { map: { ...bounds, width: 4 } }, { map: { ...bounds, x: -1 } }]) {
+      const altered = { ...west, ...change };
+      expect(neighbours(first, screen(city, [home, altered])).neighbours).toEqual([]);
+      expect(atlasTile(screen(altered), first, west)).toBeUndefined();
+    }
+    expect(neighbours(first, screen(city, [home, west, camp(90, -2, 0)]))).toEqual({ neighbours: [], incompatible: true });
+    expect(atlasTile(screen({ ...west, coordinates: { x: -2, y: 1 } }), first, west)).toBeUndefined();
+  });
+
+  it('round-trips 625 cells, including negative axes, independently of load order', () => {
+    const tiles = [];
+    for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) {
+      const node = camp(100 + tiles.length, x, y);
+      tiles.push(atlasTile(screen(node), first, node)!);
+    }
+    const grid = buildMapScene([], [], atlasBounds(first)).grid;
+    const visited = new Set<string>();
+    for (const tile of tiles) for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) {
+      const p = scenePoint(tile, { x, y });
+      visited.add(p.x + ',' + p.y);
+      expect(tileAt(tiles, p)).toBe(tile);
+      expect(localPoint(tile, p)).toEqual({ x, y });
+      expect(plotAt(grid, plotCenter(grid, p))).toEqual(p);
+    }
+    expect(visited.size).toBe(625);
+  });
+
+  it('does not fill the gaps and resolves the exact shared boundary once', () => {
+    const scene = buildMapScene([], [], atlasBounds(first));
+    const grid = scene.grid;
+    grid.regions = [first.bounds];
+    expect(plotState(grid, { x: -3, y: 0 })).toBeUndefined();
+    grid.regions.push(second.bounds);
+    const paths = plotPaths(grid, { ...scene.area, x: 0, y: 0 }, { x: 0, y: 0 });
+    expect(paths.cells).toHaveLength(50);
+    for (let y = -2; y <= 2; y++) {
+      const boundary = plotCenter(grid, { x: -2.5, y });
+      expect(plotAt(grid, boundary)).toEqual({ x: -2, y });
+      expect(plotAt(grid, { ...boundary, x: boundary.x - .01 })).toEqual({ x: -3, y });
+    }
+  });
+
+  it('moves ground, footprints and equipment for display only', () => {
+    const cabin = { ...camp(90, 0, 0), parent_id: west.id, footprint: [{ x: 0, y: 0 }, { x: 1, y: 0 }] };
+    const source = screen(west, [cabin]);
+    source.map!.cells.push({ x: -1, y: 2, state: 'open' });
+    source.map!.equipment_cells = [{ x: 1, y: 2, name: 'Стол' }];
+    const map = drawAtlas([first, atlasTile(source, first, west)!]);
+    expect(map.items[0]).toMatchObject({ parent_id: west.id, coordinates: { x: -5, y: 0 }, footprint: [{ x: -5, y: 0 }, { x: -4, y: 0 }] });
+    expect(map.cells).toEqual([{ x: -6, y: 2, state: 'open' }]);
+    expect(map.equipment_cells).toEqual([{ x: -4, y: 2, name: 'Стол' }]);
+    expect(cabin.coordinates.x).toBe(0);
+    expect(source.map!.equipment_cells[0].x).toBe(1);
+    expect(map.can_expand).toBe(false);
+  });
+});
+
+describe('atlas reads', () => {
+  it('limits background work to two, shares pending requests and skips queued work on navigation', async () => {
+    const fetch = vi.fn(async (id: number) => screen(camp(id, 0, 0)));
+    const reads = atlasScreens(fetch);
+    for (const id of [1, 2, 3, 4, 5]) reads.preload(id);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const urgent = reads.read(4);
+    reads.discardQueue();
+    expect((await urgent).navigation?.node.id).toBe(4);
+    await reads.read(1);
+    expect(fetch.mock.calls).toEqual([[1], [2], [4]]);
+  });
+  it('retries failed reads, expires results and isolates sessions', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const fetch = vi.fn(async () => screen(home)).mockRejectedValueOnce(new Error('offline'));
+      const reads = atlasScreens(fetch);
+      await expect(reads.read(home.id)).rejects.toThrow('offline');
+      await reads.read(home.id);
+      await reads.read(home.id);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      clock.mockReturnValue(16000);
+      await reads.read(home.id);
+      reads.dispose();
+      await atlasScreens(fetch).read(home.id);
+      expect(fetch).toHaveBeenCalledTimes(4);
+    } finally { clock.mockRestore(); }
+  });
+});

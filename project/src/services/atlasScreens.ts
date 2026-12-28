@@ -1,0 +1,53 @@
+import type { WorldScreen } from '@/entities/world/types';
+
+// One atlas and one auth revision. A click can adopt a running preload or skip the queue.
+export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
+  const pages = new Map<number, { page: WorldScreen; until: number }>();
+  const pending = new Map<number, Promise<WorldScreen>>();
+  const waiting = new Map<number, () => void>();
+  let disposed = false;
+  function stored(id: number) {
+    const cached = pages.get(id);
+    return cached && cached.until > Date.now() ? cached.page : undefined;
+  }
+  function pump() {
+    while (!disposed && pending.size < 2 && waiting.size) {
+      const [id, start] = waiting.entries().next().value!;
+      waiting.delete(id);
+      start();
+    }
+  }
+  function read(id: number): Promise<WorldScreen> {
+    const cached = stored(id);
+    if (cached) return Promise.resolve(cached);
+    const active = pending.get(id);
+    if (active) return active;
+    const task = fetch(id).then(page => {
+      if (!disposed && page.navigation?.node.id === id && page.map?.bounds) {
+        pages.delete(id);
+        pages.set(id, { page, until: Date.now() + 15000 });
+        if (pages.size > 12) pages.delete(pages.keys().next().value!);
+      }
+      return page;
+    }).finally(() => { pending.delete(id); pump(); });
+    pending.set(id, task);
+    const queued = waiting.get(id);
+    waiting.delete(id);
+    queued?.();
+    return task;
+  }
+  function preload(id: number, done?: (page?: WorldScreen) => void) {
+    if (disposed || waiting.has(id)) return;
+    // Do not build a backlog of speculative reads while the pointer crosses markers.
+    if (!done && pending.size >= 2 && waiting.size >= 4) return;
+    const start = () => { void read(id).then(page => done?.(page), () => done?.()); };
+    if (pending.has(id) || stored(id)) start();
+    else {
+      waiting.set(id, start);
+      pump();
+    }
+  }
+  function discardQueue() { waiting.clear(); }
+  function dispose() { disposed = true; discardQueue(); pages.clear(); }
+  return { read, preload, discardQueue, dispose };
+}

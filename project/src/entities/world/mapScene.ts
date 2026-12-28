@@ -168,13 +168,14 @@ export function buildMapScene(items: WorldNode[], ground: WorldMapData['cells'] 
     return { node, marker };
   });
   const first = entries.find(e => e.node.is_here) ?? entries.find(e => e.node.owned_by_me) ?? entries[0];
-  return { area, entries, markers, first, grid: { origin, states, bounds } };
+  return { area, entries, markers, first, grid: { origin, states, bounds, regions: undefined as MapBounds[] | undefined } };
 }
 
 export type PlotGrid = ReturnType<typeof buildMapScene>['grid'];
 export type PlotState = 'open' | 'discovered' | 'closed';
 
 export function plotState(grid: PlotGrid, point: MapPoint): PlotState | undefined {
+  if (grid.regions && !grid.regions.some(b => withinMap(point, b))) return;
   const known = grid.states.get(`${point.x},${point.y}`);
   return known ?? (grid.bounds && withinMap(point, grid.bounds) ? 'closed' : undefined);
 }
@@ -226,8 +227,8 @@ export function plotPaths(grid: PlotGrid, view: View, offset: MapPoint) {
       // at some zoom levels. Only the outer rim needs the two bottom edges.
       if (state === 'closed' && bounds) {
         paths.edges += `M${x - spacing} ${y}l${spacing} -${rowHeight} ${spacing} ${rowHeight}`;
-        if (cell.x === bounds.x + bounds.width - 1) paths.edges += `l-${spacing} ${rowHeight}`;
-        if (cell.y === bounds.y) paths.edges += `M${x} ${y + rowHeight}l-${spacing} -${rowHeight}`;
+        if (grid.regions ? !plotState(grid, { x: cell.x + 1, y: cell.y }) : cell.x === bounds.x + bounds.width - 1) paths.edges += `l-${spacing} ${rowHeight}`;
+        if (grid.regions ? !plotState(grid, { x: cell.x, y: cell.y - 1 }) : cell.y === bounds.y) paths.edges += `M${x} ${y + rowHeight}l-${spacing} -${rowHeight}`;
       }
     }
   }
