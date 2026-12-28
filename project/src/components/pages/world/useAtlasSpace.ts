@@ -1,0 +1,172 @@
+import { computed, shallowRef } from 'vue';
+import type { WorldNode, WorldScreen } from '@/entities/world/types';
+import { withinMap } from '@/entities/world/mapSelection';
+import { atlasTile, drawAtlas, standard, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import {
+  above, address, addressKey, atlasSpace, atPivot, blend, childAt, layerView, levelBounds, placeTile, tileAddress, visibleBlocks,
+  type Address, type AtlasLevel, type AtlasSpace, type CameraFrame,
+} from '@/entities/world/atlasSpace';
+
+type Preload = (id: number, done: (page?: WorldScreen) => void) => void;
+
+// Index pages by their position, not their order of arrival. A visible address
+// is resolved one ancestor at a time, using only IDs returned by the reader's API.
+export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => void) {
+  const space = shallowRef<AtlasSpace>();
+  const depth = shallowRef(0);
+  const loaded = shallowRef<AtlasTile[]>([]);
+  const pending = new Set<number>(), failed = new Set<number>();
+  const sources = new Map<string, WorldNode>();
+  const pages = new Map<string, AtlasTile>();
+  const context = shallowRef<WorldNode[]>([]);
+  const error = shallowRef('');
+  const busy = shallowRef(false);
+  let frame: CameraFrame | undefined;
+  let previousKeys = '';
+  let anchor = 0;
+  let generation = 0;
+
+  const levels = computed(() => {
+    const world = space.value;
+    if (!world) return [];
+    const result: AtlasLevel[] = [];
+    for (let d = Math.max(0, depth.value - 1); d <= Math.min(world.last, depth.value + 1); d++) {
+      const tiles = loaded.value.filter(t => t.page.navigation!.breadcrumbs.length === d + 1);
+      const bounds = levelBounds(world.root, d);
+      const map = tiles.length ? drawAtlas(tiles, bounds)
+        : { node_id: 0, items: [], cells: [], bounds, can_expand: false };
+      result.push({ depth: d, tiles, bounds, map });
+    }
+    return result;
+  });
+  const current = computed(() => levels.value.find(level => level.depth === depth.value));
+
+  function reset() {
+    generation++;
+    pending.clear();
+    failed.clear();
+    sources.clear();
+    pages.clear();
+    context.value = [];
+    space.value = undefined;
+    loaded.value = [];
+    error.value = '';
+    busy.value = false;
+    previousKeys = '';
+    frame = undefined;
+  }
+
+  function start(tile: AtlasTile) {
+    reset();
+    const path = tile.page.navigation!.breadcrumbs;
+    const world = atlasSpace(path);
+    if (!world || path.at(-1)?.id !== tile.node.id || (world.entry && !standard(tile.bounds))) return tile;
+    space.value = world;
+    depth.value = world.entry;
+    anchor = tile.node.id;
+    path.forEach((node, i) => sources.set(addressKey(address(path.slice(0, i + 1))), node));
+    const placed = placeTile(tile);
+    pages.set(addressKey(address(path)), placed);
+    loaded.value = [placed];
+    return placed;
+  }
+
+  function follow() {
+    if (!space.value || !frame?.track || !current.value) return;
+    const view = layerView(frame.view, 5 ** (depth.value - space.value.entry));
+    const cell = ({ x, y }: { x: number; y: number }) => ({ x: Math.floor(x + .5), y: Math.floor(y + .5) });
+    let point = cell(atPivot(view, frame.pivot));
+    // The cursor can be over the background outside the final world diamond.
+    if (!withinMap(point, current.value.bounds)) point = cell(atPivot(view));
+    const tile = tileAt(current.value.tiles, point);
+    if (!tile) {
+      // A gap has no node or actions. Retain the closest *actual* ancestor,
+      // including while crossing an empty cell in the next settlement.
+      let a = tileAddress(point, depth.value);
+      if (!a.depth && context.value.at(-1)?.id !== space.value.root.id) context.value = [space.value.root];
+      while (a.depth > 0) {
+        a = above(a);
+        const parent = pages.get(addressKey(a));
+        if (parent) { context.value = parent.page.navigation!.breadcrumbs; break; }
+        if (!a.depth && context.value.at(-1)?.id !== space.value.root.id) context.value = [space.value.root];
+      }
+    }
+    focus(tile);
+  }
+
+  function update(force = false) {
+    const world = space.value;
+    if (!frame || !world) return;
+    const { view, zoom } = frame;
+    const { low, high, mix, active } = blend(world, zoom);
+    const aim = (d: number) => tileAddress(atPivot(layerView(view, 5 ** (d - world.entry)), frame?.pivot), d);
+    const desired = visibleBlocks(world, view, active);
+    if (frame.pivot && active) desired.unshift(aim(active));
+    // Warm the other drawing near the scale crossover, not the entire subtree.
+    if (mix > 0 && mix < 1) {
+      if (active === low) desired.unshift(aim(high));
+      else desired.push(...visibleBlocks(world, view, low));
+    }
+    const signature = desired.map(addressKey).join('|');
+    if (!force && previousKeys === signature) return;
+    previousKeys = signature;
+
+    const keep = new Set<string>();
+    const needs = new Map<number, { node: WorldNode; key: string }>();
+    function resolve(target: Address): AtlasTile | undefined {
+      const key = addressKey(target);
+      keep.add(key);
+      const hit = pages.get(key);
+      if (hit) return hit;
+      let node = sources.get(key);
+      if (!node && target.depth) {
+        const parent = resolve(above(target));
+        if (parent) node = childAt(parent, target);
+      }
+      if (node && !failed.has(node.id) && !pending.has(node.id)) needs.set(node.id, { node, key });
+    }
+    for (const target of desired) resolve(target);
+    // Never evict the starting point. Keep recent neighbours for reverse swipes.
+    for (const [key, tile] of pages) {
+      if (pages.size <= 36) break;
+      if (!keep.has(key) && tile.node.id !== anchor) pages.delete(key);
+    }
+    if (loaded.value.length !== pages.size || force) loaded.value = Array.from(pages.values());
+    const turn = generation;
+    for (const [id, { node, key }] of needs) {
+      if (pending.size >= 2) break;
+      pending.add(id);
+      preload(id, page => {
+        if (turn !== generation) return;
+        pending.delete(id);
+        const tile = page && atlasTile(page);
+        const path = page?.navigation?.breadcrumbs;
+        if (tile && path && path.at(-1)?.id === node.id && tile.node.id === node.id && tile.node.root_id === world.root.id
+          && tile.node.type === node.type && (path.length === 1 || standard(tile.bounds))
+          && tile.node.parent_id === node.parent_id && tile.node.status === node.status
+          && path[0].id === world.root.id && atlasSpace(path) && addressKey(address(path)) === key) {
+          pages.set(key, placeTile(tile));
+        } else {
+          failed.add(id);
+          error.value = 'Не удалось прочитать часть карт. Обновите карту, чтобы повторить.';
+        }
+        update(true);
+        follow();
+      });
+    }
+    busy.value = pending.size > 0;
+  }
+
+  function viewport(next: CameraFrame) {
+    if (!space.value) return;
+    frame = next;
+    depth.value = blend(space.value, frame.zoom).active;
+    update();
+    follow();
+  }
+  function hold() {
+    if (frame) frame = { ...frame, track: false };
+  }
+  function cached(id: number) { return loaded.value.find(t => t.node.id === id)?.page; }
+  return { space, depth, current, levels, start, reset, viewport, error, busy, cached, hold, context };
+}

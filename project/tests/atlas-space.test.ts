@@ -1,0 +1,145 @@
+import { describe, expect, it, vi } from 'vitest';
+import { useAtlasSpace } from '../src/components/pages/world/useAtlasSpace';
+import { above, address, atlasOrigin, atlasSpace, atPivot, blend, childAt, inLayer, layerView, levelBounds, placeTile, tileAddress, visibleBlocks } from '../src/entities/world/atlasSpace';
+import { atlasTile, sharedEdge } from '../src/entities/world/campAtlas';
+import { buildMapScene, plotAt, plotCenter, plotPaths, zoomView } from '../src/entities/world/mapScene';
+import type { WorldNode, WorldScreen } from '../src/entities/world/types';
+
+const map = { x: -2, y: -2, width: 5, height: 5 };
+function node(id: number, type: WorldNode['type'], parent_id: number | null, x = 0, y = 0) {
+  return { id, type, parent_id, root_id: 1, coordinates: { x, y }, map, status: 'active', details: {} } as WorldNode;
+}
+const root = node(1, 'WORLD', null);
+const country = node(2, 'COUNTRY', 1, -1, 1);
+const region = node(3, 'REGION', 2);
+const city = node(4, 'SETTLEMENT', 3);
+const next = node(5, 'SETTLEMENT', 3, 1);
+const west = node(6, 'PLOT', 4, 2);
+const east = node(7, 'PLOT', 5, -2);
+const branch = [root, country, region];
+const home = [...branch, city, west], other = [...branch, next, east];
+const space = atlasSpace(home)!;
+const bounds = levelBounds(root, space.entry);
+const grid = buildMapScene([], [], bounds, atlasOrigin).grid;
+
+function tile(path: WorldNode[], items: WorldNode[] = []) {
+  const node = path.at(-1)!;
+  return atlasTile({ navigation: { node, breadcrumbs: path }, map: { node_id: node.id, bounds: map, items, cells: [] } } as WorldScreen)!;
+}
+function viewAt({ x, y }: { x: number; y: number }) {
+  const center = plotCenter(grid, { x, y });
+  return { x: center.x - 600, y: center.y - 400, width: 1200, height: 800 };
+}
+
+describe('continuous camera', () => {
+  it('carries signed coordinates across the last cell of one city to the first in the next', () => {
+    const a = address(home), b = address(other);
+    expect(b.x - a.x).toBe(5);
+    expect(above(b)).toEqual(address([...branch, next]));
+    expect(above(above(b))).toEqual(address(branch));
+    expect(sharedEdge(placeTile(tile(home)), placeTile(tile(other)))).toHaveLength(2);
+    expect(tileAddress({ x: a.x + 2.49, y: a.y }, 4)).toEqual(a);
+    expect(tileAddress({ x: a.x + 2.5, y: a.y }, 4)).toEqual(b);
+  });
+  it('clips all layers at the world rim without allocating a global grid', () => {
+    expect(bounds).toEqual({ x: -1562, y: -1562, width: 3125, height: 3125 });
+    const rim = space.limit(viewAt({ x: 100000, y: -100000 }));
+    const point = atPivot(layerView(rim, 25));
+    expect(point.x).toBeCloseTo(39062);
+    expect(point.y).toBeCloseTo(-39062);
+    const blocks = visibleBlocks(space, rim, 4);
+    expect(blocks.length).toBeLessThan(12);
+    expect(blocks.every(b => b.x <= 1560 && b.y >= -1560)).toBe(true);
+    expect(blend(space, space.minZoom).active).toBe(0);
+    expect(blend(space, space.maxZoom).active).toBe(6);
+  });
+  it('keeps the cursor or moving pinch midpoint stationary in world space at any scale', () => {
+    const start = viewAt(address(home)), from = { x: .77, y: .18 }, to = { x: .37, y: .55 };
+    for (const z of [.05, .2, 1, Math.sqrt(5), 5, 25]) {
+      const moved = zoomView(start, start, z, from, to, space.limit);
+      const depth = blend(space, z).active;
+      const factor = 5 ** (depth - space.entry);
+      const p = atPivot(layerView(moved, factor), to);
+      expect(p.x / factor).toBeCloseTo(atPivot(start, from).x);
+      expect(p.y / factor).toBeCloseTo(atPivot(start, from).y);
+      expect(zoomView(start, moved, 1 / z, to, from, space.limit).x).toBeCloseTo(start.x);
+    }
+    expect(blend(space, Math.sqrt(5)).mix).toBeCloseTo(.5);
+    const child = plotCenter(grid, address(home));
+    expect(inLayer(child, .2)).toEqual(plotCenter(grid, { x: address(home).x / 5, y: address(home).y / 5 }));
+  });
+  it('draws unvisited blocks before the neighbour arrives and never makes them selectable', () => {
+    const a = placeTile(tile(home)), b = placeTile(tile(other));
+    const local = { ...grid, regions: [a.bounds] };
+    const position = plotCenter(local, b.offset);
+    const paths = plotPaths(local, viewAt(b.offset), { x: 0, y: 0 });
+    expect(paths.unknown).not.toBe('');
+    expect(paths.blocks).not.toBe('');
+    expect(plotAt(local, position)).toBeUndefined();
+    local.regions.push(b.bounds);
+    expect(plotAt(local, position)).toEqual(b.offset);
+    expect(plotCenter(local, b.offset)).toEqual(position);
+  });
+  it('never guesses the contents of locked, ambiguous or nonstandard cells', () => {
+    const one = { ...east, footprint: [{ x: -2, y: 0 }, { x: -1, y: 0 }, { x: -2, y: 1 }] };
+    const read = (...nodes: WorldNode[]) => childAt(placeTile(tile([...branch, next], nodes)), address(other));
+    expect(read(one)).toBe(one);
+    expect(read(east, { ...east, id: 33 })).toBeUndefined();
+    expect(read(east, { ...east, coordinates: { x: -2, y: -1 }, footprint: [
+      { x: -2, y: -1 }, { x: -1, y: -1 }, { x: -1, y: 1 }, { x: -2, y: 1 },
+    ] })).toBeUndefined();
+    expect(read({ ...east, type: 'BED' })).toBeUndefined();
+    expect(read({ ...east, root_id: 7 })).toBeUndefined();
+    expect(atlasSpace([...branch, { ...city, map: { ...map, width: 8 } }])).toBeUndefined();
+  });
+});
+
+describe('navigation from real parent maps', () => {
+  function load() {
+    const pending = new Map<number, (page?: WorldScreen) => void>();
+    const focus = vi.fn();
+    const camera = useAtlasSpace((id, done) => {
+      pending.set(id, done);
+      expect(pending.size).toBeLessThanOrEqual(2);
+    }, focus);
+    function reply(id: number, page?: WorldScreen) {
+      const callback = pending.get(id)!;
+      pending.delete(id);
+      callback(page);
+    }
+    camera.start(tile(home));
+    camera.viewport({ view: viewAt(address(other)), zoom: 1, track: true });
+    reply(city.id, tile([...branch, city], [west]).page);
+    reply(region.id, tile(branch, [city, next]).page);
+    return { pending, focus, camera, reply };
+  }
+  it('streams through the common ancestor and into a different city without a page change', () => {
+    const { pending, focus, camera, reply } = load();
+    expect([...pending.keys()]).toEqual([next.id]);
+    reply(next.id, tile([...branch, next], [east]).page);
+    expect(camera.context.value.at(-1)?.id).toBe(next.id);
+    expect(focus).toHaveBeenLastCalledWith(undefined);
+    reply(east.id, tile(other).page);
+    expect(focus.mock.lastCall?.[0].node.id).toBe(east.id);
+    camera.viewport({ view: viewAt(address(home)), zoom: 1, track: true });
+    expect(focus.mock.lastCall?.[0].node.id).toBe(west.id);
+    expect(pending.size).toBe(0);
+  });
+  it('stops at a vacant address, with no manufactured neighbour', () => {
+    const { pending, focus, camera, reply } = load();
+    reply(next.id, tile([...branch, next]).page);
+    expect(camera.context.value.at(-1)?.id).toBe(next.id);
+    expect(focus).toHaveBeenLastCalledWith(undefined);
+    expect(pending.size).toBe(0);
+  });
+  it('rejects a response for a different position and ignores results after changing accounts', () => {
+    const { camera, reply } = load();
+    reply(next.id, tile([...branch, { ...next, coordinates: { x: 2, y: 0 } }]).page);
+    expect(camera.error.value).toBeTruthy();
+    expect(camera.cached(next.id)).toBeUndefined();
+    const nextCamera = load();
+    nextCamera.camera.reset();
+    nextCamera.reply(next.id, tile([...branch, next]).page);
+    expect(nextCamera.camera.levels.value).toEqual([]);
+  });
+});

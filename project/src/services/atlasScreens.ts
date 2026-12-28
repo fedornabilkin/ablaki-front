@@ -37,13 +37,14 @@ export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
     return task;
   }
   function preload(id: number, done?: (page?: WorldScreen) => void) {
-    if (disposed || waiting.has(id)) return;
+    if (disposed || (waiting.has(id) && !done)) return;
     // Do not build a backlog of speculative reads while the pointer crosses markers.
     if (!done && pending.size >= 2 && waiting.size >= 4) return;
     const start = () => { void read(id).then(page => done?.(page), () => done?.()); };
     if (pending.has(id) || stored(id)) start();
     else {
-      waiting.set(id, start);
+      const previous = waiting.get(id);
+      waiting.set(id, previous ? () => { previous(); start(); } : start);
       pump();
     }
   }

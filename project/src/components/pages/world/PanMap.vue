@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import type { AtlasSpace, CameraFrame } from '@/entities/world/atlasSpace';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { limitView, mapLayer, zoomView, type Area, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; fitHeight?: number; single?: boolean; trackPointer?: boolean }>();
+const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; fitHeight?: number; single?: boolean; trackPointer?: boolean; space?: AtlasSpace }>();
 const emit = defineEmits<{
+  viewport: [frame: CameraFrame];
   magnify: [zoom: number, anchor: MapPoint, point: MapPoint, direction: number, preview: boolean];
   hover: [point: MapPoint, immediate?: boolean];
   pan: [point: MapPoint];
@@ -23,11 +25,21 @@ function cancelRange() {
 const pane = ref<HTMLElement>();
 const plane = ref<HTMLElement>();
 let view: View = { width: 0, height: 0, x: 0, y: 0 };
-const minZoom = .5, maxZoom = 2.5, step = .25;
+const minZoom = computed(() => props.space?.minZoom ?? .5);
+const maxZoom = computed(() => props.space?.maxZoom ?? 2.5);
+const step = .25;
+let pivotPoint: MapPoint | undefined, track = false;
+let animation: number | undefined, targetZoom = 1;
+let zoomAnchor: MapPoint, lastTick = 0, finish = 0;
 let zoom = 1, baseScale = 1;
 const layer = shallowRef(mapLayer(view, 1, false));
 const displayedZoom = ref(1);
-const percent = computed(() => Math.round(displayedZoom.value * 100) + '%');
+const percent = computed(() => {
+  const z = displayedZoom.value;
+  if (z >= 10) return '×' + Math.round(z);
+  if (z < .1) return '÷' + Math.round(1 / z);
+  return Math.round(z * 100) + '%';
+});
 const planeStyle = computed(() => {
   const { bounds, scale } = layer.value;
   return { width: bounds.width * scale + 'px', height: bounds.height * scale + 'px' };
@@ -53,8 +65,9 @@ function showZoom() {
 // keeps panning out of the Vue render cycle until the visible region changes.
 function paint() {
   frame = undefined;
+  if (props.space) emit('viewport', { view, zoom, pivot: pivotPoint, track });
   const scale = baseScale * zoom;
-  layer.value = mapLayer(view, scale, dragging.value || wheelTimer !== undefined, layer.value);
+  layer.value = mapLayer(view, scale, dragging.value || wheelTimer !== undefined || animation !== undefined, layer.value);
   if (readoutTimer === undefined || (!pinch && wheelTimer === undefined)) showZoom();
   const { x, y } = layer.value.bounds;
   if (plane.value) {
@@ -70,14 +83,20 @@ function redraw() {
   }
 }
 function move(x: number, y: number) {
-  view = limitView(props.area, { ...view, x, y });
+  const moved = { ...view, x, y };
+  view = props.space ? props.space.limit(moved) : limitView(props.area, moved);
   redraw();
 }
 function dragTo(x: number, y: number) {
+  track = true;
+  pivotPoint = undefined;
   move(x, y);
   emit('pan', { x: view.x + view.width / 2, y: view.y + view.height / 2 });
 }
 function center(point: MapPoint = props.focus) {
+  stopZoom();
+  track = false;
+  pivotPoint = undefined;
   move(point.x - view.width / 2, point.y - view.height / 2);
 }
 // On narrow screens the object list is below the map. A choice there can
@@ -98,7 +117,7 @@ function reveal(e: FocusEvent) {
   const dy = Math.min(0, item.top - box.top) + Math.max(0, item.bottom - box.bottom);
   if (dx || dy) move(view.x + dx / (baseScale * zoom), view.y + dy / (baseScale * zoom));
 }
-function resize() {
+function resize(initial?: { point: MapPoint; pivot: MapPoint }) {
   const box = pane.value;
   if (!box || !box.clientWidth || !box.clientHeight) return;
   const old = view;
@@ -108,7 +127,8 @@ function resize() {
     : Math.max(box.clientHeight / props.area.height, across);
   const width = box.clientWidth / (baseScale * zoom), height = box.clientHeight / (baseScale * zoom);
   view = { ...old, width, height };
-  if (!old.width) center();
+  if (initial) move(initial.point.x - initial.pivot.x * width, initial.point.y - initial.pivot.y * height);
+  else if (!old.width) center();
   else move(old.x + (old.width - width) / 2, old.y + (old.height - height) / 2);
   if (pinch) beginPinch();
 }
@@ -116,23 +136,27 @@ let observer: ResizeObserver | undefined;
 onMounted(() => {
   resize();
   if (typeof ResizeObserver !== 'undefined' && pane.value) {
-    observer = new ResizeObserver(resize);
+    observer = new ResizeObserver(() => resize());
     observer.observe(pane.value);
   }
 });
 onScopeDispose(() => {
   observer?.disconnect();
+  stopZoom();
   clearTimeout(holdTimer);
   if (frame !== undefined) cancelAnimationFrame(frame);
   clearTimeout(wheelTimer);
   clearTimeout(readoutTimer);
 });
 // Selection updates the Home target without moving the viewport.
-watch([() => props.area.width, () => props.area.height], () => center());
+watch([() => props.area.width, () => props.area.height], () => { if (!props.space) center(); });
 // Position a new level at the pointer that selected it. Changing the level
 // is a camera operation and must not trigger another magnification event.
 function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }) {
-  suppressTail = wheelTimer !== undefined;
+  stopZoom();
+  pivotPoint = undefined;
+  track = false;
+  suppressTail = !props.space && wheelTimer !== undefined;
   clearTimeout(wheelTimer);
   wheelTimer = undefined;
   if (frame !== undefined) cancelAnimationFrame(frame);
@@ -140,30 +164,63 @@ function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }) {
   clearTimeout(readoutTimer);
   readoutTimer = undefined;
   zoom = 1;
-  resize();
-  move(point.x - pivot.x * view.width, point.y - pivot.y * view.height);
+  resize({ point, pivot });
 }
 defineExpose({ center, frameAt, locate });
 
 function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {
   return { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
 }
-function setZoom(value: number, point = { x: .5, y: .5 }, origin = { zoom, view, point }) {
-  const next = Math.max(minZoom, Math.min(maxZoom, value));
+function setZoom(value: number, point = { x: .5, y: .5 }, origin = { zoom, view, point }, painting = false) {
+  const next = Math.max(minZoom.value, Math.min(maxZoom.value, value));
   const direction = Math.sign(next - zoom);
-  view = zoomView(props.area, origin.view, next / origin.zoom, origin.point, point);
+  view = zoomView(props.area, origin.view, next / origin.zoom, origin.point, point, props.space?.limit);
   zoom = next;
-  redraw();
-  if (direction) {
+  track = true;
+  pivotPoint = point;
+  if (painting) paint();
+  else redraw();
+  if (!props.space && direction) {
     const pixel = { x: view.x + point.x * view.width, y: view.y + point.y * view.height };
     if (pinch) pinchTarget = { point, pixel, direction };
     emit('magnify', zoom, point, pixel, direction, !!pinch);
   }
 }
+function stopZoom() {
+  if (animation !== undefined) cancelAnimationFrame(animation);
+  animation = undefined;
+  targetZoom = zoom;
+}
+// Integrate wheel notches in log space. Reversing interrupts the same camera
+// immediately. No new route, zoom reset or wait for the next map response.
+function glide(factor: number, anchor: MapPoint) {
+  const now = performance.now();
+  const reverse = (targetZoom - zoom) * (factor - 1) < 0;
+  if (animation === undefined || reverse) targetZoom = zoom;
+  targetZoom = Math.min(maxZoom.value, Math.max(minZoom.value, targetZoom * factor));
+  zoomAnchor = anchor;
+  finish = now + 160;
+  // A trackpad can send several events before a single display frame.
+  // Change the destination without cancelling the already scheduled frame.
+  if (animation !== undefined) return;
+  lastTick = now;
+  animation = requestAnimationFrame(tick);
+}
+function tick(now: number) {
+  const t = now >= finish ? 1 : Math.max(0, (now - lastTick) / (finish - lastTick));
+  const next = zoom * (targetZoom / zoom) ** (1 - (1 - t) ** 3);
+  lastTick = Math.max(lastTick, now);
+  animation = t < 1 ? requestAnimationFrame(tick) : undefined;
+  if (frame !== undefined) cancelAnimationFrame(frame);
+  setZoom(next, zoomAnchor, undefined, true);
+}
 function stepZoom(delta: number) {
   clearTimeout(wheelTimer);
   wheelTimer = undefined;
-  setZoom(delta ? zoom + delta : 1);
+  if (props.space) {
+    if (delta) glide(1.38 ** Math.sign(delta), { x: .5, y: .5 });
+    else { stopZoom(); setZoom(1); }
+  } else setZoom(delta ? zoom + delta : 1);
 }
 let lastWheel = 0, lastWheelSign = 0, suppressTail = false;
 function wheel(e: WheelEvent) {
@@ -178,7 +235,9 @@ function wheel(e: WheelEvent) {
   const delta = Math.min(300, Math.max(-300, e.deltaY * unit));
   clearTimeout(wheelTimer);
   wheelTimer = setTimeout(() => { wheelTimer = undefined; redraw(); }, 120);
-  setZoom(zoom * 1.25 ** (-delta / 100), anchor(e.clientX, e.clientY));
+  const point = anchor(e.clientX, e.clientY);
+  if (props.space) glide(1.38 ** (-delta / 100), point);
+  else setZoom(zoom * 1.25 ** (-delta / 100), point);
 }
 
 function measurePinch(rect: DOMRect) {
@@ -207,6 +266,7 @@ function beginRange(e: PointerEvent) {
 function start(e: PointerEvent) {
   if (e.button !== 0 || points.size >= 2 || points.has(e.pointerId)) return;
   if (points.size ? e.pointerType !== 'touch' : !e.isPrimary) return;
+  stopZoom();
   points.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (points.size === 2) {
     cancelRange();

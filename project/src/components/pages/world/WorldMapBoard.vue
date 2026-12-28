@@ -9,6 +9,9 @@ export interface BoardProps {
   canAdd: boolean;
   single: boolean;
   overview?: boolean;
+  space?: AtlasSpace;
+  levels?: AtlasLevel[];
+  viewport?: (frame: CameraFrame) => void;
   tiles?: AtlasTile[];
   boundary?: MapPoint[];
   focusTile?: (id: number) => void;
@@ -29,11 +32,12 @@ export interface BoardProps {
 }
 </script>
 <script setup lang="ts">
+import { atlasOrigin, blend, inLayer, type AtlasSpace, type AtlasLevel, type CameraFrame } from '@/entities/world/atlasSpace';
 import { localPoint, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { zoomTarget } from '@/entities/world/mapZoom';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { plotAt, plotCenter, plotOutline, plotState, buildMapScene, rowHeight, spacing } from '@/entities/world/mapScene';
-import type { MapPoint } from '@/entities/world/coordinates';
+import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
 import type { MapBounds, PlacedWorldItem, WorldMapData, WorldNode } from '@/entities/world/types';
 import type { MapPick } from '@/entities/world/mapSelection';
 import PanMap from './PanMap.vue';
@@ -43,19 +47,48 @@ const props = defineProps<BoardProps>();
 const scene = computed(() => {
   const b = props.bounds;
   const padded = { x: b.x - 4, y: b.y - 4, width: b.width + 8, height: b.height + 8 };
-  const result = buildMapScene(props.map.items, props.map.cells, props.overview ? padded : b);
+  const result = buildMapScene(props.map.items, props.map.cells, props.overview ? padded : b, props.space ? atlasOrigin : undefined);
   result.grid.bounds = b;
   if (props.tiles) {
     result.grid.regions = props.tiles.map(t => t.bounds);
   }
   return result;
 });
+const cameraZoom = ref(1);
+function viewport(frame: CameraFrame) {
+  cameraZoom.value = frame.zoom;
+  props.viewport?.(frame);
+}
+const currentFactor = computed(() => props.space ? 5 ** (blend(props.space, cameraZoom.value).active - props.space.entry) : 1);
+const layers = computed(() => {
+  const space = props.space;
+  if (!space || !props.levels) return [];
+  return props.levels.map(level => {
+    const { bounds, map, tiles, depth } = level;
+    const drawing = buildMapScene(map.items, map.cells, bounds, atlasOrigin);
+    drawing.grid.regions = tiles.map(t => t.bounds);
+    const board = {
+      ...props, bounds, map, tiles, selection: [], boundary: undefined,
+      selectedNode: undefined, equipment: (p: MapPoint) => map.equipment_cells?.find(e => p.x === e.x && p.y === e.y),
+      occupied: (p: MapPoint) => map.items.some(n => n.status !== 'archived' && occupiesCell(n, p)),
+    };
+    return { depth, factor: 5 ** (depth - space.entry), drawing, board };
+  });
+});
+const drawings = computed(() => {
+  if (!props.space) return [];
+  const { low, high, mix, active } = blend(props.space, cameraZoom.value);
+  return layers.value.flatMap(layer => {
+    const opacity = layer.depth === low ? 1 - mix : layer.depth === high ? mix : 0;
+    return opacity > 0 ? [{ ...layer, opacity, interactive: layer.depth === active }] : [];
+  });
+});
 let pending: ReturnType<typeof setTimeout> | undefined;
 function cancelZoom() { clearTimeout(pending); }
 watch([() => props.selection, () => props.map, () => props.navigate], cancelZoom);
 onScopeDispose(cancelZoom);
 function destination(pixel: MapPoint, zoom: number, direction: number) {
-  const point = plotAt(scene.value.grid, pixel);
+  const point = plotAt(scene.value.grid, inLayer(pixel, currentFactor.value));
   const tile = point && props.tiles && tileAt(props.tiles, point);
   if (!props.tiles) return zoomTarget(props.node, props.map, zoom, direction, point);
   if (tile && point) return zoomTarget(tile.node, tile.map, zoom, direction, localPoint(tile, point));
@@ -73,7 +106,7 @@ watch(() => props.tiles, (tiles, before) => {
 });
 watch(() => props.selection, () => { lastPan = undefined; });
 function moved(pixel: MapPoint) {
-  if (!props.tiles || !props.focusTile) return;
+  if (props.space || !props.tiles || !props.focusTile) return;
   lastPan = pixel;
   const point = plotAt(scene.value.grid, pixel);
   const tile = point && tileAt(props.tiles, point);
@@ -107,11 +140,14 @@ const target = computed(() => point.value ? plotCenter(scene.value.grid, point.v
   : scene.value.first?.marker ?? { x: scene.value.area.width / 2, y: scene.value.area.height / 2 });
 function locate(point: MapPoint) {
   lastPan = undefined;
-  const pixel = plotCenter(scene.value.grid, point);
+  const pixel = inLayer(plotCenter(scene.value.grid, point), 1 / currentFactor.value);
   if (props.overview) pan.value?.locate(pixel);
   else pan.value?.center(pixel);
 }
-function frameAt(pivot?: MapPoint) { pan.value?.frameAt(target.value, pivot); }
+function frameAt(pivot?: MapPoint) {
+  cameraZoom.value = 1;
+  pan.value?.frameAt(target.value, pivot);
+}
 defineExpose({ locate, frameAt });
 function marker(id: number, mode: MapPick) {
   const node = props.map.items.find(n => n.id === id);
@@ -153,9 +189,15 @@ function keys(e: KeyboardEvent) {
 <template lang="pug">
 .stage
   section.pane.board(@keydown.capture="keys")
-    pan-map(ref="pan" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="(overview ? 10.6 : 5) * spacing" :fit-height="overview ? 10.6 * rowHeight : undefined" @magnify="magnify" :track-pointer="!!prepare" @hover="hover" @pan="moved" :area="scene.area" :focus="target" :single="single" @preview="preview" @range="range")
+    pan-map(ref="pan" :space="space" @viewport="viewport" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="(overview ? 10.6 : 5) * spacing" :fit-height="overview ? 10.6 * rowHeight : undefined" @magnify="magnify" :track-pointer="!!prepare" @hover="hover" @pan="moved"  :area="scene.area" :focus="inLayer(target, 1 / currentFactor)" :single="single" @preview="preview" @range="range")
       template(#default="{ view, scale }")
-        world-map-scene(:overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
+        template(v-if="space")
+          world-map-scene(v-for="d in drawings" :key="d.depth" overview :markers="d.drawing.markers" :grid="d.drawing.grid"
+            :view="view" :factor="d.factor" :scale="scale / d.factor" :data-depth="d.depth"
+            :selection="d.interactive ? selection : []" :selected="d.interactive ? selectedNode?.id : undefined"
+            :board="d.interactive ? props : d.board" :style="{ opacity: d.opacity, pointerEvents: d.interactive ? 'auto' : 'none' }"
+            :inert="!d.interactive" :aria-hidden="!d.interactive" @choose="marker" @plot="choose")
+        world-map-scene(v-else :overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
       template(#navigation)
         .line.locate
           button.sq(aria-label="Предыдущий объект" :disabled="scene.entries.length < 2" @click="step(-1)")

@@ -12,7 +12,7 @@ export interface AtlasTile {
 }
 
 export const campsite = (node: WorldNode) => node.type === 'PLOT' && node.details.plot_kind === 'campsite';
-const standard = (b?: MapBounds) => b?.width === 5 && b.height === 5 && b.x === -2 && b.y === -2;
+export const standard = (b?: MapBounds) => b?.width === 5 && b.height === 5 && b.x === -2 && b.y === -2;
 function validLayout(map: WorldMapData) {
   const b = map.bounds;
   return !!b && standard(b) && map.cells.every(p => withinMap(p, b)) && !conflicts(map).length;
@@ -42,7 +42,7 @@ export function sharedEdge(a: AtlasTile, b: AtlasTile) {
 }
 
 // A saved single-cell outline is equivalent to an implicit one-cell footprint.
-function single(n: WorldNode) {
+export function single(n: WorldNode) {
   const { x, y } = n.coordinates;
   return !n.footprint?.length || n.footprint.every(p => p.x >= x && p.x <= x + 1 && p.y >= y && p.y <= y + 1);
 }
@@ -132,11 +132,11 @@ export function atlasBounds(tile: AtlasTile): MapBounds {
 }
 
 // A read-only drawing model. Never copy prices, permissions or commands between camps.
-export function drawAtlas(tiles: AtlasTile[]): WorldMapData {
+export function drawAtlas(tiles: AtlasTile[], bounds?: MapBounds): WorldMapData {
   const origin = tiles[0];
-  if (tiles.length === 1) return origin.map;
+  if (tiles.length === 1 && !bounds) return origin.map;
   return {
-    node_id: origin.node.id, bounds: atlasBounds(origin), can_expand: false,
+    node_id: origin.node.id, bounds: bounds ?? atlasBounds(origin), can_expand: false,
     cells: tiles.flatMap(t => t.map.cells.map(p => shift(p, t.offset))),
     equipment_cells: tiles.flatMap(t => (t.map.equipment_cells ?? []).map(p => shift(p, t.offset))),
     items: tiles.flatMap(t => t.map.items.map(n => ({
