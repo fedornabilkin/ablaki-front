@@ -74,6 +74,15 @@ function move(x: number, y: number) {
 function center(point: MapPoint = props.focus) {
   move(point.x - view.width / 2, point.y - view.height / 2);
 }
+// On narrow screens the object list is below the map. A choice there can
+// otherwise center an object while the entire map stays above the viewport.
+function locate(point: MapPoint) {
+  center(point);
+  const box = pane.value?.getBoundingClientRect();
+  if (box && (box.top < 0 || box.bottom > window.innerHeight)) {
+    pane.value?.scrollIntoView({ block: 'center' });
+  }
+}
 // Tab can reach a button in the reserved border outside the clipped viewport.
 function reveal(e: FocusEvent) {
   const target = e.target as Element;
@@ -123,7 +132,7 @@ function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }) {
   resize();
   move(point.x - pivot.x * view.width, point.y - pivot.y * view.height);
 }
-defineExpose({ center, frameAt });
+defineExpose({ center, frameAt, locate });
 
 function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {
   return { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
