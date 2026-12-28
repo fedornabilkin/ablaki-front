@@ -1,44 +1,91 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { activityHistory, type Activity } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
 const props = defineProps<{ nodeId: number; world: boolean; session: number }>();
+const emit = defineEmits<{ returnToMap: [] }>();
+const panel = ref<HTMLElement>();
 const entries = ref<Activity[]>([]);
+const next = ref<string | null>(null);
+let request: AbortController;
 const expanded = ref(false), failed = ref(false), pending = ref(true), retry = ref(0);
 const format = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const icon = (type: string) => /build|construction|repair/.test(type) ? 'hammer' : /money|budget|credit|sale/.test(type) ? 'coins'
   : /travel|character|arrival/.test(type) ? 'person-walking' : /garden|harvest/.test(type) ? 'seedling' : 'scroll';
-watch(() => [props.nodeId, props.session, retry.value], (_, __, cleanup) => {
-  const request = new AbortController();
-  entries.value = []; expanded.value = failed.value = false; pending.value = true;
+function clear() {
+  entries.value = [];
+  next.value = null;
+  expanded.value = false;
+}
+async function load(cursor?: string) {
+  const { signal } = request;
+  pending.value = true;
+  failed.value = false;
+  try {
+    const page = await activityHistory(props.world ? 'world' : 'object', props.nodeId, signal, cursor);
+    if (signal.aborted) return;
+    // Match the node's chronicle, including the server-selected event from a child.
+    const events = new Map(entries.value.map(event => [event.id, event]));
+    if (page.spotlight) events.set(page.spotlight.id, page.spotlight);
+    for (const event of page.items) events.set(event.id, event);
+    entries.value = [...events.values()].sort((a, b) => b.cursor - a.cursor);
+    next.value = page.next_cursor;
+  } catch (error) {
+    if (signal.aborted) return;
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (status === 401 || status === 403 || status === 404) clear();
+    failed.value = true;
+  } finally {
+    if (!signal.aborted) pending.value = false;
+  }
+}
+function toggle() {
+  expanded.value = !expanded.value;
+  // On phones the heading can be just above the bottom navigation when tapped.
+  if (expanded.value && typeof window !== 'undefined' && window.matchMedia?.('(max-width: 54rem)').matches) {
+    void nextTick(() => panel.value?.scrollIntoView({ block: 'center' }));
+  }
+}
+function more() {
+  if (expanded.value && next.value && !pending.value) void load(next.value);
+}
+function back() {
+  expanded.value = false;
+  emit('returnToMap');
+}
+watch(() => [props.nodeId, props.world, props.session, retry.value], (_, __, cleanup) => {
+  request = new AbortController();
+  clear();
+  failed.value = false;
+  pending.value = true;
   // Wait for the camera to settle, and forget the previous object's private history immediately.
-  const timer = setTimeout(async () => {
-    try {
-      const result = await activityHistory(props.world ? 'world' : 'object', props.world ? null : props.nodeId, request.signal);
-      if (!request.signal.aborted) entries.value = result.items;
-    } catch { if (!request.signal.aborted) failed.value = true; }
-    finally { if (!request.signal.aborted) pending.value = false; }
-  }, 250);
+  const timer = setTimeout(() => void load(), 250);
   cleanup(() => { clearTimeout(timer); request.abort(); });
 }, { immediate: true });
 </script>
 <template lang="pug">
-section.chronicle(aria-label="Хроника" :class="{ expanded }")
+section.chronicle(ref="panel" aria-label="Хроника" :class="{ expanded }")
   header
     h2 Хроника
-    button(v-if="entries.length" :aria-expanded="expanded" @click="expanded = !expanded")
-      | {{ expanded ? 'Свернуть' : 'Все' }}
+    button(v-if="entries.length" type="button" :aria-label="expanded ? 'Свернуть хронику' : 'Все события'" :aria-expanded="expanded" @click="toggle")
+      span(v-if="expanded") Свернуть
+      span(v-else) Все
+        span.mobile  события
       font-awesome-icon(icon="chevron-right" aria-hidden="true")
-    button(v-else-if="!pending" aria-label="Обновить хронику" @click="retry++")
+    button(v-else-if="!pending" type="button" aria-label="Обновить хронику" @click="retry++")
       font-awesome-icon(icon="rotate" aria-hidden="true")
-  p(v-if="pending" role="status") Загружаем события…
-  p(v-else-if="failed") Хроника временно недоступна.
+  p(v-if="pending && !entries.length" role="status") Загружаем события…
+  p(v-else-if="failed && !entries.length" role="status") Хроника временно недоступна.
   p(v-else-if="!entries.length") Здесь пока нет событий.
   ol(v-else)
     li(v-for="event in entries.slice(0, expanded ? entries.length : 3)" :key="event.id")
       font-awesome-icon(:icon="icon(event.type)" aria-hidden="true")
       span(:title="narrateActivity(event)") {{ narrateActivity(event) }}
       time(:datetime="new Date(event.server_time * 1000).toISOString()" :title="new Date(event.server_time * 1000).toLocaleString('ru-RU')") {{ format.format(event.server_time * 1000) }}
+  template(v-if="expanded")
+    p(v-if="failed" role="status") Не удалось загрузить более ранние события.
+    button.more(v-if="next" type="button" :disabled="pending" @click="more") {{ pending ? 'Загружаем…' : failed ? 'Повторить' : 'Показать ещё' }}
+    button.mobile.back(type="button" @click="back") Вернуться к карте
 </template>
 <style scoped>
 .chronicle { min-width: 0; }
@@ -55,4 +102,17 @@ li + li { border-top: 1px solid var(--border); }
 li svg { font-size: 1.15rem; }
 time { font-size: .85rem; font-variant-numeric: tabular-nums; }
 .chronicle:not(.expanded) li span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+li span { overflow-wrap: anywhere; }
+.more, .back { width: 100%; min-height: 2.75rem; color: var(--primary); border-top: 1px solid var(--border); }
+.mobile { display: none; }
+@media (max-width: 54rem) {
+  .chronicle:not(.expanded) li + li { display: none; }
+  span.mobile { display: inline; }
+  button.back { display: flex; }
+  header { padding: .25rem .75rem; }
+  header button { min-height: 2.75rem; color: var(--primary); }
+  .expanded ol { max-height: clamp(8rem, 100svh - 17rem, 26rem); }
+  .expanded header button svg { transform: rotate(90deg); }
+  li { padding: .75rem 0; }
+}
 </style>
