@@ -2,7 +2,7 @@
 let nextScene = 0;
 </script>
 <script setup lang="ts">
-import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted } from 'vue';
+import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted, onScopeDispose } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
 import { useLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
@@ -39,6 +39,8 @@ const surface = ref<HTMLCanvasElement>();
 const fallback = ref(typeof Image === 'undefined');
 const loadLandscape = inject(landscapeKey, useLandscapeLoader, true);
 const art = shallowRef<Awaited<ReturnType<typeof loadLandscape>>>();
+// Drop the scene's reference to the shared patch cache as soon as the layer leaves.
+onScopeDispose(() => { art.value = undefined; });
 const textures = computed(() => painted.value && landscapeLayer(props.board?.tiles, props.depth, props.board?.node).textures);
 onMounted(() => {
   if (typeof Image === 'undefined') return;
