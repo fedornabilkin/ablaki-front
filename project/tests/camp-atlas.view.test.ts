@@ -187,3 +187,76 @@ it.each([
   expect(findView(root, n => n.tag === 'a' && viewText(n).includes('К строительству'))).toBeUndefined();
   app.unmount();
 });
+
+function press(root: Parameters<typeof findView>[0], label: string) {
+  const button = findView(root, n => n.tag === 'button' && viewText(n).trim() === label);
+  expect(button, label).toBeDefined();
+  button!.props.onClick();
+}
+
+it('retains the last overview offline and retries just the focused camp, even away from the route', async () => {
+  const { app, root, delayed, pane } = mount();
+  await flushView();
+  delayed.resolve(page(neighbour));
+  await flushView();
+  const camera = pane();
+  vi.stubGlobal('window', { innerHeight: 900 });
+  findView(root, n => n.tag === 'button' && viewText(n).endsWith('Дальняя'))!.props.onClick();
+  await flushView();
+  mocks.read.mockClear().mockRejectedValueOnce(new Error('offline'));
+  press(root, 'Обновить карту');
+  await flushView();
+  expect(pane()).toBe(camera);
+  expect(viewText(root)).toContain('Дальняя');
+  expect(mocks.read.mock.calls).toEqual([[9, false, true]]);
+  const retry = Promise.withResolvers<WorldScreen>();
+  mocks.read.mockReturnValueOnce(retry.promise);
+  press(root, 'Повторить');
+  press(root, 'Повторить');
+  await flushView();
+  expect(pane()).toBe(camera);
+  expect(mocks.read.mock.calls).toEqual([[9, false, true], [9, false, true]]);
+  retry.resolve(page({ ...neighbour, label: 'Восстановленная' }));
+  await flushView();
+  expect(viewText(root)).toContain('Восстановленная');
+  expect(viewText(root)).not.toContain('Повторить');
+  app.unmount();
+});
+
+it.each([403, 404])('discards an already rendered map on HTTP %i, including cached children and neighbours', async status => {
+  const { app, root, delayed, pane } = mount();
+  await flushView();
+  delayed.resolve(page(neighbour));
+  await flushView();
+  expect(viewText(root)).toContain('Дальняя');
+  mocks.read.mockClear().mockRejectedValueOnce({ response: { status } });
+  press(root, 'Обновить карту');
+  await flushView();
+  expect(pane()).toBeUndefined();
+  expect(viewText(root)).not.toMatch(/Лесная|Дальняя/);
+  expect(mocks.read.mock.calls).toEqual([[8, false, true]]);
+  mocks.read.mockResolvedValueOnce(page({ ...home, label: 'Открытая' })).mockResolvedValueOnce(page(city, [home]));
+  press(root, 'Повторить');
+  await flushView();
+  expect(viewText(root)).toContain('Открытая');
+  expect(viewText(root)).not.toMatch(/Лесная|Дальняя/);
+  expect(mocks.read.mock.calls.map(([id]) => id)).toEqual([8, 8, 4]);
+  app.unmount();
+});
+
+it('does not restore the old session on a delayed manual refresh', async () => {
+  const { app, root, delayed } = mount();
+  await flushView();
+  delayed.resolve(page(neighbour));
+  await flushView();
+  const reply = Promise.withResolvers<WorldScreen>();
+  mocks.read.mockReturnValueOnce(reply.promise);
+  press(root, 'Обновить карту');
+  mocks.auth.state.auth.revision++;
+  await flushView();
+  reply.resolve(page({ ...home, label: 'Старая сессия' }));
+  await flushView();
+  expect(viewText(root)).toContain('Город');
+  expect(viewText(root)).not.toMatch(/Старая сессия|Дальняя|Лесная/);
+  app.unmount();
+});

@@ -279,3 +279,33 @@ it('ignores an in-flight reconciliation after crossing a seam and clears the pag
   expect(viewText(root)).toContain('Доступ к карте изменился');
   expect(viewText(root)).not.toContain('Ручей');
 });
+
+it.each(['stale', 'denied'] as const)('handles a late %s response to manual refresh after a pan', async result => {
+  const { app, root, pan } = await mount();
+  onTestFinished(() => app.unmount());
+  const late = Promise.withResolvers<WorldScreen>();
+  mocks.read.mockReturnValueOnce(late.promise);
+  findView(root, n => n.tag === 'button' && viewText(n).includes('Обновить карту'))!.props.onClick();
+  await pan(5);
+  expect(viewText(root)).toContain('Ручей');
+  if (result === 'stale') late.resolve(screen({ ...home, label: 'Устаревшая карта' }, []));
+  else late.reject({ response: { status: 403 } });
+  await flushView();
+  expect(viewText(root)).not.toContain('Устаревшая карта');
+  if (result === 'stale') expect(viewText(root)).toContain('Ручей');
+  else {
+    expect(viewText(root)).not.toMatch(/Ручей|Сосны/);
+    expect(viewText(root)).toContain('Доступ к карте изменился');
+  }
+});
+
+it('clears both layers on a world_read denial delivered in a successful HTTP response', async () => {
+  vi.useFakeTimers();
+  const { app, root } = await mount();
+  onTestFinished(() => { app.unmount(); vi.useRealTimers(); });
+  mocks.read.mockResolvedValueOnce({ navigation: null, map: null, capabilities: { world_read: false } });
+  findView(root, n => n.props.class === 'chronicle-probe')!.props.onReconcile(8, [], true);
+  await vi.advanceTimersByTimeAsync(201);
+  expect(viewText(root)).not.toMatch(/Ручей|Сосны|Моя стройка/);
+  expect(viewText(root)).toContain('Доступ к карте изменился');
+});
