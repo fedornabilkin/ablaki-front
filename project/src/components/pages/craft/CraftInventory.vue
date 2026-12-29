@@ -120,16 +120,13 @@ watch(() => props.state, cancel);
 .craft-inventory(:class="demoLayout ? ['bag', 'bag-' + demoLayout] : []")
   .inventory-scroll
     .bag-controls(v-if="demoLayout")
-      .bag-usage
-        strong Постоянных · {{ permanent }}
-        progress(:max="Math.max(active, 1)" :value="state.slots_used" aria-label="Заполнение рюкзака")
-      button.demo-tool(v-if="permanent < 50" type="button" aria-label="Открыть слоты" title="Открыть слоты" :disabled="blocked" @click="requestBuy")
-        font-awesome-icon(icon="plus")
       label.bag-search
         font-awesome-icon(icon="search" aria-hidden="true")
         input(v-model="query" type="search" aria-label="Поиск в рюкзаке" placeholder="Найти вещь" maxlength="100")
       button.demo-tool(type="button" :aria-pressed="showEmpty" title="Свободные слоты" aria-label="Свободные слоты" @click="showEmpty = !showEmpty; query = ''; category = 0")
         font-awesome-icon(icon="cubes")
+      button.demo-tool(v-if="permanent < 50" type="button" aria-label="Открыть слоты" title="Открыть слоты" :disabled="blocked" @click="requestBuy")
+        font-awesome-icon(icon="plus")
     .inventory-status(v-else)
       span Активно {{ active }} / 50 · постоянно {{ permanent }}
       n-button(:theme-overrides="worldActionButtonTheme" v-if="permanent < 50" size="small" :disabled="blocked" @click="requestBuy") Открыть слоты
@@ -223,10 +220,8 @@ watch(() => props.state, cancel);
 </style>
 <style scoped>
 .bag { min-width:0; gap:.6rem; }
-.bag-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.5rem; align-items:center; margin-bottom:.55rem; }
-.bag-usage,.bag-search { display:flex; align-items:center; gap:.65rem; padding:.6rem .8rem; background:var(--card); border:1px solid var(--thin); border-radius:.8rem; height:44px; }
-.bag-usage strong { flex:none; font-size:.88rem; font-variant-numeric:tabular-nums; }
-.bag-usage progress { min-width:0; width:100%; accent-color:var(--ink); height:.5rem; }
+.bag-controls { display:flex; gap:.5rem; align-items:center; margin-bottom:.55rem; }
+.bag-search { display:flex; flex:1; min-width:0; align-items:center; gap:.65rem; padding:.6rem .8rem; background:var(--card); border:1px solid var(--thin); border-radius:.8rem; height:44px; }
 .bag-search svg { color:var(--muted); }
 .bag-search input { font:inherit; font-size:1rem; border:0; background:none; color:inherit; width:100%; min-width:0; }
 .bag-controls [aria-pressed=true] { border-color:var(--ink); background:var(--wash); }

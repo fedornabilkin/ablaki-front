@@ -347,7 +347,11 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
   .forge .recipe-tiles { max-height:57svh; }
   .forge-2 .workspace-layout { grid-template-columns:minmax(0,1fr); }
   .forge-2 .recipe-catalog,.forge-2 .craft-command,.forge-2 .recipe-shortcuts { grid-column:auto; grid-row:auto; }
-  .forge-3 .workspace-layout { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
-  .forge-3 .recipe-catalog,.forge-3 .craft-command,.forge-3 .recipe-shortcuts { grid-column:auto; grid-row:auto; }
+  .forge-1 .workspace-layout { grid-template-columns:minmax(0,1.65fr) minmax(18rem,1fr); }
+  .forge-1 .recipe-catalog { grid-column:1; }
+  .forge-1 .craft-command,.forge-1 .recipe-shortcuts { grid-column:2; }
+  .forge-3 .material-tiles { grid-template-columns:repeat(auto-fit,minmax(6rem,1fr)); max-width:none; }
+  .forge-3 .craft-command { --art-size:4rem; }
+  .forge-3 .product { --art-size:6rem; }
 }
 </style>
