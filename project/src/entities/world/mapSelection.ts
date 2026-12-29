@@ -50,7 +50,12 @@ export function linkedCell(value: unknown, bounds?: MapBounds): MapPoint | undef
   if (Math.abs(x) <= 1000000 && Math.abs(y) <= 1000000 && withinMap({ x, y }, bounds)) return { x, y };
 }
 
-export interface MapPricing { paid_cells: number; base_price: string; next_price: string; curve?: 'rings'; outer_ring_multiplier?: number; bulk_minimum: number; discount_bps: number; max_quantity: number; currency: 'Cr' }
+export function quotedCellPrice(map: WorldMapData, point: MapPoint): string | undefined {
+  if (!map.can_expand || !map.exploration?.allowed) return;
+  const ring = Math.max(1, Math.abs(point.x), Math.abs(point.y));
+  return map.pricing?.single_prices?.find(p => p.ring === ring)?.price;
+}
+export interface MapPricing { single_prices?: { ring: number; price: string }[]; paid_cells: number; base_price: string; next_price: string; curve?: 'rings'; outer_ring_multiplier?: number; bulk_minimum: number; discount_bps: number; max_quantity: number; currency: 'Cr' }
 export function requiredExplorerLevel(point: MapPoint): number { return Math.max(1, Math.min(3, Math.max(Math.abs(point.x), Math.abs(point.y)))); }
 export function explorationPredecessors(point: MapPoint): MapPoint[] {
   const ring = Math.max(Math.abs(point.x), Math.abs(point.y)), cells: MapPoint[] = [];

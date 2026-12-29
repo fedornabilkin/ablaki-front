@@ -31,7 +31,14 @@ let receivedAt = performance.now();
 const seconds = computed(() => displayedSeconds.value);
 const maximum = computed(() => project.value?.max_condition ?? Math.max(1, Math.ceil((project.value?.required_seconds ?? 0) * 100 / 60)));
 const repairing = computed(() => project.value?.job_kind === 'repair');
-const strength = computed(() => { const initial = project.value?.initial_condition ?? 0; return Math.min(maximum.value, initial + Math.floor(seconds.value * (maximum.value - initial) / Math.max(1, project.value?.required_seconds ?? 1))); });
+const strength = computed(() => {
+  const build = project.value;
+  if (!build) return 0;
+  const initial = build.initial_condition ?? 0;
+  // Keep the server value until there is actual work to interpolate between heartbeats.
+  if (build.condition !== undefined && seconds.value <= build.worked_seconds) return build.condition;
+  return Math.min(maximum.value, initial + Math.floor(seconds.value * (maximum.value - initial) / Math.max(1, build.required_seconds)));
+});
 function accept(build: api.Build) {
   if (project.value?.id !== build.id || build.status === 'building') dismissResult();
   // A receipt is a live notification, never a result restored from history.
@@ -97,9 +104,12 @@ async function send(path: string, body: Record<string, unknown> = {}, retry = fa
     }
     const wasWorking = working.value;
     if (result.build) { accept(api.build(result.build)); if (project.value?.status !== 'building') halt(); }
-    if (result.work && typeof result.work === 'object' && 'ended_at' in result.work) {
-      if (result.work.ended_at === null && project.value?.status === 'building' && !working.value) resume(project.value.id);
-      else if (result.work.ended_at !== null) halt();
+    if (result.work && typeof result.work === 'object') {
+      // A newly created shift may omit ended_at. The work receipt validator
+      // checks that start returned the requested project and a live shift.
+      const ended = 'ended_at' in result.work ? result.work.ended_at : undefined;
+      if ((ended === null || (path.endsWith('/start') && ended === undefined)) && project.value?.status === 'building' && !working.value) resume(project.value.id);
+      else if (ended != null) halt();
     }
     if (path.endsWith('/stop')) halt();
     if (!props.embedded && typeof result.return_node_id === 'number' && result.return_node_id > 0) {
@@ -117,12 +127,12 @@ async function send(path: string, body: Record<string, unknown> = {}, retry = fa
     }
   }
 }
-async function start() {
-  if (!project.value) return;
-  const id = project.value.id;
-  const result = await send(`builds/${id}/start`);
-  if (!result || !project.value || project.value.status !== 'building' || disposed) return;
-  if (!working.value) resume(id);
+const continuing = ref(false);
+async function start(arrived = false) {
+  if (!project.value || busy.value || uncertain.value || otherWork.value || !foreground.value || disposed || working.value ||
+      project.value.status !== 'building') return;
+  continuing.value = arrived;
+  await send(`builds/${project.value.id}/start`);
 }
 function resume(id: number) { halt(); working.value = true; nextHeartbeatAt = performance.now() + 10000; timer = setInterval(() => { if (foreground.value && !busy.value && !uncertain.value && performance.now() >= nextHeartbeatAt) void send(`builds/${id}/heartbeat`); }, 10_000); }
 async function stop() { if (project.value) await send(`builds/${project.value.id}/stop`); }
@@ -149,14 +159,14 @@ watch(() => props.node.revision, () => { if (foreground.value && project.value &
 onScopeDispose(() => { disposed = true; epoch++; halt(); clearInterval(animation); clearInterval(sync); });
 </script>
 <template lang="pug">
-world-panel.build-information(inset v-if="resultVisible || !project || project.status === 'building' || error || runner.error.value || uncertain" aria-label="Строительство")
+world-panel.build-information(:class="{ embedded }" inset v-if="resultVisible || !project || project.status === 'building' || error || runner.error.value || uncertain" aria-label="Строительство")
   world-section-heading.build-heading(:title="repairing ? 'Ремонт' : 'Строительство'" icon="hammer" level="h3")
     world-help-hint(label="Условия строительных работ")
       p Бюджет помощников: #[world-credits(:value="project?.labor_budget ?? '0'")] . Владелец работает бесплатно.
       p Время учитывается, пока эта страница открыта и есть связь с сервером.
       p После обрыва связи учитывается не больше 60 дополнительных секунд.
   n-alert(closable v-if="error" type="error") {{ error }}
-  world-travel-notice(v-if="runner.error.value && runner.travelNode.value" :node-id="runner.travelNode.value" :session="session")
+  world-travel-notice(v-if="runner.error.value && runner.travelNode.value" :key="runner.travelNode.value" :node-id="runner.travelNode.value" :session="session" :auto-revision="embedded && !continuing ? runner.localRevision?.value : undefined" @arrived="start(true)")
   n-alert(closable v-else-if="runner.error.value" type="error") {{ runner.error.value }}
   n-button(:theme-overrides="worldActionButtonTheme" v-if="uncertain" :loading="busy" @click="retry") Повторить запрос
   n-spin(v-if="loading && !project" size="small" aria-label="Загрузка строительства")
@@ -164,28 +174,30 @@ world-panel.build-information(inset v-if="resultVisible || !project || project.s
     n-alert(v-if="otherWork" type="info") Сначала остановите работу на стройке объекта №{{ otherWork }}.
     .build-progress-row
       .build-progress
-        p Прочность {{ strength }} / {{ maximum }}
+        p
+          font-awesome-icon.working(v-if="working || project.live_work?.length" :icon="repairing ? 'wrench' : 'hammer'" aria-hidden="true")
+          |  Прочность {{ strength }}/{{ maximum }}
         n-progress(type="line" :percentage="Math.min(100, 100 * seconds / Math.max(1, project.required_seconds))" :show-indicator="false")
       font-awesome-icon.build-sync(icon="spinner" :spin="busy || polling" :class="{ active: busy || polling }" :title="busy || polling ? 'Сверяем прогресс' : 'Прогресс синхронизирован'" aria-label="Синхронизация прогресса")
     .build-actions
-      n-button(:theme-overrides="worldActionButtonTheme" v-if="!working" type="primary" :disabled="busy || uncertain || !!otherWork" @click="start")
+      n-button(:theme-overrides="worldActionButtonTheme" v-if="!working" type="primary" :aria-label="repairing ? 'Ремонтировать' : 'Строить'" :disabled="busy || uncertain || !!otherWork" @click="start()")
         template(#icon)
-          font-awesome-icon(icon="hammer")
-        | {{ repairing ? 'Ремонтировать' : 'Строить' }}
-      n-button(:theme-overrides="worldNeutralButtonTheme" v-else :disabled="busy || uncertain" @click="stop")
+          font-awesome-icon(:icon="repairing ? 'wrench' : 'hammer'")
+        span.caption {{ repairing ? 'Ремонтировать' : 'Строить' }}
+      n-button(:theme-overrides="worldNeutralButtonTheme" v-else aria-label="Остановить" :disabled="busy || uncertain" @click="stop")
         template(#icon)
           font-awesome-icon(icon="pause")
-        | Остановить
+        span.caption Остановить
       app-popover(kind="tooltip" v-if="owner === project.owner_user_id")
         template(#trigger)
           n-button(:theme-overrides="worldNeutralButtonTheme" aria-label="Название и бюджет" :disabled="busy || uncertain" @click="settingsOpen = true")
             template(#icon)
               font-awesome-icon(icon="pencil-alt")
         | Название и бюджет
-      n-button(:theme-overrides="worldDangerButtonTheme" type="error" v-if="owner === project.owner_user_id" :disabled="busy || uncertain" @click="requestCancel")
+      n-button(:theme-overrides="worldDangerButtonTheme" type="error" v-if="owner === project.owner_user_id" :disabled="busy || uncertain" :aria-label="repairing ? 'Завершить ремонт досрочно' : 'Отменить строительство'" @click="requestCancel")
         template(#icon)
           font-awesome-icon(icon="times")
-        | {{ repairing ? 'Завершить ремонт досрочно' : 'Отменить' }}
+        span.caption {{ repairing ? 'Завершить ремонт досрочно' : 'Отменить' }}
   world-build-results(v-else-if="resultVisible && project" :project="project" @close="dismissResult")
   p(v-else-if="!error && !project") Здесь сейчас нет доступной стройки.
   build-settings-modal(v-model:show="settingsOpen" :project="project" :name="node.name" :owner="owner" :session="session" @saved="refresh(); emit('changed')")
@@ -203,4 +215,12 @@ slot(v-else)
 <style scoped>
 .build-heading { display: flex; align-items: start; justify-content: space-between; gap: .5rem; }.build-heading h3 { margin: 0; }
 .build-information { display: grid; gap: .75rem; }.build-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }.build-progress-row { display: grid; grid-template-columns: minmax(0, 1fr) 1rem; gap: .5rem; align-items: start; }.build-progress { display: grid; gap: .5rem; }.build-progress p { margin: 0; }.build-sync { opacity: .3; }.build-sync.active { opacity: 1; color: var(--primary); }
+.working { display: inline-block; color: var(--primary); transform-origin: 16% 82%; animation: swing 1.15s ease-in-out infinite; }
+@keyframes swing { 0%, 55%, 100% { transform: rotate(-18deg); } 40% { transform: rotate(26deg); } }
+@media(prefers-reduced-motion: reduce) { .working { animation: none; } }
+@media(max-width:640px) {
+  .embedded .caption { display:none; }
+  .embedded .build-actions :deep(.n-button) { min-height: 44px; min-width: 44px; padding-inline: .65rem; touch-action: manipulation; }
+  .embedded .build-actions :deep(.n-button__icon) { margin:0; }
+}
 </style>

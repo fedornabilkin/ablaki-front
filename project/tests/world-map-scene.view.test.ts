@@ -363,7 +363,7 @@ it('keeps SVG positions local on sparse maps and shortens only the visible capti
   expect(Math.abs(top)).toBeLessThan(1056);
   expect(button.props.transform).toBe(`translate(${left + 150} ${top + 100})`);
   expect(button.props['aria-label']).toBe(name);
-  expect(findView(button, n => n.tag === 'text')?.text).toMatch(/…$/);
+  expect(findView(root, n => n.props.class === 'overlay' && n.props.transform === button.props.transform)?.children.some(n => n.tag === 'text' && n.text?.endsWith('…'))).toBe(true);
   expect(findView(root, n => n.props['data-node-id'] === camp.id)).toBeUndefined();
   zoom.scale = .4;
   await flushView();
@@ -686,7 +686,10 @@ it.each([false, true])('keeps the rear building selectable through a roof (rever
     const markers = svg.children.filter(n => n.props.role === 'button');
     expect(markers.map(n => n.props['data-node-id'])).toEqual([30, 31]);
     const plots = findView(svg, n => n.props.class?.includes('plots'))!;
-    expect(findView(plots, n => n.props['aria-label'] === 'Ящик')).toBeDefined();
+    const icons = findView(svg, n => n.props.class === 'labels')!;
+    expect(findView(icons, n => n.props['aria-label'] === 'Ящик')).toBeDefined();
+    expect(svg.children.indexOf(icons)).toBeGreaterThan(svg.children.indexOf(markers[1]));
+    expect(icons.props['pointer-events']).toBe('none');
     expect(svg.children.indexOf(plots)).toBeLessThan(svg.children.indexOf(markers[0]));
     for (const n of markers) {
       expect(n.props.tabindex).toBe('0');
@@ -704,12 +707,14 @@ it.each([false, true])('keeps the rear building selectable through a roof (rever
     await flushView();
     const outline = findView(svg, n => n.props.class === 'selection-outline')!;
     expect(outline?.props.d).toBe(findView(plots, n => n.props.class === 'selected')?.props.d);
-    expect(svg.children.indexOf(outline)).toBeGreaterThan(svg.children.indexOf(labels));
+    expect(outline.parent).toBe(plots);
+    expect(svg.children.indexOf(plots)).toBeLessThan(svg.children.indexOf(markers[0]));
+    expect(svg.children.findLastIndex(n => n.props.class === 'overlay')).toBeGreaterThan(svg.children.indexOf(markers[1]));
     expect(outline.props['pointer-events']).toBe('none');
     const focus = findView(svg, n => n.props.class === 'focus-outline')!;
     expect(focus.props.transform).toBe(markers[0].props.transform);
     expect(focus.props['pointer-events']).toBe('none');
-    expect(svg.children.indexOf(focus)).toBeGreaterThan(svg.children.indexOf(outline));
+    expect(svg.children.indexOf(focus)).toBeGreaterThan(svg.children.indexOf(plots));
     svg.props.onFocusout();
     await flushView();
     expect(findView(svg, n => n.props.class === 'focus-outline')).toBeUndefined();

@@ -184,7 +184,7 @@ it.each([
   await flushView();
   const action = findView(root, n => n.tag === 'button' && viewText(n).includes('К строительству'));
   expect(Boolean(action)).toBe(offered);
-  if (offered) expect(action!.props['aria-haspopup']).toBe('dialog');
+  if (offered) expect(action!.props['aria-expanded']).toBe(false);
   expect(findView(root, n => n.tag === 'a' && viewText(n).includes('К строительству'))).toBeUndefined();
   app.unmount();
 });

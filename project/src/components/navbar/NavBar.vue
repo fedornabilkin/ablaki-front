@@ -177,4 +177,12 @@ header.site-header(ref="header" :class="{ compact, atlas, 'world-section': world
   .atlas-tabs a:hover, .atlas-tabs a[aria-current] { border-bottom-color: var(--primary); }
   .atlas-tabs a[aria-current] svg { color: var(--primary); }
 }
+.site-header.compact:not(.menu-open) {
+  .navbar { min-height: 2.45rem; padding-block: .08rem; }
+  .brand, .nav-toggle, .nav-account, .nav-item, .atlas-tabs a { min-height: 2.35rem; height: 2.35rem; }
+  .brand-logo { width: 1.45rem; height: 1.45rem; }
+  :deep(.account-login), :deep(.metric), :deep(.bell-button) { min-height: 2.35rem; height: 2.35rem; }
+  :deep(.bell-button svg) { font-size: 1rem; }
+  :deep(.notification-badge) { font-size: .62rem; min-width: 1rem; height: 1rem; right: -.45rem; top: -.33rem; }
+}
 </style>

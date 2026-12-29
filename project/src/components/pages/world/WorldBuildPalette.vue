@@ -109,7 +109,7 @@ section.build-palette(aria-label="Каталог построек")
               |  {{ formatDuration(item.build_seconds) }}
             span(v-if="item.builder_elixir_used" title="Будет израсходован один эликсир") 🧪 ×1
     p.palette-empty(v-if="!loading && !filteredChoices.length") По этим фильтрам построек нет.
-  build-settings-modal(v-model:show="open" :project="project" :name="name" :owner="owner" :session="session" :draft="draft" :budget-error="budgetError" :creating="runner.busy.value" :creation-error="runner.error.value" :creation-pending="!!runner.pending.value" @refresh-budget="refreshBudget" @create="create" @saved="emit('changed')")
+  build-settings-modal(:inline="!!preset" v-model:show="open" :project="project" :name="name" :owner="owner" :session="session" :draft="draft" :budget-error="budgetError" :creating="runner.busy.value" :creation-error="runner.error.value" :creation-pending="!!runner.pending.value" @refresh-budget="refreshBudget" @create="create" @saved="emit('changed')")
 </template>
 <style scoped>
 .build-palette { display: grid; gap: .75rem; min-width: 0; }

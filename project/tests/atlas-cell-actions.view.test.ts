@@ -18,7 +18,7 @@ const point = { x: 1, y: 0 };
 const centre = { x: 0, y: 0 };
 const next = { x: 2, y: 0 };
 function fixture(): WorldMapData {
-  return { node_id: 17, cells: [{ ...point, state: 'open' }], items: [], can_expand: true, exploration: {
+  return { node_id: 17, pricing: { single_prices: [{ ring: 2, price: '3.0000' }] } as WorldMapData['pricing'], cells: [{ ...point, state: 'open' }], items: [], can_expand: true, exploration: {
     level: 2, max_level_per_node: 3, allowed: true, reason: '', elixir_quantity: 0,
     survey: parseCellSurvey({ level: 5, maps: [{ ...point, grid: '0000000000222000000000000', below: [] }],
       blocked: [{ ...next, reason: 'Исследуйте средний ряд. Готово 3 из 5.' }] }),
@@ -74,7 +74,7 @@ it('keeps the path after refresh, needs two discoveries but no purchase to compl
   v.app.unmount();
 });
 
-it('opens all 25 discoveries only below a purchased cell and requires an explicit confirmation', async () => {
+it('opens all 25 discoveries only below a purchased cell and buys once on one explicit click with the displayed price', async () => {
   const v = view();
   expect(childGrid(v.map.value, [point, point])).toBeUndefined();
   expect(childGrid(v.map.value, [point, centre])).toBe('1'.repeat(25));
@@ -90,8 +90,6 @@ it('opens all 25 discoveries only below a purchased cell and requires an explici
   expect(v.text()).not.toContain('Подтвердить покупку');
   await v.click('Приобрести');
   expect(v.text()).toContain('Стоимость 3 Cr');
-  expect(v.submit).not.toHaveBeenCalled();
-  await v.click('Подтвердить покупку');
   expect(v.submit.mock.calls).toEqual([['/nodes/17/map-buy', input, preview]]);
   v.app.unmount();
 });
@@ -141,5 +139,22 @@ it('checks explorer progress on demand, leaving enrolment and level-up as separa
   expect(v.submit).toHaveBeenCalledWith('/professions/8/level-up', {}, proposal);
   expect(v.submit).toHaveBeenCalledTimes(2);
   expect(quote).not.toHaveBeenCalled();
+  v.app.unmount();
+});
+
+it('stops at a changed price and ignores duplicate taps on the accepted quote', async () => {
+  const v = view(next);
+  v.map.value.cells = [{ ...next, state: 'discovered' }];
+  await flushView();
+  const input = { cells: [next], use_elixir: false, top_up: false };
+  const preview = { terms: { ...input, price: '4.0000', personal_charge: '0.0000', action: 'buy', node_id: 17 } };
+  quote.mockResolvedValueOnce(preview);
+  await v.click('Приобрести');
+  expect(v.submit).not.toHaveBeenCalled();
+  expect(v.text()).toContain('Цена изменилась');
+  expect(v.text()).toContain('Стоимость 4 Cr');
+  v.submit.mockResolvedValueOnce({ changed_node_ids: [17] });
+  await Promise.all([v.click('Приобрести'), v.click('Приобрести')]);
+  expect(v.submit.mock.calls).toEqual([['/nodes/17/map-buy', input, preview]]);
   v.app.unmount();
 });

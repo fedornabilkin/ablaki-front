@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
+import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
@@ -16,10 +17,11 @@ import { deposit, landNames, unknownNames } from '@/entities/world/landscape';
 import { buildingStage } from '@/entities/world/mapArt';
 import { objectKind, sceneIcon } from '@/entities/world/mapScene';
 import { nodeLabels, type WorldNode } from '@/entities/world/types';
-import AppDialog from '@/components/AppDialog.vue';
 import WorldMapBoard from './WorldMapBoard.vue';
 import AtlasPlacement from './AtlasPlacement.vue';
 import { useWorldCommand } from '@/hooks/useWorldCommand';
+import { quotedCellPrice } from '@/entities/world/mapSelection';
+import { formatExactCredits } from '@/entities/world/credits';
 import { explorationHint } from '@/entities/world/cellSurvey';
 
 const AtlasCellActions = defineAsyncComponent(() => import('./AtlasCellActions.vue'));
@@ -70,11 +72,14 @@ const canOpen = computed(() => {
   const target = selected.value ?? node.value;
   return target && accessible(target);
 });
-const canManageBuild = computed(() => construction.value && canOpen.value && owner.value > 0 && screen.value?.capabilities?.world_write);
+const repairStarted = ref(false);
+const managingRepair = computed(() => repairStarted.value || !!focus.value?.details.repair_active);
+const canManageBuild = computed(() => (construction.value || managingRepair.value) && canOpen.value && owner.value > 0 && screen.value?.capabilities?.world_write);
 const buildOpen = ref(false);
 const mapArea = ref<HTMLElement>();
 const buildChanged = ref(false);
-watch([focus, owner, canManageBuild, () => auth.state.auth.revision], () => {
+watch([focus, owner, () => auth.state.auth.revision], () => {
+  repairStarted.value = false;
   buildOpen.value = false;
   buildChanged.value = false;
 }, { flush: 'sync' });
@@ -83,6 +88,16 @@ function manageBuild() {
   closeTools();
   hold();
   buildOpen.value = true;
+  void nextTick(() => {
+    const work = container.value?.querySelector<HTMLElement>?.('.worksite');
+    work?.focus?.({ preventScroll: true });
+    work?.scrollIntoView?.({ block: 'nearest' });
+  });
+}
+function repairCreated() {
+  repairStarted.value = true;
+  manageBuild();
+  buildChanged.value = true;
 }
 function returnToMap() {
   void closeBuild();
@@ -119,6 +134,7 @@ const { reconcile, committed } = useAtlasUpdates(
 );
 function closeBuild() {
   buildOpen.value = false;
+  repairStarted.value = false;
   const tile = active.value, target = focus.value;
   if (!buildChanged.value || !tile || !target) return;
   buildChanged.value = false;
@@ -168,7 +184,10 @@ async function updateCell() {
     preview(false);
     notice.value = 'Карта обновлена';
     const target = next.map.items.find(n => occupiesCell(n, localPoint(next, point)));
-    if (target && accessible(target)) mark.value = { tile: next, object: target, points: [point] };
+    if (target && accessible(target)) {
+      mark.value = { tile: next, object: target, points: [point] };
+      if (canManageBuild.value) manageBuild();
+    }
   } finally { updating.value = false; }
 }
 const locked = computed(() => updating.value || command.busy.value || !!command.pending.value);
@@ -191,6 +210,20 @@ watch(showSurvey, allowed => { if (!allowed) inside.value = false; });
 function canExplore(p: MapPoint) {
   return !!canManageCell.value && !!active.value && tileAt(tiles.value, p) === active.value && !occupied(p)
     && !explorationHint(active.value.map, [], localPoint(active.value, p));
+}
+// A fast second tap on Explore must not buy the newly discovered cell.
+let lastSurveyTap = -Infinity;
+function runSurvey(e: MouseEvent) {
+  if (e.detail && performance.now() - lastSurveyTap < 550) return;
+  lastSurveyTap = performance.now();
+  void surveyTools.value?.action?.run();
+}
+const surveyTools = ref<InstanceType<typeof AtlasCellActions>>();
+function cellPrice(p: MapPoint) {
+  const tile = active.value;
+  if (!canManageCell.value || !tile || tileAt(tiles.value, p) !== tile || occupied(p)) return '';
+  const price = quotedCellPrice(tile.map, localPoint(tile,p));
+  return price ? formatExactCredits(price) : '';
 }
 const previewing = ref(false);
 
@@ -328,7 +361,7 @@ let request = 0;
 let refreshing: AtlasTile | undefined;
 watch([active, gap], () => {
   if (!refreshing) return;
-  // A drag can change the active camp without changing the URL.
+  // A drag can change the active camp before the address settles.
   refreshing = undefined;
   request++;
   loading.value = false;
@@ -337,14 +370,57 @@ watch([active, gap], () => {
 function retry() {
   if (!loading.value) void load(!!refreshing);
 }
+// The route contains no cell contents, character, permissions or session state.
+// Replace within one map, push only on a settled change of map. Never reload our own write.
+let pendingAddress: ReturnType<typeof setTimeout> | undefined;
+let ownAddress = '';
+// A lazy route may take longer to import than the camera debounce.
+// In particular a pending URL replace must never win over Back or Forward.
+let navigating = false;
+const removeBefore = router.beforeEach?.(to => {
+  if (to.fullPath !== ownAddress) {
+    navigating = true;
+    clearTimeout(pendingAddress);
+  }
+});
+const removeAfter = router.afterEach?.(() => { navigating = false; });
+function encodeFromRoute() { const view = decodeCamera(route.query?.camera); return view && encodeCamera(view); }
+function address(id: number, camera?: string) {
+  const query = { ...route.query };
+  delete query.edge;
+  if (camera) query.camera = camera;
+  else delete query.camera;
+  return { path: '/world/atlas/' + id, query, hash: route.hash };
+}
+function rememberCamera() {
+  clearTimeout(pendingAddress);
+  if (navigating || loading.value || !node.value || error.value || requestedEdge || transition) return;
+  pendingAddress = setTimeout(async () => {
+    if (navigating || loading.value || !node.value || error.value || transition || !router.resolve) return;
+    const view = board.value?.readCamera?.();
+    const camera = view && encodeCamera(view);
+    if (!camera) return;
+    const id = node.value.id;
+    const to = address(id, camera);
+    const expected = router.resolve(to).fullPath;
+    if (route.fullPath === expected) return;
+    ownAddress = expected;
+    try {
+      if (route.params.id && Number(route.params.id) !== id) await router.push(to);
+      else await router.replace(to);
+    } finally { if (ownAddress === expected) ownAddress = ''; }
+  }, 260);
+}
+watch(() => node.value?.id, rememberCamera);
 let transition: { from: number; to: number; pivot?: MapPoint } | undefined;
 function visit(id: number, pivot?: MapPoint) {
   if (loading.value || !node.value) return;
   const tile = tiles.value.find(t => t.node.id === id);
   if (tile) { centre(tile); return; }
   if (Number(route.params.id) === id && !route.query?.edge) { void load(); return; }
+  clearTimeout(pendingAddress);
   transition = { from: node.value.id, to: id, pivot };
-  void router.push('/world/atlas/' + id);
+  void router.push(address(id));
 }
 function open(n: WorldNode) { if (accessible(n)) visit(n.id); }
 async function load(refresh = false) {
@@ -370,7 +446,7 @@ async function load(refresh = false) {
     if (route.params.country) {
       const match = page.map?.items.find(n => n.type === 'COUNTRY' && n.code === route.params.country);
       if (!match) { error.value = 'Страна недоступна.'; return; }
-      await router.replace('/world/atlas/' + match.id);
+      await router.replace(address(match.id, encodeFromRoute()));
       return;
     }
     const first = id === null && page.camps?.[0];
@@ -392,7 +468,7 @@ async function load(refresh = false) {
     const returning = arrival && tile.map.items.find(n => n.id === arrival.from);
     if (returning) select(returning);
     await nextTick();
-    if (turn === request) board.value?.frameAt(arrival?.pivot);
+    if (turn === request) board.value?.frameAt(arrival?.pivot, arrival || requestedEdge ? undefined : decodeCamera(route.query?.camera));
   } catch (reason) {
     if (accessDenied(reason)) deny();
     else if (turn === request) error.value = worldError(reason);
@@ -405,8 +481,13 @@ watch(() => auth.state.auth.revision, () => {
   clear();
   void load();
 }, { flush: 'sync' });
-watch(() => route.fullPath, () => load(), { immediate: true });
-onScopeDispose(() => { request++; });
+watch(() => route.fullPath, path => {
+  if (ownAddress && path === ownAddress) { ownAddress = ''; return; }
+  clearTimeout(pendingAddress);
+  ownAddress = '';
+  void load();
+}, { immediate: true });
+onScopeDispose(() => { clearTimeout(pendingAddress); removeBefore?.(); removeAfter?.(); request++; });
 
 const AtlasChronicle = defineAsyncComponent(() => import('./AtlasChronicle.vue'));
 const WorldPresenceUsers = defineAsyncComponent(() => import('./WorldPresenceUsers.vue'));
@@ -468,7 +549,8 @@ watch([active, gap], () => { closeTools(); people.value = false; });
 
 <template lang="pug">
 main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keydown.esc="closeTools")
-  p(v-if="loading && !node" role="status") Загружаем карту…
+  p(v-if="loading && !node" role="status" aria-label="Загрузка карты")
+    font-awesome-icon(icon="spinner" spin)
   div(v-if="error && !node" role="alert")
     p {{ error }}
     button(:disabled="loading" @click="retry") Повторить
@@ -526,12 +608,29 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               span {{ p.x }}, {{ p.y }}
             p(v-if="canPlaceItem") Для размещения выберите свободную клетку.
         .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
-          span.level(:title="mapTitle") {{ 'Уровень ' + (level + 1) }}
-          button.clear-cell(v-if="cell && !selected" type="button" @click="clear") Снять выбор
-          world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
+          span.level(:title="mapTitle")
+            span.long Уровень
+            span.short Ур.
+            |  {{ level + 1 }}
+          .dock(v-if="cell" role="group" aria-label="Действия на карте"
+            @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
+            @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
+            button(v-if="showSurvey && surveyTools?.action" type="button" :title="surveyTools.action.label" :aria-label="surveyTools.action.label" :disabled="locked || surveyTools.busy" @click="runSurvey")
+              font-awesome-icon(:icon="surveyTools.action.icon")
+            template(v-if="placement && !inside")
+              button(v-if="canBuildHere" type="button" title="Разместить объект" aria-label="Разместить объект" :disabled="locked" :aria-expanded="palette === 'object'" @click="setPalette('object')")
+                font-awesome-icon(icon="house")
+              button(v-if="canPlaceItem" type="button" title="Разместить предмет" aria-label="Разместить предмет" :disabled="locked" :aria-expanded="palette === 'item'" @click="setPalette('item')")
+                font-awesome-icon(icon="cube")
+            button(v-if="selected && canOpen" type="button" title="Приблизить" aria-label="Приблизить объект" @click="open(selected)")
+              font-awesome-icon(icon="search")
+            button.clear-cell(type="button" title="Снять выбор" aria-label="Снять выбор" @click="clear")
+              font-awesome-icon(icon="times")
+          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
-            :cell-price="() => ''" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
-          span.progress(v-if="loading" role="status") Загружаем карту…
+            :cell-price="cellPrice" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
+          span.progress(v-if="loading || searching" role="status" aria-label="Загрузка карты")
+            font-awesome-icon(icon="spinner" spin)
           .failed(v-if="error" role="alert")
             span {{ error }}
             button(:disabled="loading" @click="retry") Повторить
@@ -574,41 +673,43 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           p(v-if="notice && !inside" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
           button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/'))" @click="command.retry") Проверить предыдущую операцию
-          atlas-cell-actions(v-if="showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" @inside="setInside")
+          atlas-cell-actions(ref="surveyTools" docked v-if="showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" @inside="setInside")
           template(v-if="placement && !inside")
             .cell-tools(v-if="canBuildHere || canPlaceItem")
-              button(v-if="canBuildHere" type="button" :disabled="locked" :aria-expanded="palette === 'object'" @click="setPalette('object')")
+              span(v-if="canBuildHere")
                 font-awesome-icon(icon="house")
-                | Разместить объект
-              button(v-if="canPlaceItem" type="button" :disabled="locked" :aria-expanded="palette === 'item'" @click="setPalette('item')")
+                |  Разместить объект
+              span(v-if="canPlaceItem")
                 font-awesome-icon(icon="cube")
-                | Разместить предмет
+                |  Разместить предмет
             atlas-placement(v-if="canBuildHere && palette === 'object'" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
               template(#default="choice")
                 world-build-palette(:key="choice.template.id" :preset="choice.template" :node="node" :map="map" :selection="[placement]" :owner="owner" :session="session" :revision="node.revision" :writable="!locked" @changed="updateCell")
             world-placement-palette(v-if="canPlaceItem && palette === 'item'" :key="placementKey" :node="node" :map="map" :selection="[placement]" :session="session" :revision="node.revision" :command="command" :writable="!updating")
           p(v-if="resource && cell && node.type === 'SETTLEMENT'") На новой стоянке будет преобладать этот ресурс.
           world-start-panel(v-if="canSettle && cell" :key="node.id" :node="node" :spot="cell" :owner="owner" :writable="true" :session="auth.state.auth.revision" @placed="id => router.push('/world/atlas/' + id)")
-          .building-state(v-if="build" :data-stage="build.stage")
+          .building-state(v-if="build && !buildOpen" :data-stage="build.stage")
             .phase
               font-awesome-icon(:icon="build.icon" aria-hidden="true")
               | {{ build.label }}
-            template(v-if="build.percent !== undefined && build.stage !== 'built'")
+            template(v-if="focus && typeof focus.details.condition === 'number' && Number(focus.details.max_condition) > 0")
               .meta
-                span {{ build.stage === 'repair' ? 'Прочность' : 'Готовность' }}
-                strong {{ build.percent }}%
-              progress(:value="build.percent" max="100" :aria-label="build.stage === 'repair' ? 'Прочность' : 'Готовность'")
-          button.atlas-action.primary(v-if="canManageBuild" :disabled="loading" aria-haspopup="dialog" @click="manageBuild") К строительству
-            font-awesome-icon(icon="arrow-right" aria-hidden="true")
-          p(v-else-if="construction" role="status") Стройка доступна только для просмотра.
-          world-repair-panel(v-if="build?.stage === 'repair' && canOpen && focus?.owned_by_me && owner && screen.capabilities?.world_write" :key="focus.id" :node="focus" :owner="owner" :session="session" :writable="!loading" @changed="committed(focus.id)")
+                span Прочность
+                strong {{ focus.details.condition }}/{{ focus.details.max_condition }}
+              progress(:value="focus.details.condition" :max="focus.details.max_condition" aria-label="Прочность")
+          button.atlas-action.primary(v-if="canManageBuild && !buildOpen" :disabled="loading" :aria-expanded="buildOpen" :aria-label="managingRepair ? 'К ремонту' : 'К строительству'" @click="manageBuild")
+            font-awesome-icon(:icon="managingRepair ? 'wrench' : 'hammer'" aria-hidden="true")
+            span {{ managingRepair ? 'К ремонту' : 'К строительству' }}
+          p(v-else-if="construction && !canManageBuild" role="status") Стройка доступна только для просмотра.
+          world-repair-panel(v-if="build?.stage === 'repair' && !managingRepair && canOpen && focus?.owned_by_me && owner && screen.capabilities?.world_write" embedded :key="focus.id" :node="focus" :owner="owner" :session="session" :writable="!loading" @changed="repairCreated")
+          section.worksite(v-if="buildOpen && focus && canManageBuild" tabindex="-1" :aria-label="focus.label")
+            world-build-panel(:key="focus.id" embedded :node-id="focus.id" :revision="focus.revision" :session="session" :owner="owner" @changed="buildChanged = true")
+              p Здесь сейчас нет доступной стройки.
+            button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
+              font-awesome-icon(icon="map")
+              span Вернуться к карте
           button(v-if="selected && canOpen" @click="open(selected)") Приблизить
         atlas-chronicle(v-if="owner && !gap && accessible(node)" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
-    app-dialog(v-if="buildOpen && focus && canManageBuild" :show="true" icon="hammer" :title="focus.label" @update:show="!$event && closeBuild()")
-      world-build-panel(:key="focus.id" embedded :node-id="focus.id" :revision="focus.revision" :session="auth.state.auth.revision" :owner="owner" @changed="buildChanged = true")
-        p Здесь сейчас нет доступной стройки.
-      template(#footer)
-        button.back-to-map(type="button" @click="returnToMap") Вернуться к карте
 </template>
 <style scoped>
 .camp { width: 100%; max-width: 100rem; padding: 1rem clamp(.8rem, 1.3vw, 1.6rem) 2rem; color: var(--text); overflow-wrap: anywhere; }
@@ -656,11 +757,18 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(19rem,31%); gap: 1rem; align-items: start; }
 .canvas, .card, .chronicle, .objects, .drawer { min-width: 0; background: var(--bg-surface); border: 1px solid #ffffff26; border-radius: .75rem; }
 .canvas, .viewport, aside { position: relative; }
-.clear-cell { position: absolute; top: .6rem; right: .6rem; z-index: 1; background: #0c0d0ee6; font-size: .85rem; }
+.dock { position: absolute; left: .55rem; bottom: .65rem; z-index: 2; display: grid; gap: .38rem; }
+.dock button { width: 44px; min-height: 44px; padding: 0; justify-content: center; background: #101214ed; color: #ffac45; border: 1px solid #ffffff52; box-shadow: 0 1px 6px #0006; touch-action: manipulation; }
+.dock .clear-cell { color: white; }
+.dock button[aria-expanded=true] { color: #15110c; background: var(--primary); }
+.dock button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+.level .short { display: none; }
+@media(max-width: 640px) { .level .long { display:none; } .level .short { display:inline; } }
+@media(prefers-reduced-motion: reduce) { .camp :deep(.fa-spin) { animation: none; } }
 .canvas, .chronicle { overflow: hidden; }
-.toolbar { padding: .45rem 1rem; border-bottom: 1px solid var(--border); }
+.toolbar { padding: .18rem .7rem; border-bottom: 1px solid var(--border); }
 .cell-tools { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7.2rem),1fr)); gap: .5rem; }
-.cell-tools button { min-height: 48px; padding: .5rem; font-size: .92rem; }
+.cell-tools span { font-size: .86rem; color: var(--text-muted); }
 .cell-tools svg { color: var(--primary); }
 /* Keep the map at the same height when the tools disappear over an empty tile. */
 .toolbar button { min-height: 44px; padding-block: .3rem; font-size: .94rem; background: #ffffff04; }
@@ -710,7 +818,7 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
   .card .building-state { gap: .45rem; }
 }
 @media (max-width: 39rem) {
-  .toolbar { gap: .4rem; padding: .35rem .5rem; }
+  .toolbar { gap: .4rem; padding: .1rem .5rem; }
   .toolbar .facts .occupants { width: auto; min-width: 44px; gap: .35rem; }
   .toolbar button { width: 2.65rem; }
   .toolbar button span { display: none; }
@@ -725,4 +833,6 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
   .identity .away { max-width: 48%; gap: .25rem; font-size: .75rem; }
 }
 @media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
+.worksite { display: grid; gap: .6rem; min-width: 0; }
+@media (max-width: 640px) { .back-to-map span, .atlas-action span { display:none; } }
 </style>

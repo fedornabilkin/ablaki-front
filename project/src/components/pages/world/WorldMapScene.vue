@@ -139,7 +139,7 @@ const annotations = computed(() => {
     const hint = item ? item.name || 'Предмет' : free ? 'Свободно' : explore ? 'Можно исследовать' : 'К покупке';
     const label = item ? hint : price ? price + ' Cr' : state === 'discovered' ? hint : '';
     const p = local(cell);
-    return [{ key, x, y, icon, label, free, purchase, hint, title: `Ячейка ${p.x}, ${p.y} · ${hint}` }];
+    return [{ key, x, y, icon, label, free, purchase, price, hint, title: `Ячейка ${p.x}, ${p.y} · ${hint}` }];
   });
 });
 
@@ -301,18 +301,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       path.blocked(v-if="placement.blocked" :d="placement.blocked")
       path.taken(v-if="placement.taken" :d="placement.taken")
     path.selected(v-if="selectedPath" :class="{ candidate: !!placement }" :d="selectedPath")
-    g(v-if="placement" pointer-events="none" :transform="'translate(' + selectedPlots[0].x + ' ' + selectedPlots[0].y + ') scale(' + badgeScale + ')'")
-      circle(r="15" fill="#11332b")
-      font-awesome-icon(icon="hammer" x="-9" y="-9" width="18" height="18" color="#7dfbd0" aria-label="Место постройки")
-    g.annotation(v-for="a in annotations" :key="a.key" :transform="'translate(' + a.x + ' ' + a.y + ')'" :aria-label="a.hint")
-      title {{ a.title }}
-      path(:d="diamond" fill="transparent")
-      path.map-free(v-if="a.free && !painted" d="M-7 0H7 M0 -7V7")
-      g.purchase(v-if="a.purchase" :transform="'scale(' + badgeScale + ')'" aria-label="Исследовано · нужно приобрести")
-        circle(r="14")
-        font-awesome-icon(icon="coins" x="-9" y="-9" width="18" height="18")
-      font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
-      text.label(v-if="a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
+    polygon.selection-outline(v-if="selectedFootprint" :points="polygon(selectedFootprint.footprint || [])" pointer-events="none" aria-hidden="true")
+    path.selection-outline(v-else-if="painted && selectedPath && !placement" :d="selectedPath" pointer-events="none" aria-hidden="true")
   g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here, sparse } in visible" :key="key"
     :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active, owned: node.owned_by_me, campsite: details?.home, locked: details?.locked }]" role="button" tabindex="0"
     :data-art="sprite?.sheet" :data-stage="stage?.stage" :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
@@ -323,6 +313,22 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       svg.sprite(:x="sparse ? -90 : -74" :y="sparse ? -111 : -89" :width="sparse ? 180 : 148" :height="sparse ? 154 : 132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
         use(:href="'#' + prefix + sprite.sheet")
     use(v-else :href="'#' + prefix + icon")
+  g.labels(v-if="paths" pointer-events="none")
+    g(v-if="placement" pointer-events="none" :transform="'translate(' + selectedPlots[0].x + ' ' + selectedPlots[0].y + ') scale(' + badgeScale + ')'")
+      circle(r="15" fill="#11332b")
+      font-awesome-icon(icon="hammer" x="-9" y="-9" width="18" height="18" color="#7dfbd0" aria-label="Место постройки")
+    g.annotation(v-for="a in annotations" :key="a.key" :transform="'translate(' + a.x + ' ' + a.y + ')'" :aria-label="a.hint")
+      title {{ a.title }}
+      path(:d="diamond" fill="transparent")
+      path.map-free(v-if="a.free && !painted" d="M-7 0H7 M0 -7V7")
+      g.purchase(v-if="a.purchase" :transform="'scale(' + (a.price ? Math.min(3.6, Math.max(badgeScale, .84 / scale)) : badgeScale) + ')'" aria-label="Исследовано · нужно приобрести")
+        circle(:r="a.price && scale < .45 ? 11 : 14")
+        font-awesome-icon(icon="coins" x="-9" y="-9" width="18" height="18")
+        text.cost(v-if="a.price" text-anchor="middle" y="26") {{ scale < .45 ? a.price : a.label }}
+      font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
+      text.label(v-if="a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
+  g.overlay(v-for="{ key, x, y, node, coordinates, stage, details, here, label, sprite } in visible" :key="'overlay-'+key"
+    :transform="'translate(' + x + ' ' + y + ')'" pointer-events="none" aria-hidden="true")
     template(v-if="details")
       g.status-icon(v-if="stage?.stage === 'repair' && !details.signs.some(s => s[0] === 'wrench')" :transform="'translate(-40 -45) scale(' + badgeScale + ')'" :aria-label="stage.label")
         circle(r="11")
@@ -343,9 +349,6 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g.sprite-label(v-for="{ key, x, y, label, labelWidth, active, node } in captions" :key="key" :class="{ active: active || focused === node.id }" :transform="'translate(' + x + ' ' + y + ') scale(' + 1 / scale + ')'")
       rect(:x="-labelWidth / 2" y="-8" :width="labelWidth" height="19" rx="4")
       text(y="6" text-anchor="middle" :style="{ font }") {{ label }}
-  //- Keep fills and hit targets at ground level. Roofs must not hide the outline.
-  polygon.selection-outline(v-if="selectedFootprint" :points="polygon(selectedFootprint.footprint || [])" pointer-events="none" aria-hidden="true")
-  path.selection-outline(v-else-if="painted && selectedPath && !placement" :d="selectedPath" pointer-events="none" aria-hidden="true")
   path.focus-outline(v-if="focusedSprite" :transform="'translate(' + focusedSprite.x + ' ' + focusedSprite.y + ')'" :d="'M0 0' + diamond" pointer-events="none" aria-hidden="true")
   g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
@@ -381,6 +384,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .landscape .open { stroke: #ffd8839c; stroke-width: .95; }
 .landscape .discovered { stroke: #56edd5; stroke-width: 1.3; }
 .landscape .blocks { stroke: #ecd29351; stroke-width: .9; stroke-dasharray: 6 6; }
+.cost { font: 700 13px system-ui; fill: #ffe2a1; paint-order: stroke; stroke: #13130f; stroke-width: 4px; }
 .purchase { color: #ffcd68; }
 .purchase circle { fill: #17191dee; stroke: #56edd5; stroke-width: 1.5; }
 .camp-border { fill: none; stroke: #edbe69b0; stroke-dasharray: 6 6; stroke-width: 1.15; pointer-events: none; vector-effect: non-scaling-stroke; }
@@ -392,7 +396,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .placement .blocked { fill: #11151d88; stroke: #ccc; stroke-width: 1.2; stroke-dasharray: 4 4; }
 .here, .status-icon, .population, .coordinates, .range { pointer-events: none; }
 .annotation { color: var(--plot-discovered); cursor: pointer; }
-.plots .map-free { fill: none; stroke: var(--plot-open); stroke-width: 1.5; }
+.labels .map-free { fill: none; stroke: var(--plot-open); stroke-width: 1.5; }
 .here { color: #12221c; }
 .here circle { fill: #77ecb0; stroke: #132d25; stroke-width: 1.5; }
 .status-icon, .population { color: #ffac4e; }
