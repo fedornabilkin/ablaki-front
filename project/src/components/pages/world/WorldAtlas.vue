@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
 import { canViewBudget } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
@@ -413,13 +414,30 @@ let ownAddress = '';
 // A lazy route may take longer to import than the camera debounce.
 // In particular a pending URL replace must never win over Back or Forward.
 let navigating = false;
+let budgetReturn = takeBudgetReturn(router, router.options?.history.state.position, route.fullPath, owner.value, session.value);
+let departure: unknown;
 const removeBefore = router.beforeEach?.(to => {
+  departure = router.options?.history.state.position;
   if (to.fullPath !== ownAddress) {
     navigating = true;
     clearTimeout(pendingAddress);
   }
 });
-const removeAfter = router.afterEach?.(() => { navigating = false; });
+const removeAfter = router.afterEach?.((to, from, failure) => {
+  navigating = false;
+  const tile = active.value;
+  if (failure || !tile || gap.value || loading.value || to.hash !== '#finance'
+    || to.path !== '/world/nodes/' + tile.node.id || !canViewBudget(tile.node)) return;
+  const position = departure;
+  if (typeof position !== 'number') return;
+  const saved = localMark.value;
+  rememberBudgetReturn(router, {
+    position, address: from.fullPath, node: tile.node.id, owner: owner.value, session: session.value,
+    camera: board.value?.readCamera?.(),
+    selection: saved && !saved.path && saved.points.length === 1
+      ? { point: localPoint(tile, saved.points[0]), object: saved.object?.id } : undefined,
+  });
+});
 function encodeFromRoute() { const view = decodeCamera(route.query?.camera); return view && encodeCamera(view); }
 function address(id: number, camera?: string) {
   const query = { ...route.query };
@@ -465,6 +483,8 @@ function open(n: WorldNode) {
 async function load(refresh = false) {
   if (refresh && loading.value) return;
   const turn = ++request;
+  const back = budgetReturn;
+  budgetReturn = undefined;
   const previous = transition;
   transition = undefined;
   // Keep the authorised overview until a fresh response actually replaces it.
@@ -505,9 +525,11 @@ async function load(refresh = false) {
     anchor.value = tile.node.id;
     const arrival = previous?.to === tile.node.id ? previous : undefined;
     const returning = arrival && tile.map.items.find(n => n.id === arrival.from);
+    const resume = back?.node === tile.node.id && canViewBudget(tile.node) ? back : undefined;
     if (returning) select(returning);
+    else if (resume?.selection && active.value) mark.value = restoreSelection(active.value, resume.selection, ownProject);
     await nextTick();
-    if (turn === request) board.value?.frameAt(arrival?.pivot, arrival || requestedEdge ? undefined : decodeCamera(route.query?.camera));
+    if (turn === request) board.value?.frameAt(arrival?.pivot, arrival || requestedEdge ? undefined : resume?.camera ?? decodeCamera(route.query?.camera));
   } catch (reason) {
     if (accessDenied(reason)) deny();
     else if (turn === request) error.value = worldError(reason);
