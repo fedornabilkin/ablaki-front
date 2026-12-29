@@ -76,6 +76,9 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
       } else if (/^\/professions\/[1-9]\d*\/(enroll|level-up)$/.test(value.path)) {
         if (Object.keys(body).some(key => !['request_key', 'quote_id', 'expected_revisions'].includes(key))) return;
       } else if (/^\/nodes\/[1-9]\d*\/map-(explore|buy)$/.test(value.path)) {
+        if (body.path !== undefined && (!Array.isArray(body.path) || !body.path.length || body.path.length > 2 ||
+          body.path.some((p, i) => !p || !Number.isSafeInteger(p.x) || !Number.isSafeInteger(p.y) ||
+            Math.max(Math.abs(p.x), Math.abs(p.y)) > (i ? 2 : 1000000)))) return;
         const cells = body.cells ?? [{ x: body.x, y: body.y }];
         if (!Array.isArray(cells) || cells.length < 1 || cells.length > 100 || cells.some(c => !c || !Number.isSafeInteger(c.x) || !Number.isSafeInteger(c.y) || Math.abs(c.x) > 1000000 || Math.abs(c.y) > 1000000) || new Set(cells.map(c => `${c.x}:${c.y}`)).size !== cells.length || typeof body.top_up !== 'boolean' || (body.use_elixir !== undefined && typeof body.use_elixir !== 'boolean')) return;
       } else if (/^\/economy\/storage\/[1-9]\d*\/expand$/.test(value.path)) {

@@ -163,8 +163,29 @@ export function parseTerrain(value: unknown): WorldMapData['terrain'] {
   }, 16) };
 }
 
+export function parseCellSurvey(value: unknown): import('@/entities/world/types').CellSurvey | undefined {
+  if (value === undefined) return;
+  const survey = record(value);
+  const position = (r: Record<string, unknown>) => ({ x: integer(r.x, -1000000, 1000000), y: integer(r.y, -1000000, 1000000) });
+  const grid = (s: unknown) => typeof s === 'string' && /^[012]{25}$/.test(s) ? s : invalid();
+  return {
+    level: integer(survey.level, 5, 7),
+    maps: list(survey.maps, item => {
+      const row = record(item);
+      return { ...position(row), grid: grid(row.grid), below: list(row.below, b => {
+        const child = record(b);
+        return { index: integer(child.index, 0, 24), grid: grid(child.grid) };
+      }, 25) };
+    }, 10000),
+    blocked: list(survey.blocked, item => {
+      const row = record(item);
+      return { ...position(row), reason: text(row.reason) };
+    }, 25),
+  };
+}
+
 function parseFocusMap(row: Record<string, unknown>, node: WorldTreeNode): WorldMapData {
-  const exploration = row.exploration === undefined ? undefined : (() => { const e = record(row.exploration); return { allowed: boolean(e.allowed), level: integer(e.level, 0, 100), max_level_per_node: integer(e.max_level_per_node, 3, 3), elixir_quantity: integer(e.elixir_quantity), reason: String(e.reason ?? '') }; })();
+  const exploration = row.exploration === undefined ? undefined : (() => { const e = record(row.exploration); return { ...(e.allowed === true && e.survey !== undefined ? { survey: parseCellSurvey(e.survey) } : {}), allowed: boolean(e.allowed), level: integer(e.level, 0, 100), max_level_per_node: integer(e.max_level_per_node, 3, 3), elixir_quantity: integer(e.elixir_quantity), reason: String(e.reason ?? '') }; })();
   const pricing = row.pricing === undefined ? undefined : (() => { const p = record(row.pricing); if (p.currency !== 'Cr' || p.curve !== undefined && p.curve !== 'rings') invalid(); return { paid_cells: integer(p.paid_cells), base_price: creditAmount(p.base_price), next_price: creditAmount(p.next_price), ...(p.curve === 'rings' ? { curve: 'rings' as const } : {}), ...(p.outer_ring_multiplier === undefined ? {} : {outer_ring_multiplier: integer(p.outer_ring_multiplier, 1, 100)}), bulk_minimum: integer(p.bulk_minimum, 1, 100), discount_bps: integer(p.discount_bps, 0, 10000), max_quantity: integer(p.max_quantity, 1, 100), currency: 'Cr' as const }; })();
   const details = { ...(row.terrain === undefined ? {} : { terrain: parseTerrain(row.terrain) }), exploration, pricing, can_expand: boolean(row.can_expand),
     ...(row.equipment_cells === undefined ? {} : { equipment_cells: list(row.equipment_cells, value => {
@@ -186,7 +207,7 @@ export async function loadExplorer() {
   return { id: integer(p.id, 1), enrolled: boolean(p.enrolled), level: integer(p.level, 1), xp: integer(p.xp), next: next ? { level: integer(next.level, 1), required_xp: integer(next.required_xp), available: boolean(next.available) } : null };
 }
 export async function previewProfession(id: number, action: 'enroll' | 'level-up') { return parseWorldQuote((await apiClient.post(url(`/professions/${integer(id, 1)}/${action}-preview`), {})).data); }
-export interface MapCellInput { cells: { x: number; y: number }[]; top_up: boolean; use_elixir: boolean }
+export interface MapCellInput { path?: { x: number; y: number }[]; cells: { x: number; y: number }[]; top_up: boolean; use_elixir: boolean }
 export async function previewMapCells(id: number, action: 'explore' | 'buy', input: MapCellInput): Promise<WorldQuote> {
   return parseWorldQuote((await apiClient.post(url(`/nodes/${integer(id, 1)}/map-${action}-preview`), input)).data);
 }

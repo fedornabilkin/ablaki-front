@@ -81,7 +81,8 @@ async function mount(allowed = true, writable = true, pages?: Map<number, WorldS
   const tools = async (label: string) => {
     findView(root, n => n.props['aria-label'] === label)!.props.onClick();
     await flushView();
-    return findView(root, n => n.tag === 'a' && n.props.to?.includes?.('#'))?.props.to;
+    expect(findView(root, n => n.tag === 'a' && n.props.to?.includes?.('/world/nodes/'))).toBeUndefined();
+    return viewText(root).includes('Для размещения выберите свободную клетку.');
   };
   return { app, board, root, pan, tools };
 }
@@ -108,7 +109,7 @@ it.each([
   page.navigation!.breadcrumbs = [...parents, current];
   const { root, app } = await mount(true, true, new Map([[8, page]]));
   onTestFinished(() => app.unmount());
-  expect(viewText(findView(root, n => n.tag === 'h2')!).trim()).toBe(expected);
+  expect(viewText(findView(root, n => n.props.class === 'toolbar')!)).not.toContain('Карта');
   expect(findView(root, n => n.props.class === 'level')!.props.title).toBe(expected);
   if (!country) expect(viewText(root)).not.toContain('Страна');
 });
@@ -118,15 +119,16 @@ it('keeps the scene mark but switches card, budget, build and storage controls a
   board().selectMarker(shop);
   await flushView();
   expect(viewText(root)).toContain('К строительству');
-  expect(await tools('Постройки')).toBe('/world/nodes/8#build');
-  expect(await tools('Предметы')).toBe('/world/nodes/8#items');
+  expect(await tools('Постройки')).toBe(true);
+  expect(await tools('Предметы')).toBe(true);
   await pan(5);
   expect(board().selectedNode?.id).toBe(shop.id);
   expect(board().selection).toEqual([{ x: 0, y: 0 }]);
   expect(viewText(root)).toContain('Ручей');
+  expect(findView(root, n => n.props.class === 'budget')).toBeUndefined();
   expect(viewText(root)).not.toMatch(/Моя стройка|К строительству|Бюджет/);
-  expect(await tools('Постройки')).toBeUndefined();
-  expect(await tools('Предметы')).toBeUndefined();
+  expect(await tools('Постройки')).toBe(false);
+  expect(await tools('Предметы')).toBe(false);
   await pan(10);
   expect(viewText(root)).toContain('Нет открытого объекта');
   expect(findView(root, n => n.props.class === 'level')!.props.title).toBe('Карта местности');
@@ -135,7 +137,7 @@ it('keeps the scene mark but switches card, budget, build and storage controls a
   expect(viewText(root)).toContain('Моя стройка');
   expect(findView(root, n => n.props.class === 'level')!.props.title).toBe('Карта стоянки');
   expect(viewText(root)).toContain('К строительству');
-  expect(viewText(root)).toContain('Бюджет');
+  expect(findView(root, n => n.props.class === 'budget')).toBeDefined();
   await pan(5);
   board().clearSelection();
   await pan(0);
@@ -170,6 +172,9 @@ it('restores an object only on its own level after a zoom round trip, never a pl
   board().choose({ x: 1, y: 0 });
   await flushView();
   expect(board().selection).toHaveLength(1);
+  expect(mocks.templates).not.toHaveBeenCalled();
+  findView(root, n => n.tag === 'button' && viewText(n).includes('Разместить объект'))!.props.onClick();
+  await flushView();
   expect(mocks.templates.mock.calls).toEqual([[home.id]]);
   await pan(0, .2);
   await pan(0);
@@ -233,8 +238,8 @@ it.each([[false, true], [true, false]])('does not infer building access from own
   const { app, board, pan, tools } = await mount(allowed, writable);
   await pan(5);
   await pan(0);
-  expect(await tools('Постройки')).toBeUndefined();
-  expect(await tools('Предметы')).toBe('/world/nodes/8#items');
+  expect(await tools('Постройки')).toBe(false);
+  expect(await tools('Предметы')).toBe(writable);
   board().choose({ x: 1, y: 0 });
   await flushView();
   expect(mocks.templates).not.toHaveBeenCalled();
@@ -333,6 +338,7 @@ it('ignores an in-flight reconciliation after crossing a seam and clears the pag
   late.resolve(screen({ ...home, label: 'Устаревшая карта' }, []));
   await flushView();
   expect(viewText(root)).toContain('Ручей');
+  expect(findView(root, n => n.props.class === 'budget')).toBeUndefined();
   expect(viewText(root)).not.toContain('Устаревшая карта');
   mocks.read.mockRejectedValueOnce({ response: { status: 403 } });
   recover(9);
@@ -349,6 +355,7 @@ it.each(['stale', 'denied'] as const)('handles a late %s response to manual refr
   findView(root, n => n.tag === 'button' && viewText(n).includes('Обновить карту'))!.props.onClick();
   await pan(5);
   expect(viewText(root)).toContain('Ручей');
+  expect(findView(root, n => n.props.class === 'budget')).toBeUndefined();
   if (result === 'stale') late.resolve(screen({ ...home, label: 'Устаревшая карта' }, []));
   else late.reject({ response: { status: 403 } });
   await flushView();

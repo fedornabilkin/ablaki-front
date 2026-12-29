@@ -88,7 +88,8 @@ it('does not replace the camera on a late seam and can focus the neighbour witho
   vi.stubGlobal('window', { innerHeight: 900 });
   button!.props.onClick();
   await flushView();
-  expect(findView(root, n => n.tag === 'a')?.props.to).toBe('/world/nodes/9');
+  expect(viewText(findView(root, n => n.props.class === 'card')!)).toContain('Дальняя');
+  expect(findView(root, n => n.tag === 'a' && n.props.to === '/world/nodes/9')).toBeUndefined();
   expect(pane()).toBe(camera);
   expect(mocks.route.fullPath).toBe('/world/atlas/8');
   app.unmount();

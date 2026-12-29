@@ -35,7 +35,7 @@ function toggle(item: Template) {
     button(type="button" @click="load") Повторить
   p(v-else-if="!choices.length") Доступных построек пока нет.
   template(v-else)
-    strong Примерить постройку
+    strong Выберите объект
     .choices(role="group" aria-label="Предпросмотр построек")
       button(v-for="item in choices" :key="item.id" type="button" :aria-pressed="chosen === item" @click="toggle(item)") {{ item.name }}
     template(v-if="chosen")
@@ -44,7 +44,7 @@ function toggle(item: Template) {
         span Место · 1 клетка
         span Занято
         span Недоступно
-      router-link(:to="{ path: '/world/nodes/' + nodeId, query: { cell: point.x + ',' + point.y }, hash: '#build' }") К каталогу построек →
+      slot(:template="chosen")
     p(v-else) Выберите вариант, чтобы увидеть его на карте.
 </template>
 <style scoped>

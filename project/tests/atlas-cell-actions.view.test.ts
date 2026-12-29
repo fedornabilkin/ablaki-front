@@ -1,0 +1,145 @@
+import { ref } from 'vue';
+import { afterEach, expect, it, vi } from 'vitest';
+import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
+import AtlasCellActions from '../src/components/pages/world/AtlasCellActions.vue';
+import type { WorldMapData } from '../src/entities/world/types';
+import { parseCellSurvey } from '../src/services/api/world';
+import { checkCommandReceipt } from '../src/services/api/worldCommandReceipt';
+import { childGrid, explorationHint } from '../src/entities/world/cellSurvey';
+
+const { quote, track, promote } = vi.hoisted(() => ({ quote: vi.fn(), track: vi.fn(), promote: vi.fn() }));
+vi.mock('../src/services/api/world', async original => ({
+  ...await original<typeof import('../src/services/api/world')>(), previewMapCells: quote, loadExplorer: track, previewProfession: promote,
+}));
+clientView(AtlasCellActions, 'components/pages/world/AtlasCellActions.vue');
+afterEach(() => vi.resetAllMocks());
+
+const point = { x: 1, y: 0 };
+const centre = { x: 0, y: 0 };
+const next = { x: 2, y: 0 };
+function fixture(): WorldMapData {
+  return { node_id: 17, cells: [{ ...point, state: 'open' }], items: [], can_expand: true, exploration: {
+    level: 2, max_level_per_node: 3, allowed: true, reason: '', elixir_quantity: 0,
+    survey: parseCellSurvey({ level: 5, maps: [{ ...point, grid: '0000000000222000000000000', below: [] }],
+      blocked: [{ ...next, reason: 'Исследуйте средний ряд. Готово 3 из 5.' }] }),
+  } };
+}
+function view(initial = point) {
+  const map = ref(fixture()), selected = ref(initial);
+  const submit = vi.fn(), onInside = vi.fn();
+  const command = { busy: ref(false), pending: ref(null), submit };
+  const { root, app } = mountView(AtlasCellActions, () => ({
+    command, onInside, map: map.value, point: selected.value, disabled: false,
+  }));
+  const click = async (label: string) => {
+    const button = findView(root, n => n.tag === 'button' && (viewText(n).trim() === label ||
+      n.props['aria-label']?.startsWith(label)));
+    expect(button, label).toBeDefined();
+    expect(button!.props.disabled).toBeFalsy();
+    button!.props.onClick();
+    await flushView();
+  };
+  return { click, text: () => viewText(root), submit, app, map, selected, onInside };
+}
+
+it('blocks missing strips and shows the direction and count without submitting anything', async () => {
+  const v = view(next);
+  expect(v.text()).toMatch(/средний ряд.*3 из 5/);
+  expect(v.text()).not.toContain('Исследовать');
+  expect(quote).not.toHaveBeenCalled();
+  expect(v.submit).not.toHaveBeenCalled();
+  v.app.unmount();
+});
+
+it('keeps the path after refresh, needs two discoveries but no purchase to complete the row', async () => {
+  const v = view();
+  await v.click('Клетки внутри · уровень 6');
+  expect(v.text()).toContain('Ряд 3/5');
+  await v.click('(2, 0)');
+  expect(v.text()).toContain('исследуйте клетку (1, 0)');
+  await v.click('(1, 0)');
+  const input = { path: [point], cells: [point], use_elixir: false, top_up: false };
+  const preview = { terms: { ...input, price: '0.0000', action: 'explore', node_id: 17 } };
+  quote.mockResolvedValueOnce(preview);
+  await v.click('Исследовать');
+  expect(v.submit.mock.calls).toEqual([['/nodes/17/map-explore', input, preview]]);
+  const updated = fixture();
+  updated.exploration!.survey!.maps[0].grid = '0000000000222110000000000';
+  v.map.value = updated;
+  await flushView();
+  expect(v.text()).toContain('Ряд 5/5');
+  expect(explorationHint(updated, [point], next)).toBe('');
+  await v.click('← Назад');
+  expect(v.onInside.mock.calls).toEqual([[true], [false]]);
+  v.app.unmount();
+});
+
+it('opens all 25 discoveries only below a purchased cell and requires an explicit confirmation', async () => {
+  const v = view();
+  expect(childGrid(v.map.value, [point, point])).toBeUndefined();
+  expect(childGrid(v.map.value, [point, centre])).toBe('1'.repeat(25));
+  await v.click('Клетки внутри · уровень 6');
+  await v.click('(0, 0)');
+  await v.click('Клетки внутри · уровень 7');
+  expect(v.text()).toContain('Все 25 клеток исследованы');
+  await v.click('(2, 0)');
+  const input = { path: [point, centre], cells: [next], use_elixir: false, top_up: false };
+  const preview = { terms: { ...input, price: '3.0000', personal_charge: '0.0000', action: 'buy', node_id: 17 } };
+  quote.mockResolvedValueOnce({ terms: { ...preview.terms, path: [point] } }).mockResolvedValueOnce(preview);
+  await v.click('Приобрести');
+  expect(v.text()).not.toContain('Подтвердить покупку');
+  await v.click('Приобрести');
+  expect(v.text()).toContain('Стоимость 3 Cr');
+  expect(v.submit).not.toHaveBeenCalled();
+  await v.click('Подтвердить покупку');
+  expect(v.submit.mock.calls).toEqual([['/nodes/17/map-buy', input, preview]]);
+  v.app.unmount();
+});
+
+it('discards a late quote when the map changes and rejects another grid in the receipt', async () => {
+  const v = view();
+  await v.click('Клетки внутри · уровень 6');
+  await v.click('(1, 0)');
+  const late = Promise.withResolvers<unknown>();
+  quote.mockReturnValueOnce(late.promise);
+  await v.click('Исследовать');
+  v.map.value = fixture();
+  await flushView();
+  const input = { path: [point], cells: [point], use_elixir: false, top_up: false };
+  late.resolve({ terms: { ...input, price: '0.0000', action: 'explore', node_id: 17 } });
+  await flushView();
+  expect(v.submit).not.toHaveBeenCalled();
+  v.app.unmount();
+  const result = { changed_node_ids: [17], amount: '0.0000', server_time: 1, contract_version: 1, operation_id: 'a', request_key: 'r' };
+  const cell = { ...point, state: 'discovered' };
+  const check = (path?: typeof point[]) => checkCommandReceipt('/nodes/17/map-explore', input, { cell, path }, result);
+  expect(() => check()).toThrow();
+  expect(() => check([centre])).toThrow();
+  expect(() => check([point])).not.toThrow();
+  expect(() => parseCellSurvey({ level: 5, maps: [{ ...point, grid: '2', below: [] }], blocked: [] })).toThrow();
+});
+
+it('checks explorer progress on demand, leaving enrolment and level-up as separate deliberate actions', async () => {
+  const v = view();
+  v.map.value.exploration!.level = 1;
+  await v.click('Клетки внутри · уровень 6');
+  await v.click('(1, 0)');
+  expect(track).not.toHaveBeenCalled();
+  const status = { id: 8, enrolled: false, level: 1, xp: 0 };
+  const proposal = { terms: { profession_id: 8 } };
+  track.mockResolvedValueOnce(status);
+  promote.mockResolvedValue(proposal);
+  v.submit.mockResolvedValue({});
+  await v.click('Профессия «Исследователь»');
+  expect(v.submit).not.toHaveBeenCalled();
+  await v.click('Стать исследователем');
+  expect(v.submit).toHaveBeenCalledWith('/professions/8/enroll', {}, proposal);
+  track.mockResolvedValueOnce({ ...status, enrolled: true, xp: 30, next: { available: true, required_xp: 30, level: 2 } });
+  await v.click('Профессия «Исследователь»');
+  expect(v.text()).toContain('Опыт 30 из 30');
+  await v.click('Повысить до уровня 2');
+  expect(v.submit).toHaveBeenCalledWith('/professions/8/level-up', {}, proposal);
+  expect(v.submit).toHaveBeenCalledTimes(2);
+  expect(quote).not.toHaveBeenCalled();
+  v.app.unmount();
+});

@@ -19,6 +19,13 @@ import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import AppDialog from '@/components/AppDialog.vue';
 import WorldMapBoard from './WorldMapBoard.vue';
 import AtlasPlacement from './AtlasPlacement.vue';
+import { useWorldCommand } from '@/hooks/useWorldCommand';
+import { explorationHint } from '@/entities/world/cellSurvey';
+
+const AtlasCellActions = defineAsyncComponent(() => import('./AtlasCellActions.vue'));
+const WorldBuildPalette = defineAsyncComponent(() => import('./WorldBuildPalette.vue'));
+const WorldPlacementPalette = defineAsyncComponent(() => import('./WorldPlacementPalette.vue'));
+const WorldRepairPanel = defineAsyncComponent(() => import('./WorldRepairPanel.vue'));
 
 const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
 
@@ -57,11 +64,6 @@ const selected = computed(() => localMark.value?.object);
 const selection = computed(() => localMark.value?.points ?? []);
 const focus = computed(() => selected.value ?? (!selection.value.length && !gap.value ? node.value : undefined));
 const build = computed(() => focus.value && buildingStage(focus.value));
-const actionLabel = computed(() => {
-  const phase = build.value?.stage;
-  if (phase === 'repair' && (focus.value?.owned_by_me || focus.value?.details.repair_active)) return 'К ремонту';
-  return 'К действиям в объекте';
-});
 const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
 const construction = computed(() => build.value?.stage === 'placed' || build.value?.stage === 'building');
 const canOpen = computed(() => {
@@ -129,15 +131,69 @@ const hits = (p: MapPoint) => sceneMap.value?.items.filter(n => n.status !== 'ar
 const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => map.value?.cells.find(c => cell.value && same(c, cell.value))?.state);
-const canBuildHere = computed(() => !gap.value && owner.value > 0 && screen.value?.capabilities?.world_write
-  && node.value && canPreviewBuilding(node.value));
+const session = computed(() => auth.state.auth.revision);
+const writable = computed(() => !!owner.value && !gap.value && !loading.value && !!screen.value?.capabilities?.world_write &&
+  node.value?.owned_by_me && node.value.status === 'active' && accessible(node.value));
+const canManageCell = computed(() => writable.value && map.value?.can_expand && map.value.exploration?.allowed);
+// Equipment occupies the surface but leaves the survey underneath accessible.
+const showSurvey = computed(() => canManageCell.value && cell.value && !selected.value &&
+  !hits(selection.value[0]).length && (!item.value || state.value === 'open'));
+const canBuildHere = computed(() => !!writable.value && !!node.value && (canPreviewBuilding(node.value) ||
+  (!campsite(node.value) && node.value.can_contain_nodes !== false && node.value.actions?.some(a => a.code === 'build' && a.allowed))));
+const canPlaceItem = computed(() => !!writable.value && !!node.value?.permissions?.storage && !!screen.value?.capabilities?.storage_v2);
 const placement = computed(() => {
-  if (loading.value || selected.value || !cell.value || !map.value || !canBuildHere.value) return;
+  if (!writable.value || selected.value || !cell.value || !map.value) return;
   return selectedFreeCell([cell.value], map.value);
 });
-const placementKey = computed(() => placement.value && [node.value?.id, node.value?.revision, owner.value, auth.state.auth.revision].join(':'));
+const placementKey = computed(() => [node.value?.id, cell.value?.x, cell.value?.y, owner.value, session.value].join(':'));
+const inside = ref(false), palette = ref<'object' | 'item'>(), updating = ref(false);
+const notice = ref('');
+const command = useWorldCommand(session, owner, result => {
+  // Profession receipts affect the player's available actions, without listing a changed map.
+  if (active.value && (!result.changed_node_ids.length || result.changed_node_ids.includes(active.value.node.id))) void updateCell();
+});
+async function updateCell() {
+  const tile = active.value;
+  if (!tile || updating.value) return;
+  const point = selection.value[0];
+  const key = placementKey.value;
+  updating.value = true;
+  try {
+    const changed = new Set([tile.node.id]);
+    // A real child's newly surveyed row can unlock the adjacent plot on its parent.
+    if (tile.map.exploration?.survey?.level === 6 && tile.node.parent_id) changed.add(tile.node.parent_id);
+    const next = await refreshTile(tile, changed, () => active.value === tile, () => accessLost(tile.node.id));
+    if (!next || key !== placementKey.value || !point) return;
+    palette.value = undefined;
+    preview(false);
+    notice.value = 'Карта обновлена';
+    const target = next.map.items.find(n => occupiesCell(n, localPoint(next, point)));
+    if (target && accessible(target)) mark.value = { tile: next, object: target, points: [point] };
+  } finally { updating.value = false; }
+}
+const locked = computed(() => updating.value || command.busy.value || !!command.pending.value);
+function setPalette(which: 'object' | 'item') {
+  if (locked.value) return;
+  palette.value = palette.value === which ? undefined : which;
+  preview(false);
+}
+function setInside(value: boolean) {
+  inside.value = value;
+  palette.value = undefined;
+  preview(false);
+}
+watch(placementKey, () => {
+  setInside(false);
+  notice.value = '';
+  command.error.value = '';
+});
+watch(showSurvey, allowed => { if (!allowed) inside.value = false; });
+function canExplore(p: MapPoint) {
+  return !!canManageCell.value && !!active.value && tileAt(tiles.value, p) === active.value && !occupied(p)
+    && !explorationHint(active.value.map, [], localPoint(active.value, p));
+}
 const previewing = ref(false);
-watch(placementKey, () => { previewing.value = false; });
+
 function preview(enabled: boolean) {
   previewing.value = enabled;
   if (enabled) scrollMapIntoView();
@@ -435,22 +491,18 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
         span.away(v-else-if="remote" :title="remote.label")
           font-awesome-icon(:icon="location?.journey ? 'clock' : 'eye'" aria-hidden="true")
           span {{ remote.label }}
-      .facts(v-if="!gap && owner")
-        button.occupants(v-if="count !== undefined" aria-haspopup="dialog" title="Персонажи в объекте и его ветке" @click="people = true")
-          font-awesome-icon(icon="users" aria-hidden="true")
-          | {{ players(count) }}
-        world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
-        .budget(v-if="node.has_finances !== false && node.permissions?.storage && (node.permissions.manage || node.permissions.administer)")
-          span Бюджет
-          world-hero-finances(:node="node" :owner="owner" :session="auth.state.auth.revision" :revision="node.revision")
-          font-awesome-icon(icon="chevron-right" aria-hidden="true")
     p(v-if="!route.params.id && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
     .layout
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
         header.toolbar
-          h2
-            font-awesome-icon(icon="map" aria-hidden="true")
-            | {{ mapTitle }}
+          .facts
+            template(v-if="!gap && owner")
+              .budget(v-if="node.has_finances !== false && node.permissions?.storage && (node.permissions.manage || node.permissions.administer)")
+                world-hero-finances(:node="node" :owner="owner" :session="session" :revision="node.revision")
+              button.occupants(v-if="count !== undefined" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" @click="people = true")
+                font-awesome-icon(icon="users" aria-hidden="true")
+                | {{ count }}
+              world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
           template(v-if="!gap")
             button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
               font-awesome-icon(icon="house" aria-hidden="true")
@@ -465,20 +517,20 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               font-awesome-icon(:icon="sceneIcon(n, objectKind(n))")
               | {{ n.label }}
               span {{ n.coordinates.x }}, {{ n.coordinates.y }}
-            router-link(v-if="campsite(node) ? canBuildHere : node.can_contain_nodes !== false && node.owned_by_me" :to="'/world/nodes/' + node.id + '#build'") Строительство →
+            p(v-if="canBuildHere") Для размещения выберите свободную клетку.
           template(v-else)
             p(v-if="!map.equipment_cells?.length") На карте нет размещённых предметов.
             button(v-for="p in map.equipment_cells" :key="p.x + ',' + p.y" @click="locateItem(p)")
               font-awesome-icon(:icon="p.icon || 'cube'")
               | {{ p.name || 'Предмет' }}
               span {{ p.x }}, {{ p.y }}
-            router-link(v-if="node.permissions?.storage && screen.capabilities?.storage_v2" :to="'/world/nodes/' + node.id + '#items'") Управление предметами →
+            p(v-if="canPlaceItem") Для размещения выберите свободную клетку.
         .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
           span.level(:title="mapTitle") {{ 'Уровень ' + (level + 1) }}
-          button.clear-cell(v-if="cell && !selected && campsite(node)" type="button" @click="clear") Снять выбор
+          button.clear-cell(v-if="cell && !selected" type="button" @click="clear") Снять выбор
           world-map-board(:key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
-            :cell-price="() => ''" :can-explore-cell="() => false" :occupied="occupied" :equipment="equipment" :navigate="visit")
+            :cell-price="() => ''" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading" role="status") Загружаем карту…
           .failed(v-if="error" role="alert")
             span {{ error }}
@@ -514,12 +566,27 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .kicker
             font-awesome-icon(:icon="build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
-          h2 {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
+          h2(v-if="!inside") {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
-          p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
+          p(v-else-if="item?.quantity && !inside") Количество · {{ item.quantity }}
           p(v-else-if="!cell && !build") Объектов на карте · {{ map.items.length }}. Выберите объект или участок. Осмотр не перемещает персонажа.
-          p.land-info(v-if="resource") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
-          atlas-placement(v-if="placement" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
+          p.land-info(v-if="resource && !inside") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
+          p(v-if="notice && !inside" role="status") {{ notice }}
+          p(v-if="command.error.value" role="alert") {{ command.error.value }}
+          button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/'))" @click="command.retry") Проверить предыдущую операцию
+          atlas-cell-actions(v-if="showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" @inside="setInside")
+          template(v-if="placement && !inside")
+            .cell-tools(v-if="canBuildHere || canPlaceItem")
+              button(v-if="canBuildHere" type="button" :disabled="locked" :aria-expanded="palette === 'object'" @click="setPalette('object')")
+                font-awesome-icon(icon="house")
+                | Разместить объект
+              button(v-if="canPlaceItem" type="button" :disabled="locked" :aria-expanded="palette === 'item'" @click="setPalette('item')")
+                font-awesome-icon(icon="cube")
+                | Разместить предмет
+            atlas-placement(v-if="canBuildHere && palette === 'object'" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
+              template(#default="choice")
+                world-build-palette(:key="choice.template.id" :preset="choice.template" :node="node" :map="map" :selection="[placement]" :owner="owner" :session="session" :revision="node.revision" :writable="!locked" @changed="updateCell")
+            world-placement-palette(v-if="canPlaceItem && palette === 'item'" :key="placementKey" :node="node" :map="map" :selection="[placement]" :session="session" :revision="node.revision" :command="command" :writable="!updating")
           p(v-if="resource && cell && node.type === 'SETTLEMENT'") На новой стоянке будет преобладать этот ресурс.
           world-start-panel(v-if="canSettle && cell" :key="node.id" :node="node" :spot="cell" :owner="owner" :writable="true" :session="auth.state.auth.revision" @placed="id => router.push('/world/atlas/' + id)")
           .building-state(v-if="build" :data-stage="build.stage")
@@ -534,8 +601,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           button.atlas-action.primary(v-if="canManageBuild" :disabled="loading" aria-haspopup="dialog" @click="manageBuild") К строительству
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
           p(v-else-if="construction" role="status") Стройка доступна только для просмотра.
-          router-link.atlas-action.primary(v-if="!previewing && !canManageBuild && canOpen" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
-            font-awesome-icon(icon="arrow-right" aria-hidden="true")
+          world-repair-panel(v-if="build?.stage === 'repair' && canOpen && focus?.owned_by_me && owner && screen.capabilities?.world_write" :key="focus.id" :node="focus" :owner="owner" :session="session" :writable="!loading" @changed="committed(focus.id)")
           button(v-if="selected && canOpen" @click="open(selected)") Приблизить
         atlas-chronicle(v-if="owner && !gap && accessible(node)" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
     app-dialog(v-if="buildOpen && focus && canManageBuild" :show="true" icon="hammer" :title="focus.label" @update:show="!$event && closeBuild()")
@@ -556,7 +622,7 @@ button, .atlas-action, .objects a, .drawer a, select {
   min-height: 2.5rem; border: 1px solid #ffffff36; border-radius: .5rem; text-decoration: none;
 }
 button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hover, .objects a:hover, .drawer a:hover { color: var(--primary); }
-.trail, .heading, .identity, .facts, .budget, .here, .toolbar, .toolbar h2, .meta, .phase, .kicker { display: flex; align-items: center; gap: .75rem; }
+.trail, .heading, .identity, .facts, .budget, .here, .toolbar, .meta, .phase, .kicker { display: flex; align-items: center; gap: .75rem; }
 .heading, .identity, .facts, .trail { flex-wrap: wrap; }
 .heading, .meta { justify-content: space-between; }
 .heading, .trail { padding: 0 .75rem; }
@@ -581,13 +647,11 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .trail button:hover { color: var(--text); }
 .trail button:not(:last-child)::after { content: '›'; padding-left: .1rem; }
 .here { color: #78ebc8; font-weight: 700; gap: .45rem; }
-.facts { gap: 1.45rem; }
+.facts { gap: 1rem; flex: 1; min-width: 0; min-height: 44px; flex-wrap: nowrap; }
 .facts .occupants { color: var(--text-muted); }
-.budget { gap: .4rem; font-weight: 700; position: relative; }
-.occupants + .budget { padding-left: 1.35rem; border-left: 1px solid var(--border); }
-.budget :deep(.hero-finances-trigger) { padding: 0; min-height: 1.8rem; font-size: 1.05rem; background: none; }
-.budget :deep(.hero-finances-trigger)::after { content: ''; position: absolute; inset: -.35rem 0; }
-.budget :deep(.world-credits)::after { content: ' Cr'; }
+.budget { min-width: 0; overflow: auto; font-weight: 700; }
+.budget :deep(.hero-finances-trigger) { padding: 0; min-height: 44px; font-size: 1.05rem; background: none; }
+
 .budget:hover { color: var(--primary); }
 .layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(19rem,31%); gap: 1rem; align-items: start; }
 .canvas, .card, .chronicle, .objects, .drawer { min-width: 0; background: var(--bg-surface); border: 1px solid #ffffff26; border-radius: .75rem; }
@@ -595,10 +659,11 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .clear-cell { position: absolute; top: .6rem; right: .6rem; z-index: 1; background: #0c0d0ee6; font-size: .85rem; }
 .canvas, .chronicle { overflow: hidden; }
 .toolbar { padding: .45rem 1rem; border-bottom: 1px solid var(--border); }
-.toolbar h2 { flex: 1; }
+.cell-tools { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7.2rem),1fr)); gap: .5rem; }
+.cell-tools button { min-height: 48px; padding: .5rem; font-size: .92rem; }
+.cell-tools svg { color: var(--primary); }
 /* Keep the map at the same height when the tools disappear over an empty tile. */
-.toolbar h2, .toolbar button { min-height: 2.65rem; }
-.toolbar button { padding-block: .3rem; font-size: .94rem; background: #ffffff04; }
+.toolbar button { min-height: 44px; padding-block: .3rem; font-size: .94rem; background: #ffffff04; }
 .toolbar button svg { font-size: 1.08rem; }
 .canvas :deep(.board) { border-radius: 0; border: 0; position: relative; }
 .canvas :deep(.pan-map) { height: clamp(25rem,calc(100svh - 15rem),46rem); max-height: none; aspect-ratio: auto; }
@@ -637,16 +702,16 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
   .canvas :deep(.pan-map) { height: clamp(19rem, min(91vw,48svh),33rem); }
   .camp { padding: .6rem; }
   .heading, .trail { padding: 0 .25rem; gap: .4rem; }
-  .heading { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 2rem 1.85rem; margin: .2rem 0 .65rem; }
+  .heading { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 2rem; margin: .2rem 0 .65rem; }
   .facts, .identity { gap: .6rem; font-size: .87rem; }
-  .occupants + .budget { padding-left: .6rem; }
+
   .budget :deep(.hero-finances-trigger) { font-size: .9rem; }
   .card { gap: .75rem; }
   .card .building-state { gap: .45rem; }
 }
 @media (max-width: 39rem) {
   .toolbar { gap: .4rem; padding: .35rem .5rem; }
-  .toolbar h2 { font-size: 1rem; gap: .45rem; }
+  .toolbar .facts .occupants { width: auto; min-width: 44px; gap: .35rem; }
   .toolbar button { width: 2.65rem; }
   .toolbar button span { display: none; }
   .canvas :deep(.map-tools) { right: .4rem; bottom: .4rem; }

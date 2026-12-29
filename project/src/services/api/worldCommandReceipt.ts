@@ -100,6 +100,11 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
       requireChange(Number.isSafeInteger(cell.x) && Number.isSafeInteger(cell.y));
       return String(cell.x) + ':' + String(cell.y);
     };
+    if (input.path !== undefined || row.path !== undefined) {
+      const path = input.path, actual = row.path;
+      requireChange(Array.isArray(path) && Array.isArray(actual) && path.length === actual.length &&
+        path.every((p, i) => coords(fields(p)) === coords(fields(actual[i]))));
+    }
     const selected = Array.isArray(input.cells) ? input.cells : [input];
     const pending = new Set(selected.map(cell => coords(fields(cell))));
     const state = action === 'map-buy' ? 'open' : 'discovered';

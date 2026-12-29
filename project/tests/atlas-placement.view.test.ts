@@ -9,7 +9,7 @@ clientView(AtlasPlacement, 'components/pages/world/AtlasPlacement.vue');
 const shed = { id: 1, name: 'Склад', available: true, compatible: true };
 afterEach(() => { vi.resetAllMocks(); });
 
-it('previews only eligible templates, moving the preview and linking just the local point without a command', async () => {
+it('previews only eligible templates, moving the preview without navigation or a command', async () => {
   read.mockResolvedValue([shed, { ...shed, id: 2, name: 'Шалаш' },
     { ...shed, id: 3, name: 'Скрыто', compatible: false }, { ...shed, id: 4, name: 'Закрыто', available: false },
     { id: 5, name: 'Неизвестно', compatible: true }]);
@@ -23,10 +23,10 @@ it('previews only eligible templates, moving the preview and linking just the lo
   expect(link()).toBeUndefined();
   button('Склад').props.onClick();
   await flushView();
-  expect(link()).toEqual({ path: '/world/nodes/7', query: { cell: '-1,0' }, hash: '#build' });
+  expect(link()).toBeUndefined();
   state.point = { x: 0, y: 1 };
   await flushView();
-  expect(link().query.cell).toBe('0,1');
+  expect(link()).toBeUndefined();
   expect(button('Склад').props['aria-pressed']).toBe(true);
   button('Шалаш').props.onClick();
   await flushView();
