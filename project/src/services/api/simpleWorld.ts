@@ -1,3 +1,4 @@
+import type { MapPoint } from '@/entities/world/coordinates';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { record } from './world';
@@ -66,7 +67,7 @@ export async function builds(params: Record<string, unknown>) {
   if (params.node_id != null && result.items.some(item => item.node_id !== number(params.node_id))) throw new Error('invalid-world-response');
   return result;
 }
-export async function templates(parent: number, fullCatalog = false) {
+export async function templates(parent: number, fullCatalog = false, point?: MapPoint) {
   const parse = (value: unknown): Template => {
     const row = record(value);
     if (row.compatible !== undefined && typeof row.compatible !== 'boolean') throw new Error('invalid-world-response');
@@ -82,7 +83,7 @@ export async function templates(parent: number, fullCatalog = false) {
   };
   const result: Template[] = [];
   for (let current = 1; current <= 100; current++) {
-    const catalog = page((await readApi(url('templates'), { params: { parent_id: parent, ...(fullCatalog ? { catalog: 1 } : {}), envelope: 1, page: current, 'per-page': 100 } })).data, parse);
+    const catalog = page((await readApi(url('templates'), { params: { parent_id: parent, ...(point ? { x: point.x, y: point.y } : {}), ...(fullCatalog ? { catalog: 1 } : {}), envelope: 1, page: current, 'per-page': 100 } })).data, parse);
     if (!catalog.pageSize || !catalog.items.length && result.length < catalog.total) throw new Error('invalid-world-response');
     result.push(...catalog.items);
     if (result.length >= catalog.total) {

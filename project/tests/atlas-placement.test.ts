@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { cellCapabilities, cellControls } from '../src/entities/world/atlasCellControls';
 import { canPreviewBuilding, selectedFreeCell } from '../src/entities/world/placement';
 import type { WorldMapData, WorldNode } from '../src/entities/world/types';
 
@@ -23,4 +24,27 @@ it('accepts the open cutout of a workshop but rejects its other cells, equipment
   expect(selectedFreeCell([free], map)).toEqual(free);
   expect(selectedFreeCell([], map)).toBeNull();
   expect(selectedFreeCell([free, free], map)).toBeNull();
+});
+
+
+it('keeps build, items, survey and navigation independent on the current cell', () => {
+  const node = { ...camp, id: 7, permissions: { storage: true, manage: true } };
+  const point = { x: -1, y: 0 };
+  const map = { node_id: 7, can_expand: true, exploration: { allowed: true }, items: [], cells: [{ ...point, state: 'open' }] } as WorldMapData;
+  const input = { node, map, point, writable: true, storage: true, centre: false, virtual: false, selected: false,
+    occupiedByNode: false, equipment: false, open: true };
+  const state = { locked: false, openObject: false, zoom: false };
+  const buttons = (changes: Partial<typeof input>) => cellControls(cellCapabilities({ ...input, ...changes }), state).map(c => c.code);
+  expect(buttons({})).toEqual(['object', 'item', 'clear']);
+  expect(buttons({ node: { ...node, can_contain_nodes: false } })).toEqual(['item', 'clear']);
+  expect(buttons({ storage: false })).toEqual(['object', 'clear']);
+  for (const change of [{ centre: true }, { equipment: true }, { virtual: true }, { selected: true },
+    { occupiedByNode: true }, { writable: false }, { map: { ...map, node_id: 8 } }]) expect(buttons(change)).toEqual(['clear']);
+  const survey = { action: { icon: 'coins', label: 'Купить' }, progress: 'Покупаем', busy: true, canEnter: true };
+  const virtual = cellCapabilities({ ...input, virtual: true });
+  const controls = cellControls(virtual, { ...state, survey, zoom: true });
+  expect(controls.map(c => c.code)).toEqual(['survey', 'zoom', 'clear']);
+  expect(controls[0]).toMatchObject({ progress: 'Покупаем', disabled: true });
+  expect(controls[1].disabled).toBe(true);
+  expect(cellControls(cellCapabilities({ ...input, selected: true }), { ...state, survey, openObject: true }).map(c => c.code)).toEqual(['open', 'clear']);
 });
