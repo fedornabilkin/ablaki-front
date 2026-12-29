@@ -1,4 +1,5 @@
 import { reactive } from 'vue';
+import { rememberBudgetReturn, takeBudgetReturn } from '../src/entities/world/atlasBudgetReturn';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import WorldAtlas from '../src/components/pages/world/WorldAtlas.vue';
 import AtlasCellActions from '../src/components/pages/world/AtlasCellActions.vue';
@@ -7,10 +8,11 @@ import { rowHeight, spacing } from '../src/entities/world/mapScene';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 
-const mocks = vi.hoisted(() => ({ auth: null as any, read: vi.fn(), templates: vi.fn() }));
+const mocks = vi.hoisted(() => ({ router: { options: { history: { state: { position: 2 } } },
+  push: vi.fn(), beforeEach: vi.fn(), afterEach: vi.fn() }, auth: null as any, read: vi.fn(), templates: vi.fn() }));
 vi.mock('vuex', () => ({ useStore: () => mocks.auth }));
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: '8' }, fullPath: '/world/atlas/8' }), useRouter: () => ({ push: vi.fn() }),
+  useRoute: () => ({ params: { id: '8' }, fullPath: '/world/atlas/8' }), useRouter: () => mocks.router,
 }));
 vi.mock('../src/services/api/world', () => ({ loadWorldScreen: mocks.read, worldError: () => 'Ошибка' }));
 vi.mock('../src/services/api/simpleWorld', () => ({ templates: mocks.templates }));
@@ -462,5 +464,36 @@ it('does not open a virtual survey through a locked footprint or non-writable pa
     expect(board().map.cells).toContainEqual({ x: 1, y: 0, state: 'open' });
     expect(mocks.read.mock.calls.some(([id]) => id === locked.id)).toBe(false);
     app.unmount();
+  }
+});
+
+it.each(['available', 'denied', 'new history entry', 'different object'])('restores a budget return only on the fresh authorised map (%s)', async mode => {
+  const first = await mount();
+  first.board().selectMarker(shop);
+  await flushView();
+  expect(first.board().selectedNode?.id).toBe(shop.id);
+  const target = { path: '/world/nodes/8', hash: '#finance', fullPath: '/world/nodes/8#finance' };
+  const origin = { fullPath: '/world/atlas/8' };
+  mocks.router.beforeEach.mock.calls.at(-1)![0](target, origin);
+  mocks.router.afterEach.mock.calls.at(-1)![0](target, origin);
+  first.app.unmount();
+  if (mode === 'new history entry') mocks.router.options.history.state.position++;
+  const changed = { ...shop, label: 'Обновлённая карточка', id: mode === 'different object' ? 77 : shop.id,
+    coordinates: { x: 1, y: 1 }, actions: [{ code: 'open', allowed: mode !== 'denied', reasons: [] }] };
+  const second = await mount(true, true, new Map([[home.id, screen(home, [changed])]]));
+  if (mode === 'available') expect(second.board().selectedNode).toMatchObject({ label: changed.label, coordinates: changed.coordinates });
+  else expect(second.board().selectedNode).toBeUndefined();
+  second.app.unmount();
+  const next = await mount();
+  expect(next.board().selectedNode).toBeUndefined();
+  next.app.unmount();
+});
+
+it('does not reuse the previous player’s map selection on session or account changes', () => {
+  const router = {}, saved = { position: 3, owner: 7, session: 8, address: '/world/atlas/4', node: 4 };
+  for (const [owner, session] of [[7,9],[8,8]]) {
+    rememberBudgetReturn(router, saved);
+    expect(takeBudgetReturn(router, 3, saved.address, owner, session)).toBeUndefined();
+    expect(takeBudgetReturn(router, 3, saved.address, 7, 8)).toBeUndefined();
   }
 });
