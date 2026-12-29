@@ -3,7 +3,19 @@ import { nextTick, ref, watch } from 'vue';
 import { subscribeSocket } from '@/services/worldSocket';
 import { activityHistory, parseActivityPage, type Activity } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
-const props = defineProps<{ nodeId: number; world: boolean; session: number }>();
+import { accessible } from '@/entities/world/mapZoom';
+import type { WorldNode } from '@/entities/world/types';
+const props = defineProps<{ nodeId: number; world: boolean; session: number; place?: WorldNode; children?: WorldNode[] }>();
+// History comes from the server-filtered feed. A socket update can race a
+// navigation or permission change. Only use labels already on the current map.
+function liveEntry(event: Activity) {
+  const place = props.place;
+  if (!place || place.id !== props.nodeId || !accessible(place) || event.world_id !== place.root_id) return;
+  const object = event.node_id === place.id ? place : props.children?.find(n =>
+    n.id === event.node_id && n.parent_id === place.id && n.root_id === place.root_id);
+  if (!object || !accessible(object)) return;
+  return { ...event, node_name: object.label };
+}
 const emit = defineEmits<{
   returnToMap: [];
   reconcile: [node: number, changes: Activity[], recovered: boolean];
@@ -34,8 +46,12 @@ function listen(after: number, signal: AbortSignal) {
     after = Math.max(after, page.cursor);
     if (changes.length && !page.reset) {
       const current = new Map(entries.value.map(event => [event.id, event]));
-      for (const event of changes) current.set(event.id, event);
+      for (const event of changes) {
+        const visible = liveEntry(event);
+        if (visible && !current.has(event.id)) current.set(event.id, visible);
+      }
       entries.value = [...current.values()].sort((a, b) => b.cursor - a.cursor);
+      if (!expanded.value && entries.value.length > 100) { retry.value++; return; }
     }
     if (recovered || changes.length) emit('reconcile', node, changes, recovered);
     if (page.reset) retry.value++;

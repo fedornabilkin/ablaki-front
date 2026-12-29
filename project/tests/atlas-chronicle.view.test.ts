@@ -202,14 +202,20 @@ it('shows a live arrival once, even when replayed by the socket', async () => {
   vi.useFakeTimers();
   subscribe.mockReturnValue(vi.fn());
   read.mockResolvedValueOnce({ items: [], cursor: 3 });
-  const { root, app } = mountView(AtlasChronicle, () => ({ nodeId: 7, session: 1, world: false }));
+  const place = { id: 7, root_id: 1, label: 'Стоянка' };
+  const child = { ...place, id: 8, parent_id: 7, label: 'Сосны1' };
+  const locked = { ...child, id: 9, label: 'Закрыто', actions: [{ code: 'open', allowed: false }] };
+  const { root, app } = mountView(AtlasChronicle, () => ({ nodeId: 7, session: 1, world: false, place, children: [child, locked] }));
   await vi.advanceTimersByTimeAsync(751);
-  const entry = page('Сосны').items[0];
+  const entry = { ...page('Старое имя').items[0], node_id: 8, world_id: 1 };
   const receive = subscribe.mock.calls[0][2];
   receive({ cursor: 5, items: [entry] });
   receive({ cursor: 5, items: [entry] });
+  receive({ cursor: 8, items: [{ ...entry, id: 'x', cursor: 6, node_id: 9 },
+    { ...entry, id: 'y', cursor: 7, world_id: 2 }, { ...entry, id: 'z', cursor: 8, node_id: 12 }] });
   await flushView();
   expect(viewText(root).split('Сосны1')).toHaveLength(2);
+  expect(viewText(root)).not.toMatch(/Закрыто|Старое имя/);
   expect(read).toHaveBeenCalledOnce();
   app.unmount();
 });
