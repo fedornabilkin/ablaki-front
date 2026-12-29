@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
 import { atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, shareSide, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
-import { createLandscapeLoader, landscapeKey } from './paintLandscape';
+import { useLandscapeLoader, landscapeKey } from './paintLandscape';
 import { useAtlas } from './useAtlas';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
 import { faLocationDot } from '@fortawesome/free-solid-svg-icons';
@@ -22,7 +22,7 @@ import AtlasPlacement from './AtlasPlacement.vue';
 const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
-provide(landscapeKey, createLandscapeLoader());
+provide(landscapeKey, useLandscapeLoader());
 const route = useRoute(), router = useRouter(), auth = useStore();
 // Only the original, still loaded tile can supply details and actions to the card.
 const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode }>();

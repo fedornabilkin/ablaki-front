@@ -1,7 +1,8 @@
-import { reactive } from 'vue';
+import { effectScope, reactive } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
+import { useLandscapeLoader } from '../src/components/pages/world/paintLandscape';
 import { plotCenter, buildMapScene, sceneIcon } from '../src/entities/world/mapScene';
 import { parseWorldNode } from '../src/services/api/world';
 import { atlasSpace, blend, type CameraFrame } from '../src/entities/world/atlasSpace';
@@ -530,11 +531,7 @@ it('separates occupied and unavailable plots on the active atlas tile only while
   app.unmount();
 });
 
-it.each([
-  [0, ['biomes', 'realms']], [1, ['biomes', 'realms']], [2, ['biomes', 'realms']],
-  [3, ['biomes', 'forest-edge']], [4, ['biomes', 'forest-edge']], [5, ['biomes', 'forest-edge']],
-  [6, ['biomes']],
-] as const)('decodes only the background sheets for atlas depth %i and keeps controls on failure', async (depth, expected) => {
+function failedImageReads() {
   const reads: string[] = [];
   vi.stubGlobal('Image', class {
     src = '';
@@ -543,6 +540,15 @@ it.each([
       throw new Error('offline');
     }
   });
+  return reads;
+}
+
+it.each([
+  [0, ['biomes', 'realms']], [1, ['biomes', 'realms']], [2, ['biomes', 'realms']],
+  [3, ['biomes', 'forest-edge']], [4, ['biomes', 'forest-edge']], [5, ['biomes', 'forest-edge']],
+  [6, ['biomes']],
+] as const)('decodes only the background sheets for atlas depth %i and keeps controls on failure', async (depth, expected) => {
+  const reads = failedImageReads();
   const bounds = { x: 0, y: 0, width: 5, height: 5 };
   const scene = buildMapScene([camp], [], bounds);
   const board = { node: camp, map: { items: [camp] }, occupied: () => true, equipment: () => undefined };
@@ -555,4 +561,17 @@ it.each([
   expect(reads).toEqual(expected);
   expect(marker?.props.role).toBe('button');
   expect(marker?.props.tabindex).toBeDefined();
+});
+
+it('shares in-flight textures between fading layers and allows retry after a failed decode', async () => {
+  const reads = failedImageReads();
+  const scope = effectScope();
+  try {
+    const load = scope.run(useLandscapeLoader)!;
+    const result = await Promise.allSettled([load(2), load(3), load(4)]);
+    expect(result.map(r => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(reads).toEqual(['biomes', 'realms', 'forest-edge']);
+    await expect(load(3)).rejects.toThrow('offline');
+    expect(reads.slice(3)).toEqual(['biomes', 'forest-edge']);
+  } finally { scope.stop(); }
 });

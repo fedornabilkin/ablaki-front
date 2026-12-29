@@ -1,4 +1,4 @@
-import type { InjectionKey } from 'vue';
+import { onScopeDispose, type InjectionKey } from 'vue';
 import { edgeShift, foliage, inheritedGround, landscapeCell, type LandCell } from '@/entities/world/landscape';
 import { plotCenter, rowHeight, spacing, type PlotGrid, type View } from '@/entities/world/mapScene';
 import type { BoardProps } from './WorldMapBoard.vue';
@@ -131,12 +131,13 @@ async function decode(src: string) {
 
 function shared<T>(read: () => Promise<T>) {
   let pending: Promise<T> | undefined;
+  onScopeDispose(() => { pending = undefined; });
   return () => pending ??= read().catch(error => { pending = undefined; throw error; });
 }
 
 // One atlas owns the textures and patch cache. During a zoom both layers
 // share the same work, but leaving the atlas releases the whole cache.
-export function createLandscapeLoader() {
+export function useLandscapeLoader() {
   const patches = shared(() => decode(ground).then(painter));
   const veils = shared(() => decode(realms));
   const foliage = shared(() => decode(woods));
@@ -149,7 +150,7 @@ export function createLandscapeLoader() {
     return { patch, sky, plants };
   };
 }
-type LandscapeLoader = ReturnType<typeof createLandscapeLoader>;
+type LandscapeLoader = ReturnType<typeof useLandscapeLoader>;
 export const landscapeKey: InjectionKey<LandscapeLoader> = Symbol('atlas-landscape');
 
 function detail(g: Surface, sheet: HTMLImageElement, index: number, x: number, y: number, width: number, height: number) {
