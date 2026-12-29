@@ -86,6 +86,33 @@ async function mount(allowed = true, writable = true, pages?: Map<number, WorldS
   return { app, board, root, pan, tools };
 }
 
+it.each([
+  [false, 'REGION', {}, 'Карта региона'],
+  [true, 'REGION', {}, 'Карта региона'],
+  [false, 'SETTLEMENT', { settlement_kind: 'city' }, 'Карта города'],
+  [true, 'SETTLEMENT', { settlement_kind: 'city' }, 'Карта города'],
+  [true, 'SETTLEMENT', { settlement_kind: 'village' }, 'Карта деревни'],
+  [false, 'SETTLEMENT', {}, 'Карта поселения'],
+  [false, 'PLOT', { plot_kind: 'campsite' }, 'Карта стоянки'],
+  [true, 'PLOT', { plot_kind: 'campsite' }, 'Карта стоянки'],
+  [true, 'PLOT', { plot_kind: 'square' }, 'Карта площади'],
+  [false, 'PLOT', { plot_kind: 'garden' }, 'Карта огорода'],
+  [false, 'PLOT', {}, 'Карта участка'],
+] as const)('labels the loaded map by type (country=%s, %s, %j)', async (country, type, details, expected) => {
+  const parents = country ? path.slice(0, 2) : [path[0]];
+  if (type !== 'REGION') parents.push({ ...path[2], parent_id: parents.at(-1)!.id });
+  if (type === 'PLOT') parents.push(city);
+  if ('plot_kind' in details && details.plot_kind === 'garden') parents.push({ ...home, id: 7 });
+  const current = { ...make(8, type, parents.at(-1)!.id, 'Сосны'), details };
+  const page = screen(current, []);
+  page.navigation!.breadcrumbs = [...parents, current];
+  const { root, app } = await mount(true, true, new Map([[8, page]]));
+  onTestFinished(() => app.unmount());
+  expect(viewText(findView(root, n => n.tag === 'h2')!).trim()).toBe(expected);
+  expect(findView(root, n => n.props.class === 'level')!.props.title).toBe(expected);
+  if (!country) expect(viewText(root)).not.toContain('Страна');
+});
+
 it('keeps the scene mark but switches card, budget, build and storage controls at a seam and a vacant tile', async () => {
   const { app, board, root, pan, tools } = await mount();
   board().selectMarker(shop);
@@ -102,9 +129,11 @@ it('keeps the scene mark but switches card, budget, build and storage controls a
   expect(await tools('Предметы')).toBeUndefined();
   await pan(10);
   expect(viewText(root)).toContain('Нет открытого объекта');
+  expect(findView(root, n => n.props.class === 'level')!.props.title).toBe('Карта местности');
   expect(viewText(root)).not.toMatch(/Моя стройка|К строительству|Бюджет/);
   await pan(0);
   expect(viewText(root)).toContain('Моя стройка');
+  expect(findView(root, n => n.props.class === 'level')!.props.title).toBe('Карта стоянки');
   expect(viewText(root)).toContain('К строительству');
   expect(viewText(root)).toContain('Бюджет');
   await pan(5);
