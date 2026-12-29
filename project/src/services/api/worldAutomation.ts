@@ -6,6 +6,8 @@ import { integer, record } from './world';
 export const phases: Record<string, string> = {
   travel: 'В пути', idle: 'Ждёт подходящей работы', manual: 'Под управлением игрока', rest: 'Ночной отдых',
   lunch: 'Обеденный перерыв', eating: 'Поел', waiting_food: 'Ждёт доступной еды', waiting_materials: 'Ждёт материалы для ремонта', source: 'Добывает ресурсы',
+  yard_explore: 'Исследовал клетку', yard_buy: 'Приобрёл участок', yard_place: 'Разместил объект для строительства',
+  yard_wait: 'Освоение участка отложено',
   build: 'Участвует в строительстве', repair: 'Ремонтирует объект', furnishing: 'Починил спальное место', chest: 'Починил сундук',
   tool_repaired: 'Починил инструмент', missing_tool: 'Нужен исправный инструмент', blocked: 'Работа временно недоступна',
   no_elixir: 'Эликсиры закончились', dose: 'Использовал эликсир', hired: 'Занял рабочее место',

@@ -208,3 +208,33 @@ it.each(['explore', 'buy'] as const)('shows %s progress until the command settle
   expect(v.tools.value?.progress).toBe('');
   v.app.unmount();
 });
+
+it('uses the owner offer, blocks an incomplete yard, and never shows the ring price for one share', async () => {
+  const v = view();
+  const offer = { known:3, remaining:'1.7600', parts:Array(25).fill('0.0800') };
+  const entry = v.map.value.exploration!.survey!.maps[0];
+  entry.offer = offer;
+  v.map.value.cells[0].state='discovered';
+  await flushView();
+  expect(v.text()).toContain('3 из 25');
+  expect(v.tools.value?.action).toBeUndefined();
+  expect(v.tools.value?.canEnter).toBe(true);
+  entry.grid='1'.repeat(25);
+  entry.offer!.known=25;
+  await flushView();
+  expect(v.tools.value?.action?.label).toContain('1.76 Cr');
+  await v.zoom();
+  expect(v.tools.value?.action?.label).toContain('0.08 Cr');
+  expect(v.submit).not.toHaveBeenCalled();
+  v.app.unmount();
+});
+
+it('rejects malformed or negative share amounts', () => {
+  const data = fixture().exploration!.survey!;
+  data.maps[0].offer={known:3,remaining:'1.7600',parts:Array(25).fill('0.0800')};
+  expect(parseCellSurvey(data)?.maps[0].offer?.parts).toHaveLength(25);
+  data.maps[0].offer.parts[23]='-1.0000';
+  expect(()=>parseCellSurvey(data)).toThrow();
+  data.maps[0].offer.parts.length=2;
+  expect(()=>parseCellSurvey(data)).toThrow();
+});
