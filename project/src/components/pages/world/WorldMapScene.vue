@@ -6,7 +6,7 @@ import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted, onSco
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
 import { useLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
-import { civicCell, civicPlace, furnishing } from '@/entities/world/civicArt';
+import { civicCell, civicPlace, furnishing, noticeBoardArt } from '@/entities/world/civicArt';
 import { useWorkTools } from './atlasWork';
 import civic from '@/assets/world/objects/civic.webp';
 import realms from '@/assets/world/objects/realms.webp';
@@ -155,7 +155,7 @@ const streets = computed(() => {
     if (scene.paved) stones += path;
     if (place.kind === 'dump') earth += path;
     if (scene.decor && props.scale >= .14 && !board.occupied(cell) && !board.equipment(cell)) {
-      propsOnMap.push({ ...scene.decor, x: x + scene.decor.dx, y: y + scene.decor.dy, key: cell.x + ',' + cell.y });
+      propsOnMap.push({ ...scene.decor, cell, x: x + scene.decor.dx, y: y + scene.decor.dy, key: cell.x + ',' + cell.y });
     }
   }
   return { stones, earth, propsOnMap: propsOnMap.sort((a, b) => a.y - b.y) };
@@ -375,14 +375,20 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     path.selected(v-if="selectedPath" :class="{ candidate: !!placement }" :d="selectedPath")
     polygon.selection-outline(v-if="selectedFootprint" :points="polygon(selectedFootprint.footprint || [])" pointer-events="none" aria-hidden="true")
     path.selection-outline(v-else-if="painted && selectedPath && !placement" :d="selectedPath" pointer-events="none" aria-hidden="true")
-  g.civic(v-if="streets && loaded.civic" pointer-events="none" aria-hidden="true")
+  g.civic(v-if="streets && loaded.civic" pointer-events="none")
     g(v-for="d in streets.propsOnMap" :key="d.key" :data-art="d.index" :transform="'translate(' + d.x + ' ' + d.y + ')'")
-      ellipse(:rx="d.size * .37" :ry="d.size * .15" cy="10" fill="#291b1238")
-      svg(:x="-d.size / 2" :y="-d.size * (d.index >= 12 ? .55 : .70)" :width="d.size" :height="d.size" :viewBox="d.sprite.box" :transform="d.flip ? 'scale(-1 1)' : undefined" overflow="hidden")
+      ellipse(aria-hidden="true" :rx="d.size * .37" :ry="d.size * .15" cy="10" fill="#291b1238")
+      svg(aria-hidden="true" :x="-d.size / 2" :y="-d.size * (d.index >= 12 ? .55 : .70)" :width="d.size" :height="d.size" :viewBox="d.sprite.box" :transform="d.flip ? 'scale(-1 1)' : undefined" overflow="hidden")
         use(:href="'#' + prefix + 'civic'")
-      g.sprite-label(v-if="d.index === 10 && scale >= .22" :transform="'translate(0 -88) scale(' + Math.min(3.2, 1 / scale) + ')'")
+      g.sprite-label(aria-hidden="true" v-if="d.index === noticeBoardArt && scale >= .22" :transform="'translate(0 -88) scale(' + Math.min(3.2, 1 / scale) + ')'")
         rect(x="-31" y="-11" width="62" height="20" rx="5")
         text(y="4" text-anchor="middle" :style="{ font }") Форум
+      g.forum-pin(v-if="d.index === noticeBoardArt" role="button" tabindex="0" aria-label="Доска объявлений · Форум"
+        @click.stop="emit('plot', d.cell, mapPick($event))"
+        @keydown.enter.prevent.stop="emit('plot', d.cell, mapPick($event))"
+        @keydown.space.prevent.stop="emit('plot', d.cell, mapPick($event))")
+        rect(x="-50" y="-80" width="100" height="102" rx="8")
+        rect(v-if="scale >= .22" x="-31" y="-11" width="62" height="20" rx="5" :transform="'translate(0 -88) scale(' + Math.min(3.2, 1 / scale) + ')'")
   g.signs(v-if="signs.length" pointer-events="none" aria-hidden="true")
     g(v-for="s in signs" :key="s.x + '/' + s.y" :transform="position(s) + ' rotate(' + (s.angle * slope) + ') scale(' + badgeScale + ')'")
       path(d="M-21 0L-10 -9V-4H10V-9L21 0L10 9V4H-10V9Z" fill="#ffda91" stroke="#382718" stroke-width="2" stroke-linejoin="round")
@@ -461,6 +467,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .terrain { position: absolute; inset: 0; width: 100%; height: 100%; }
 .plots path { cursor: pointer; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .plots .meadow { pointer-events: none; stroke: #e8ba5899; stroke-width: 1; }
+.forum-pin { cursor: pointer; pointer-events: all; fill: transparent; outline: none; }
+.forum-pin:focus-visible rect { stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .sprite-label rect { fill: #101210ef; stroke: #c6caad50; }
 .sprite-label text { fill: #fff9ee; }
 .sprite-label.active rect { stroke: var(--primary); }

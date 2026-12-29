@@ -24,6 +24,8 @@ export function civicPlace(t: AtlasTile) {
   if (kind === 'square' || kind === 'market' || kind === 'dump') return { bounds: t.bounds, kind };
 }
 
+export const noticeBoardArt = 10;
+
 export function civicCell(place: NonNullable<ReturnType<typeof civicPlace>>, p: MapPoint) {
   const { bounds: b, kind } = place;
   if (!withinMap(p, b)) return;
@@ -32,7 +34,7 @@ export function civicCell(place: NonNullable<ReturnType<typeof civicPlace>>, p: 
   const prop = (index: number, size: number, flip = false, dx = 0, dy = 0) => ({ index, size, flip, dx, dy, sprite: civic[index] });
   if (kind === 'square') {
     const decor = !a && !d ? prop(8, 186)
-      : x === -1 && y === 1 ? prop(10, 129)
+      : x === -1 && y === 1 ? prop(noticeBoardArt, 129)
       : (a === 2 && !d || !a && d === 2) ? prop(9, 112, d === 2)
       : a === 2 && d === 2 ? prop(11, 92, x === y) : undefined;
     return { paved: true, decor };
