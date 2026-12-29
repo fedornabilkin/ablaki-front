@@ -225,6 +225,18 @@ const usedSheets = computed(() => {
   if (terrain.value?.dressing.length) used.add('woodland');
   return [...used];
 });
+const sheetUrls = ref<Partial<Record<Sheet | 'grass', string>>>({});
+watchEffect(cleanup => {
+  let current = true;
+  cleanup(() => { current = false; });
+  function show(key: Sheet | 'grass', path: string) {
+    const src = loadLandscape.source(path);
+    if (typeof src === 'string') sheetUrls.value[key] = src;
+    else src.then(url => { if (current && url) sheetUrls.value[key] = url; });
+  }
+  for (const sheet of usedSheets.value) show(sheet, sheets[sheet]);
+  if (terrain.value?.grass) show('grass', meadow);
+});
 const icons = computed(() => [...new Set(visible.value.map(m => m.icon))]);
 const badgeScale = computed(() => Math.min(1.7, Math.max(.85, 1 / props.scale)));
 
@@ -275,9 +287,9 @@ function focus(e: FocusEvent) {
 svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.width, view.height].join(' ')" preserveAspectRatio="none"
   role="group" tabindex="-1" aria-label="Участки и объекты на карте" @click="activate" @keydown="activate" @dblclick="landmarkAction" @dragover.prevent @drop.prevent="landmarkAction" @focusin="focus" @focusout="focused = undefined")
   defs
-    image(v-for="sheet in usedSheets" :id="prefix + sheet" :key="sheet" :href="sheets[sheet]" width="1254" height="1254" @load="loaded[sheet] = true" @error="loaded[sheet] = false")
+    image(v-for="sheet in usedSheets" :id="prefix + sheet" :key="sheet" :href="sheetUrls[sheet]" width="1254" height="1254" @load="loaded[sheet] = true" @error="loaded[sheet] = false")
     pattern(v-if="terrain?.grass" :id="prefix + 'grass'" width="512" height="512" patternUnits="userSpaceOnUse")
-      image(:href="meadow" width="512" height="512" @load="loaded.grass = true" @error="loaded.grass = false")
+      image(:href="sheetUrls.grass" width="512" height="512" @load="loaded.grass = true" @error="loaded.grass = false")
     g(v-for="icon in icons" :key="icon" :id="prefix + icon")
       path(:d="diamond" fill="transparent")
       circle.marker(cy="-7" r="32" vector-effect="non-scaling-stroke")

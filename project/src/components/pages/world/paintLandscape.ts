@@ -2,6 +2,7 @@ import { onScopeDispose, type InjectionKey } from 'vue';
 import { edgeShift, foliage, inheritedGround, landscapeCell, landscapeLayer, type LandCell } from '@/entities/world/landscape';
 import { plotCenter, rowHeight, spacing, type PlotGrid, type View } from '@/entities/world/mapScene';
 import type { BoardProps } from './WorldMapBoard.vue';
+import { useMapImages } from './mapImages';
 import ground from '@/assets/world/terrain/biomes.webp';
 import realms from '@/assets/world/objects/realms.webp';
 import woods from '@/assets/world/decoration/forest-edge.webp';
@@ -122,13 +123,6 @@ function painter(image: HTMLImageElement) {
   return patch;
 }
 
-async function decode(src: string) {
-  const img = new Image();
-  img.src = src;
-  await img.decode();
-  return img;
-}
-
 function shared<T>(read: () => Promise<T>) {
   let pending: Promise<T> | undefined;
   onScopeDispose(() => { pending = undefined; });
@@ -138,10 +132,19 @@ function shared<T>(read: () => Promise<T>) {
 // One atlas owns the textures and patch cache. During a zoom both layers
 // share the same work, but leaving the atlas releases the whole cache.
 export function useLandscapeLoader() {
+  const source = useMapImages();
+  async function decode(path: string) {
+    const img = new Image();
+    const src = source(path);
+    img.src = typeof src === 'string' ? src : await src;
+    await img.decode();
+    return img;
+  }
+
   const patches = shared(() => decode(ground).then(painter));
   const veils = shared(() => decode(realms));
   const foliage = shared(() => decode(woods));
-  return async (textures: ReturnType<typeof landscapeLayer>['textures']) => {
+  const load = async (textures: ReturnType<typeof landscapeLayer>['textures']) => {
     const [patch, sky, plants] = await Promise.all([
       patches(),
       textures === 'sky' || textures === 'both' ? veils() : undefined,
@@ -149,6 +152,7 @@ export function useLandscapeLoader() {
     ]);
     return { patch, sky, plants };
   };
+  return Object.assign(load, { source });
 }
 type LandscapeLoader = ReturnType<typeof useLandscapeLoader>;
 export const landscapeKey: InjectionKey<LandscapeLoader> = Symbol('atlas-landscape');
