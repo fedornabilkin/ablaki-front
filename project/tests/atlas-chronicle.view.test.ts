@@ -197,3 +197,19 @@ it('reconciles on an expired replay window and restarts once from fresh history'
   expect(subscribe.mock.calls[1][1]()).toEqual({ node: 1, after: 3 });
   app.unmount();
 });
+
+it('shows a live arrival once, even when replayed by the socket', async () => {
+  vi.useFakeTimers();
+  subscribe.mockReturnValue(vi.fn());
+  read.mockResolvedValueOnce({ items: [], cursor: 3 });
+  const { root, app } = mountView(AtlasChronicle, () => ({ nodeId: 7, session: 1, world: false }));
+  await vi.advanceTimersByTimeAsync(751);
+  const entry = page('Сосны').items[0];
+  const receive = subscribe.mock.calls[0][2];
+  receive({ cursor: 5, items: [entry] });
+  receive({ cursor: 5, items: [entry] });
+  await flushView();
+  expect(viewText(root).split('Сосны1')).toHaveLength(2);
+  expect(read).toHaveBeenCalledOnce();
+  app.unmount();
+});

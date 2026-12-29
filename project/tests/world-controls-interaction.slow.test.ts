@@ -885,8 +885,9 @@ describe('map controls', () => {
     await flushView();
     expect(findView(view.root, n => n.tag === 'g' && n.props['aria-haspopup'] === 'dialog')).toBeUndefined();
     const tile = findView(view.root, n => n.tag === 'g' && n.props.role === 'button' && n.props['aria-label']?.includes('Лес'))!;
-    const counter = () => findView(tile, n => n.props.class === 'population');
-    const here = () => findView(tile, n => n.props.class === 'here');
+    const overlay = () => findView(view.root, n => n.props.class === 'overlay' && n.props.transform === tile.props.transform)!;
+    const counter = () => findView(overlay(), n => n.props.class === 'population');
+    const here = () => findView(overlay(), n => n.props.class === 'here');
     expect(counter()!.props.onClick).toBeUndefined();
     expect(counter()!.props.tabindex).toBeUndefined();
     expect(viewText(counter()!).trim()).toBe('7');

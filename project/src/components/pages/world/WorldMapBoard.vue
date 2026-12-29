@@ -34,6 +34,7 @@ export interface BoardProps {
 }
 </script>
 <script setup lang="ts">
+import type { AtlasCamera } from '@/entities/world/atlasCamera';
 import { atlasOrigin, blend, inLayer, layerView, type AtlasSpace, type AtlasLevel, type CameraFrame } from '@/entities/world/atlasSpace';
 import { campsite, localPoint, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { zoomTarget } from '@/entities/world/mapZoom';
@@ -46,6 +47,7 @@ import PanMap from './PanMap.vue';
 import WorldMapScene from './WorldMapScene.vue';
 
 const props = defineProps<BoardProps>();
+const emit = defineEmits<{ cameraChange: [] }>();
 const scene = computed(() => {
   const b = props.bounds;
   const padded = { x: b.x - 4, y: b.y - 4, width: b.width + 8, height: b.height + 8 };
@@ -165,8 +167,9 @@ const cellLabel = computed(() => {
   return x + ', ' + y;
 });
 const home = computed(() => props.tiles?.find(t => t.node.id === props.node.id)?.bounds ?? props.bounds);
+const origin = computed(() => plotCenter(scene.value.grid, { x: home.value.x + Math.floor(home.value.width / 2), y: home.value.y + Math.floor(home.value.height / 2) }));
 const target = computed(() => point.value ? plotCenter(scene.value.grid, point.value)
-  : props.overview ? plotCenter(scene.value.grid, { x: home.value.x + Math.floor(home.value.width / 2), y: home.value.y + Math.floor(home.value.height / 2) })
+  : props.overview ? origin.value
   : scene.value.first?.marker ?? { x: scene.value.area.width / 2, y: scene.value.area.height / 2 });
 function locate(point: MapPoint) {
   lastPan = undefined;
@@ -174,9 +177,18 @@ function locate(point: MapPoint) {
   if (props.overview) pan.value?.locate(pixel);
   else pan.value?.center(pixel);
 }
-function frameAt(pivot?: MapPoint) {
+function frameAt(pivot?: MapPoint, camera?: AtlasCamera) {
   cameraZoom.value = 1;
-  pan.value?.frameAt(target.value, pivot);
+  const { x, y } = origin.value;
+  pan.value?.frameAt(camera ? { x: x + camera.x, y: y + camera.y } : target.value, pivot, camera?.zoom);
+}
+function readCamera(): AtlasCamera | undefined {
+  if (!pan.value) return;
+  const factor = currentFactor.value;
+  const v = layerView(pan.value.currentView(), factor);
+  if (!(v.width && v.height)) return;
+  return { x: v.x + v.width / 2 - origin.value.x, y: v.y + v.height / 2 - origin.value.y,
+    zoom: pan.value.currentZoom() / factor };
 }
 function recenter() {
   const tile = point.value && props.tiles && tileAt(props.tiles, point.value);
@@ -188,7 +200,12 @@ function markerVisible(id: number) {
   const view = layerView(pan.value.currentView(), currentFactor.value);
   return visibleMarkers(scene.value.markers, view).some(m => m.nodes.some(n => n.id === id));
 }
-defineExpose({ locate, frameAt, markerVisible });
+defineExpose({
+  locate, frameAt, markerVisible, readCamera,
+  toolStart: (e: PointerEvent) => pan.value?.toolStart(e),
+  toolEnd: (e: PointerEvent) => pan.value?.toolEnd(e),
+  toolClick: (e: MouseEvent) => pan.value?.click(e),
+});
 function marker(id: number, mode: MapPick) {
   const node = props.map.items.find(n => n.id === id);
   if (node) props.selectMarker(node, mode);
@@ -229,7 +246,7 @@ function keys(e: KeyboardEvent) {
 <template lang="pug">
 .stage
   section.pane.board(@keydown.capture="keys")
-    pan-map(ref="pan" :space="space" @viewport="viewport" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="(overview ? 10.6 : 5) * spacing" :fit-height="overview ? 10.6 * rowHeight : undefined" @magnify="magnify" :track-pointer="!!prepare" @hover="hover" @pan="moved"  :area="scene.area" :focus="inLayer(target, 1 / currentFactor)" :single="single" @preview="preview" @range="range")
+    pan-map(ref="pan" @camera-change="emit('cameraChange')" :space="space" @viewport="viewport" :label="'Карта · ' + node.label + '. Shift и стрелки выбирают участок, Escape снимает выбор'" :min-span="(overview ? 10.6 : 5) * spacing" :fit-height="overview ? 10.6 * rowHeight : undefined" @magnify="magnify" :track-pointer="!!prepare" @hover="hover" @pan="moved"  :area="scene.area" :focus="inLayer(target, 1 / currentFactor)" :single="single" @preview="preview" @range="range")
       template(#default="{ view, scale }")
         template(v-if="space")
           world-map-scene(v-for="d in drawings" :key="d.depth" overview :markers="d.drawing.markers" :grid="d.drawing.grid"

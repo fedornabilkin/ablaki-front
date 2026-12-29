@@ -12,7 +12,7 @@ import type { Build } from '@/services/api/simpleWorld';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { creditUnits, formatCredits } from '@/entities/world/credits';
 import { editableWorldName, normalizeWorldName, worldNameError } from '@/entities/world/names';
-const props = defineProps<{ show: boolean; project: Build | null; name: string; owner: number; session: number; navigate?: boolean; creating?: boolean; creationError?: string; repair?: boolean; draft?: { price: string; minimumBudget?: string; budgetAvailable: string | null }; creationPending?: boolean; budgetError?: string }>();
+const props = defineProps<{ show: boolean; inline?: boolean; project: Build | null; name: string; owner: number; session: number; navigate?: boolean; creating?: boolean; creationError?: string; repair?: boolean; draft?: { price: string; minimumBudget?: string; budgetAvailable: string | null }; creationPending?: boolean; budgetError?: string }>();
 const repairing = computed(() => props.repair || props.project?.job_kind === 'repair');
 const emit = defineEmits<{ 'update:show': [value: boolean]; saved: []; 'refresh-budget': []; create: [value: { name: string; labor_budget: string; top_up: boolean }, retry: boolean] }>();
 const router = useRouter(), name = ref(''), budget = ref('0'), topUp = ref(false);
@@ -55,7 +55,9 @@ async function save(retry = false) {
 }
 </script>
 <template lang="pug">
-app-dialog(icon="hammer" :show="show" :title="repairing ? 'Параметры ремонта' : 'Параметры строительства'" :mask-closable="!blocked" :close-on-esc="!blocked" :closable="!blocked" :style="{ width: 'min(54rem, 95vw)' }" @update:show="emit('update:show', $event)")
+component(:is="inline ? 'section' : AppDialog" v-if="!inline || show" icon="hammer" :show="show" :title="repairing ? 'Параметры ремонта' : 'Параметры строительства'" :mask-closable="!blocked" :close-on-esc="!blocked" :closable="!blocked" :style="{ width: inline ? '100%' : 'min(54rem, 95vw)' }" @update:show="emit('update:show', $event)")
+  button(v-if="inline" type="button" :disabled="blocked" aria-label="Закрыть настройки" @click="emit('update:show',false)")
+    font-awesome-icon(icon="times")
   .build-creation-status(v-if="creating || (!project && !creationError && !draft)" role="status")
     n-spin(v-if="creating" size="small")
     span(v-if="creating") {{ repairing ? 'Подготавливаем ремонт…' : 'Размещаем объект…' }}

@@ -173,7 +173,7 @@ it('restores an object only on its own level after a zoom round trip, never a pl
   await flushView();
   expect(board().selection).toHaveLength(1);
   expect(mocks.templates).not.toHaveBeenCalled();
-  findView(root, n => n.tag === 'button' && viewText(n).includes('Разместить объект'))!.props.onClick();
+  findView(root, n => n.tag === 'button' && n.props['aria-label'] === 'Разместить объект')!.props.onClick();
   await flushView();
   expect(mocks.templates.mock.calls).toEqual([[home.id]]);
   await pan(0, .2);

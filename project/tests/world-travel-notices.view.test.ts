@@ -173,3 +173,22 @@ it('takes the destination only from a typed travel error', () => {
   expect(travelRequiredNode(cause('ACCESS_DENIED', 31))).toBeNull();
   expect(travelRequiredNode(cause('TRAVEL_REQUIRED', '31'))).toBeNull();
 });
+
+it.each([7, 6, undefined])('automatically walks only on the exact same-camp start revision %s', async autoRevision => {
+  vi.stubGlobal('document', { visibilityState: 'visible' });
+  const position = { world_id: 1, x: 0, y: 0 };
+  const state = { enabled: true, current: { node_id: 2, revision: 7, position }, counts: {}, serverTime: 100,
+    destination: { node_id: 42, position, speed_m_s: 1.25, distance_m: 10, duration_seconds: 8 } };
+  const current = { node_id: 42, revision: 8, position };
+  calls.load.mockResolvedValueOnce(state).mockResolvedValue({ ...state, current });
+  calls.visit.mockResolvedValue(current);
+  const onArrived = vi.fn();
+  const view = mountView(WorldTravelNotice, () => ({ nodeId: 42, session: 1, autoRevision, onArrived }));
+  try {
+    await flushView();
+    await flushView();
+    const moves = calls.visit.mock.calls.filter(([, , heartbeat]) => !heartbeat);
+    expect(moves.map(r => r.slice(0,3))).toEqual(autoRevision === 7 ? [[42,7,false]] : []);
+    expect(onArrived).toHaveBeenCalledTimes(autoRevision === 7 ? 1 : 0);
+  } finally { view.app.unmount(); }
+});

@@ -32,6 +32,11 @@ function listen(after: number, signal: AbortSignal) {
     const recovered = disconnected || page.reset;
     disconnected = false;
     after = Math.max(after, page.cursor);
+    if (changes.length && !page.reset) {
+      const current = new Map(entries.value.map(event => [event.id, event]));
+      for (const event of changes) current.set(event.id, event);
+      entries.value = [...current.values()].sort((a, b) => b.cursor - a.cursor);
+    }
     if (recovered || changes.length) emit('reconcile', node, changes, recovered);
     if (page.reset) retry.value++;
   }, revoked => {

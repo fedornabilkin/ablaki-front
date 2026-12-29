@@ -3,12 +3,12 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import type { WorldMapData, WorldQuote } from '@/entities/world/types';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { childGrid, cellStatus, explorationHint, gridPoint } from '@/entities/world/cellSurvey';
-import { requiredExplorerLevel } from '@/entities/world/mapSelection';
+import { requiredExplorerLevel, quotedCellPrice } from '@/entities/world/mapSelection';
 import { creditAmount, formatExactCredits } from '@/entities/world/credits';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import { loadExplorer, previewProfession, previewMapCells, worldError, type MapCellInput } from '@/services/api/world';
 
-const props = defineProps<{ map: WorldMapData; point: MapPoint; command: WorldCommandRunner; disabled: boolean }>();
+const props = defineProps<{ map: WorldMapData; point: MapPoint; command: WorldCommandRunner; disabled: boolean; docked?: boolean }>();
 const emit = defineEmits<{ inside: [active: boolean] }>();
 const labels = { open: 'Приобретена', closed: 'Не исследована', discovered: 'Исследована' };
 const path = ref<MapPoint[]>([]);
@@ -29,11 +29,14 @@ const line = computed(() => {
 });
 const error = ref(''), waiting = ref(false), personal = ref(false);
 const purchase = shallowRef<{ quote: WorldQuote; input: MapCellInput; price: string; charge: string }>();
-const busy = computed(() => props.disabled || waiting.value || props.command.busy.value || !!props.command.pending.value);
+const displayed = computed(() => purchase.value?.price ?? (target.value && quotedCellPrice(props.map, target.value)));
+const submitted = ref(false);
+const busy = computed(() => submitted.value || props.disabled || waiting.value || props.command.busy.value || !!props.command.pending.value);
 const explorer = shallowRef<Awaited<ReturnType<typeof loadExplorer>>>();
 let epoch = 0;
 function reset() {
   epoch++;
+  submitted.value = false;
   explorer.value = undefined;
   purchase.value = undefined;
   waiting.value = false;
@@ -59,7 +62,10 @@ watch(grid, value => {
     emit('inside', false);
   }
 });
-watch(personal, reset, { flush: 'sync' });
+watch(personal, value => {
+  reset();
+  if (value && state.value === 'discovered') void request('buy', true);
+});
 onScopeDispose(reset);
 // The first discoveries can earn experience only after the player opts into the profession.
 async function profession() {
@@ -83,9 +89,14 @@ async function profession() {
     if (current === epoch) error.value = worldError(cause);
   } finally { if (current === epoch) waiting.value = false; }
 }
-async function request(action: 'explore' | 'buy') {
+async function request(action: 'explore' | 'buy', quoteOnly = false) {
   const p = target.value;
-  if (!p || busy.value || hint.value || state.value !== (action === 'buy' ? 'discovered' : 'closed')) return;
+  if (!p || !props.map.exploration?.allowed || !props.map.can_expand || busy.value || hint.value || state.value !== (action === 'buy' ? 'discovered' : 'closed')) return;
+  const shown = displayed.value;
+  if (action === 'buy' && purchase.value && !quoteOnly) {
+    const { input, quote } = purchase.value;
+    return pay(input, quote, ++epoch);
+  }
   const id = props.map.node_id, current = ++epoch;
   const input: MapCellInput = { cells: [{ x: p.x, y: p.y }], top_up: action === 'buy' && personal.value,
     use_elixir: action === 'explore' && !!elixir.value, ...(path.value.length ? { path: path.value } : {}) };
@@ -104,7 +115,13 @@ async function request(action: 'explore' | 'buy') {
     if (action === 'buy') {
       const charge = creditAmount(terms.personal_charge);
       if (!input.top_up && charge !== '0.0000') throw new Error('unexpected-charge');
-      purchase.value = { quote, input, price: creditAmount(terms.price), charge };
+      const price = creditAmount(terms.price);
+      if (quoteOnly || !shown || shown !== price || input.top_up) {
+        purchase.value = { quote, input, price, charge };
+        if (shown && shown !== price) error.value = 'Цена изменилась. Проверьте новую стоимость.';
+        return;
+      }
+      await pay(input, quote, current);
     } else {
       if (terms.price !== '0.0000' || terms.use_elixir !== input.use_elixir) throw new Error('invalid-map-quote');
       await props.command.submit('/nodes/' + id + '/map-explore', { ...input }, quote);
@@ -113,12 +130,27 @@ async function request(action: 'explore' | 'buy') {
     if (current === epoch) error.value = worldError(cause);
   } finally { if (current === epoch) waiting.value = false; }
 }
-function confirm() {
-  if (busy.value || !purchase.value || state.value !== 'discovered') return;
-  const { quote, input } = purchase.value;
+async function pay(input: MapCellInput, quote: WorldQuote, turn: number) {
+  submitted.value = true;
   purchase.value = undefined;
-  void props.command.submit('/nodes/' + props.map.node_id + '/map-buy', { ...input }, quote);
+  try {
+    const response = await props.command.submit('/nodes/' + props.map.node_id + '/map-buy', { ...input }, quote);
+    if (!response && turn === epoch) submitted.value = false;
+  } finally {
+    if (turn === epoch && !props.command.busy.value && !props.command.pending.value) waiting.value = false;
+  }
 }
+const action = computed(() => {
+  if (path.value.length || !props.map.exploration?.allowed) return;
+  if (state.value === 'closed' && !hint.value) return {
+    label: elixir.value ? 'Исследовать · 1 эликсир' : 'Исследовать', icon: 'compass', run: () => request('explore'),
+  };
+  if (state.value === 'discovered') return {
+    label: !displayed.value || (personal.value && !purchase.value) ? 'Уточнить стоимость' : 'Приобрести за ' + formatExactCredits(displayed.value) + ' Cr',
+    icon: 'coins', run: () => request('buy'),
+  };
+});
+defineExpose({ action, busy });
 </script>
 
 <template lang="pug">
@@ -131,14 +163,15 @@ function confirm() {
     p(v-else) Все 25 клеток исследованы. Покупайте только нужные.
     .grid(role="group" :aria-label="'Клетки уровня ' + level")
       button(v-for="(p,i) in positions" :key="i" type="button" :disabled="busy" :data-state="grid[i]" :class="{ centre: i === 12 }" :aria-pressed="picked?.x === p.x && picked?.y === p.y" :aria-label="coords(p) + ' · ' + labels[cellStatus(map,path,p)]" @click="picked = p")
-        font-awesome-icon(:icon="grid[i] === '2' ? 'check' : grid[i] === '1' ? 'coins' : 'compass'" aria-hidden="true")
+        small(v-if="grid[i] === '1' && quotedCellPrice(map,p)") {{ formatExactCredits(quotedCellPrice(map,p) || '0') }}
+        font-awesome-icon(v-else :icon="grid[i] === '2' ? 'check' : grid[i] === '1' ? 'coins' : 'compass'" aria-hidden="true")
     p(v-if="level === 6") Для прохода нужен целый ряд или столбец через центр. Достаточно исследования, без покупки.
     strong(v-if="picked && state") {{ coords(picked) }} · {{ labels[state] }}
   template(v-if="state === 'closed'")
     p(v-if="hint") {{ hint }}
     template(v-else)
       p(v-if="level === 5") Внутри откроются три клетки от края до центра.
-      button.primary(type="button" :disabled="busy" @click="request('explore')")
+      button.primary(v-if="!docked || path.length" type="button" :disabled="busy" @click="request('explore')")
         font-awesome-icon(icon="compass")
         | {{ elixir ? 'Исследовать · 1 эликсир' : 'Исследовать' }}
     template(v-if="map.exploration?.allowed && (map.exploration.level < 2 || elixir)")
@@ -152,20 +185,19 @@ function confirm() {
         button(type="button" :disabled="busy" @click="profession") {{ explorer ? 'Стать исследователем' : 'Профессия «Исследователь»' }}
   template(v-else-if="state === 'discovered'")
     p(v-if="level === 6") Покупка откроет для осмотра все 25 клеток внутри.
-    template(v-if="purchase")
-      p Стоимость {{ formatExactCredits(purchase.price) }} Cr · С личного баланса {{ formatExactCredits(purchase.charge) }} Cr
-      .row
-        button(type="button" @click="purchase = undefined") Отмена
-        button.primary(type="button" :disabled="busy" @click="confirm") Подтвердить покупку
-    template(v-else)
-      button.primary(type="button" :disabled="busy" @click="request('buy')")
-        font-awesome-icon(icon="coins")
-        | Приобрести
-      label
-        input(type="checkbox" v-model="personal" :disabled="busy")
-        | Доплатить с личного баланса при нехватке бюджета
+    p(v-if="displayed") Стоимость {{ formatExactCredits(displayed) }} Cr
+      span(v-if="purchase && personal")  · С личного баланса {{ formatExactCredits(purchase.charge) }} Cr
+    button.primary(v-if="!docked || path.length" type="button" :disabled="busy" @click="request('buy')")
+      font-awesome-icon(icon="coins")
+      | {{ !displayed || (personal && !purchase) ? 'Уточнить стоимость' : 'Приобрести' }}
+    label
+      input(type="checkbox" v-model="personal" :disabled="busy")
+      | Доплатить с личного баланса при нехватке бюджета
   p(v-if="error" role="alert") {{ error }}
-  button(v-if="next && !purchase" type="button" :disabled="busy" @click="enter")
+  p(v-if="docked && action" class="action-help")
+    font-awesome-icon(:icon="action.icon" aria-hidden="true")
+    |  {{ action.label }} — кнопка слева на карте
+  button(v-if="next"  type="button" :disabled="busy" @click="enter")
     font-awesome-icon(icon="cubes")
     | Клетки внутри · уровень {{ level + 1 }}
 </template>

@@ -8,6 +8,7 @@ import WorldRim from './WorldRim.vue';
 const props = defineProps<{ area: Area; focus: MapPoint; label: string; minSpan?: number; fitHeight?: number; single?: boolean; trackPointer?: boolean; space?: AtlasSpace }>();
 const emit = defineEmits<{
   viewport: [frame: CameraFrame];
+  cameraChange: [];
   magnify: [zoom: number, anchor: MapPoint, point: MapPoint, direction: number, preview: boolean];
   hover: [point: MapPoint, immediate?: boolean];
   pan: [point: MapPoint];
@@ -69,6 +70,7 @@ function showZoom() {
 function paint() {
   frame = undefined;
   if (props.space) emit('viewport', { view, zoom, pivot: pivotPoint, track });
+  emit('cameraChange');
   const scale = baseScale * zoom;
   if (props.space) rim.value?.draw(props.space, view, scale, panned);
   panned = false;
@@ -162,7 +164,7 @@ onScopeDispose(() => {
 watch([() => props.area.width, () => props.area.height], () => { if (!props.space) center(); });
 // Position a new level at the pointer that selected it. Changing the level
 // is a camera operation and must not trigger another magnification event.
-function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }) {
+function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }, magnification = 1) {
   stopZoom();
   pivotPoint = undefined;
   track = false;
@@ -173,10 +175,10 @@ function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }) {
   frame = undefined;
   clearTimeout(readoutTimer);
   readoutTimer = undefined;
-  zoom = 1;
+  zoom = Math.max(minZoom.value, Math.min(maxZoom.value, magnification));
   resize({ point, pivot });
 }
-defineExpose({ center, frameAt, locate, currentView: () => ({ ...view }) });
+defineExpose({ toolStart, toolEnd, click, center, frameAt, locate, currentZoom: () => zoom, currentView: () => ({ ...view }) });
 
 function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {
   return { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
@@ -294,7 +296,7 @@ function toolStart(e: PointerEvent) {
       toolTouch = e.pointerId;
       (e.target as Element).setPointerCapture(e.pointerId);
     }
-  } else if (e.pointerType === 'touch' && points.size) cancelMixedTouch();
+  } else if (e.pointerType === 'touch' && (points.size || toolTouch !== undefined)) cancelMixedTouch();
 }
 function toolEnd(e: PointerEvent) {
   if (toolTouch === e.pointerId) toolTouch = undefined;
