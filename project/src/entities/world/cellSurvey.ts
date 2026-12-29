@@ -1,4 +1,4 @@
-import { explorationPredecessors, requiredExplorerLevel } from './mapSelection';
+import { explorationPredecessors, mapPurchase, quotedCellPrice, requiredExplorerLevel } from './mapSelection';
 import { occupiesCell, type MapPoint } from './coordinates';
 import { localPoint, type AtlasTile } from './campAtlas';
 import { accessible } from './mapZoom';
@@ -77,11 +77,17 @@ export function wildPreview(parent: AtlasTile, offset: MapPoint) {
     !map.items.some(n => n.status !== 'archived' && occupiesCell(n, p)) && !map.equipment_cells?.some(c => same(c, p));
 }
 
-export function territoryOffer(map: WorldMapData, path: MapPoint[], p: MapPoint) {
+// Single-cell display only. A missing yard offer must never fall back to a ring tariff.
+export function territoryOffer(map: WorldMapData, path: MapPoint[], p: MapPoint): { price: string; known?: number } | undefined {
   const survey = map.exploration?.survey;
-  if (!map.can_expand || !map.exploration?.allowed || !survey) return;
+  if (!map.can_expand || map.exploration?.allowed === false) return;
+  if (!survey) {
+    if (path.length || !map.pricing) return;
+    const price = quotedCellPrice(map, p) ?? mapPurchase(map.pricing, [p]).total;
+    return { price };
+  }
   if (survey.level === 6 && survey.included && !path.length) return { price: '0.0000' };
-  if (survey.level !== 5 || path.length > 1) return;
+  if (survey.level !== 5 || path.length > 1 || Math.max(Math.abs(p.x), Math.abs(p.y)) > 2) return;
   const offer = survey.maps.find(m => same(m, path[0] ?? p))?.offer;
   if (!offer) return;
   return path.length ? { price: offer.parts[indexOfPoint(p)] } : { price: offer.remaining, known: offer.known };

@@ -21,9 +21,8 @@ import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import WorldMapBoard from './WorldMapBoard.vue';
 import AtlasPlacement from './AtlasPlacement.vue';
 import { useWorldCommand } from '@/hooks/useWorldCommand';
-import { quotedCellPrice } from '@/entities/world/mapSelection';
 import { formatExactCredits } from '@/entities/world/credits';
-import { explorationHint } from '@/entities/world/cellSurvey';
+import { explorationHint, territoryOffer } from '@/entities/world/cellSurvey';
 
 const AtlasCellActions = defineAsyncComponent(() => import('./AtlasCellActions.vue'));
 const WorldBuildPalette = defineAsyncComponent(() => import('./WorldBuildPalette.vue'));
@@ -252,7 +251,7 @@ const surveyTools = ref<InstanceType<typeof AtlasCellActions>>();
 function cellPrice(p: MapPoint) {
   const tile = active.value;
   if (!canManageCell.value || !tile || tileAt(tiles.value, p) !== tile || occupied(p)) return '';
-  const price = quotedCellPrice(tile.map, localPoint(tile,p));
+  const price = territoryOffer(tile.map, [], localPoint(tile, p))?.price;
   return price ? formatExactCredits(price) : '';
 }
 const previewing = ref(false);

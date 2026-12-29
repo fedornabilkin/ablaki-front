@@ -11,7 +11,7 @@ import { occupiesCell } from '@/entities/world/coordinates';
 import WorldMapBoard from './WorldMapBoard.vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { nodeLabels, worldMapIcon } from '@/entities/world/types';
-import { discountedCredits, formatCredits, creditCost, needsPersonalTopUp } from '@/entities/world/credits';
+import { discountedCredits, formatExactCredits, creditCost, needsPersonalTopUp } from '@/entities/world/credits';
 import { useWorldBudget } from '@/hooks/useWorldBudget';
 import { loadGarden, previewGarden } from '@/services/api/worldGarden';
 import { type MapPick, explorationPredecessors, mapAreaCells, mapPurchase, mapRange, mapTargets, requiredExplorerLevel, selectMapCells, withinMap } from '@/entities/world/mapSelection';
@@ -118,20 +118,21 @@ const selectedFacts = computed(() => selectedNode.value ? [
 const allDiscovered = computed(() => selected.value.length > 0 && selected.value.every(p => state(p) === 'discovered' && !occupied(p)));
 const selectedBeds = computed(() => selected.value.map(bedAt).filter((n): n is WorldNode => !!n));
 const gardenSelection = computed(() => isGarden.value && selected.value.length > 0 && selectedBeds.value.length === selected.value.length && new Set(selectedBeds.value.map(n => n.id)).size === selected.value.length && selectedBeds.value.every(n => garden.value?.garden?.beds.some(b => b.node_id === n.id && !b.unlocked)));
+const selectedOffer = computed(() => !isGarden.value && allDiscovered.value && props.map && selected.value.length === 1
+  ? territoryOffer(props.map, [], selected.value[0]) : undefined);
 const price = computed(() => {
   if (gardenSelection.value) {
     const prices = selectedBeds.value.map(n => garden.value!.garden!.beds.find(b => b.node_id === n.id)!.price);
     const gross = discountedCredits(prices), total = discountedCredits(prices, prices.length >= 3 ? 500 : 0), units = BigInt(gross.replace('.', '')) - BigInt(total.replace('.', ''));
     return { total, gross, discount: `${units / 10000n}.${String(units % 10000n).padStart(4, '0')}`, unitPrices: prices };
   }
-  if (allDiscovered.value && props.map) {
-    const offers = [...selected.value].sort((a,b) => a.y-b.y || a.x-b.x).map(p=>territoryOffer(props.map!,[],p));
-    if (offers.some(Boolean)) {
-      if (offers.some(o => !o || (o.known ?? 25)<25)) return null;
-      const unitPrices = offers.map(o=>o!.price);
-      const total = discountedCredits(unitPrices);
-      return { total, gross:total, discount:'0.0000', unitPrices };
-    }
+  if (allDiscovered.value && props.map && (props.map.exploration?.survey || selected.value.length === 1)) {
+    const offers = selected.value.length === 1 ? [selectedOffer.value]
+      : [...selected.value].sort((a, b) => a.y - b.y || a.x - b.x).map(p => territoryOffer(props.map!, [], p));
+    if (offers.some(o => !o || (o.known ?? 25) < 25)) return null;
+    const unitPrices = offers.map(o => o!.price);
+    const total = discountedCredits(unitPrices);
+    return { total, gross: total, discount: '0.0000', unitPrices };
   }
   return allDiscovered.value && props.map?.pricing ? mapPurchase(props.map.pricing, [...selected.value].sort((a, b) => a.y - b.y || a.x - b.x)) : null;
 });
@@ -154,8 +155,10 @@ const selectedPrices = computed(() => {
   return prices;
 });
 const cellPrice = (cell: MapPoint) => {
-  if (!props.map?.pricing) return '';
-  return formatCredits(selectedPrices.value.get(key(cell)) ?? territoryOffer(props.map,[],cell)?.price ?? mapPurchase(props.map.pricing, [cell]).total);
+  if (!props.map) return '';
+  const offer = territoryOffer(props.map, [], cell);
+  if (!offer) return '';
+  return formatExactCredits(selectedPrices.value.get(key(cell)) ?? offer.price);
 };
 const selectionKind = computed(() => {
   const first = selected.value[0];
@@ -355,17 +358,20 @@ onScopeDispose(() => { generation++; gardenGeneration++; explorerGeneration++; }
               p(v-if="explorer?.enrolled") Профессия уже открыта. Опыт: {{ explorer.xp }}{{ explorer.next ? `; для уровня ${explorer.next.level} нужно ${explorer.next.required_xp}` : '; достигнут максимальный уровень' }}.
               p(v-if="!isGarden") Если уровня недостаточно, автоматически расходуется один эликсир на каждую ячейку выше вашего уровня. Требуется {{ neededElixirs }}, в рюкзаке {{ map?.exploration?.elixir_quantity ?? 0 }}. При достаточном уровне эликсир не расходуется.
               p(v-if="!isGarden") Дальние ячейки исследуются от уже купленных соседних ячеек со стороны центра; для угла нужны обе стороны. Исследованной, но не купленной ячейки недостаточно.
-              p Цена зависит от кольца и указана в расчёте перед покупкой. Оплата из бюджета объекта; галочка разрешает доплату с личного баланса. От трёх ячеек — скидка 5%.
+              p(v-if="!isGarden && map?.exploration?.survey") В стоимость участка уже зачтены приобретённые и подаренные клетки. Доплата с личного баланса возможна только по вашему выбору.
+              p(v-else) Цена зависит от кольца и указана в расчёте перед покупкой. Оплата из бюджета объекта; галочка разрешает доплату с личного баланса. От трёх ячеек — скидка 5%.
               p(v-if="!isGarden") Исследование и покупка повышают рейтинг. Награда уменьшается с ростом рейтинга и количеством уже выполненных действий.
-              p(v-if="price && price.discount !== '0.0000'") Скидка: #[world-credits(:value="price.discount")] .
+              p(v-if="price && price.discount !== '0.0000'") Скидка: #[world-credits(exact :value="price.discount")] .
               p(v-if="!canBuy && !allClosed") {{ map?.exploration?.reason || 'Выделите закрытые либо исследованные свободные ячейки.' }}
               p(v-if="!isGarden && !map?.exploration?.allowed") {{ map?.exploration?.reason || 'Исследование этой карты пока недоступно.' }}
               p(v-if="!writable") Только просмотр: действия временно недоступны.
           n-button(:theme-overrides="worldActionButtonTheme" v-if="!isGarden && selected.some(p => state(p) === 'closed')" type="primary" :loading="calculating" :disabled="blocked || !map?.can_expand || !allClosed || requiredCells.length > 0 || (!levelAllowed && !elixirAllowed)" @click="act('explore')") {{ !levelAllowed && elixirAllowed ? `Исследовать ${selected.length} · ${neededElixirs} эликс.` : `Исследовать ${selected.length}` }}
           template(v-if="isGarden || selected.some(p => state(p) === 'discovered')")
-            p(v-if="price") {{ selected.length }} ячеек: #[world-credits(:value="price.gross")]  − #[world-credits(:value="price.discount")]  скидки = #[world-credits(:value="price.total")]
+            p(v-if="selectedOffer && (selectedOffer.known ?? 25) < 25") Исследовано {{ selectedOffer.known }} из 25. Осталось оплатить #[world-credits(exact :value="selectedOffer.price")] после полного исследования.
+            p(v-else-if="price && map?.exploration?.survey && !isGarden") К оплате #[world-credits(exact :value="price.total")]
+            p(v-else-if="price") {{ selected.length }} ячеек: #[world-credits(exact :value="price.gross")]  − #[world-credits(exact :value="price.discount")]  скидки = #[world-credits(exact :value="price.total")]
             world-payment-sources(v-model:checked="topUp" :price="price?.total" :available="gardenSelection ? garden?.garden?.available_budget : availableBudget" :disabled="blocked")
-            n-button(:theme-overrides="worldActionButtonTheme" type="primary" :loading="calculating" :disabled="blocked || !canBuy" @click="act('buy')") Купить {{ selected.length }}#[world-credits(:value="price?.total ?? '0'" cost)]
+            n-button(v-if="price" :theme-overrides="worldActionButtonTheme" type="primary" :loading="calculating" :disabled="blocked || !canBuy" @click="act('buy')") Купить {{ selected.length }}#[world-credits(exact :value="price.total" cost)]
           n-button(:theme-overrides="worldActionButtonTheme" v-if="explorer && !isGarden && allClosed && !levelAllowed && !elixirAllowed && (!explorer.enrolled || explorer.next?.available)" :disabled="blocked" @click="progress") {{ explorer.enrolled ? `Повысить уровень до ${explorer.next?.level}` : 'Открыть профессию «Исследователь»' }}
         world-help-hint.map-selection-help(v-else-if="!selected.length && node.status !== 'constructing' && !node.extensions?.some(feature => ['mining', 'cultivation'].includes(feature))" label="Как выбрать ячейки" symbol="!")
           p Нажимайте на участки по очереди. Повторное нажатие снимает отметку. Двойное нажатие открывает объект.

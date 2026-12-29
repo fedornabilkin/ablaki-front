@@ -1,6 +1,6 @@
 import type { StorageItem, StorageView, TransferInput } from '@/services/api/worldStorage';
 import type { MapBounds, WorldMapData } from './types';
-import { mapPurchase } from './mapSelection';
+import { territoryOffer } from './cellSurvey';
 import { occupiesCell } from './coordinates';
 
 export interface StorageMapContext { bounds: MapBounds; map: WorldMapData }
@@ -21,9 +21,12 @@ export function storageCells(view: StorageView, page = 1, context?: StorageMapCo
     const position = start + index + 1;
     const mapped = view.storage.kind === 'placement' && context?.map.node_id === view.storage.node_id ? context : null;
     const { point = null, state, object } = mapped ? placementCell(mapped, position) : {};
-    const purchase = state === 'discovered' && !object;
-    const price = purchase && mapped?.map.pricing ? mapPurchase(mapped.map.pricing, [point!]).total : null;
-    return { position, item: items.get(position), object, available: !object && !purchase && position <= view.storage.capacity && (view.storage.kind !== 'placement' || slots.get(position)?.available === true), exposure: slots.get(position)?.exposure_class, purchase, price, point, visible: !mapped || state !== undefined || !!object || items.has(position) };
+    const offer = mapped && point && state === 'discovered' && !object && !items.has(position)
+      ? territoryOffer(mapped.map, [], point) : undefined;
+    const known = offer?.known;
+    const purchase = !!offer && (known === undefined || known === 25);
+    const price = offer?.price ?? null;
+    return { position, item: items.get(position), object, known, available: !object && state !== 'discovered' && position <= view.storage.capacity && (view.storage.kind !== 'placement' || slots.get(position)?.available === true), exposure: slots.get(position)?.exposure_class, purchase, price, point, visible: !mapped || state !== undefined || !!object || items.has(position) };
   }).filter(cell => cell.visible);
 }
 
