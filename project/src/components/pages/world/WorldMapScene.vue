@@ -6,6 +6,9 @@ import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted, onSco
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
 import { useLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
+import { civicCell, civicPlace, furnishing } from '@/entities/world/civicArt';
+import { useWorkTools } from './atlasWork';
+import civic from '@/assets/world/objects/civic.webp';
 import realms from '@/assets/world/objects/realms.webp';
 import buildings from '@/assets/world/objects/buildings.webp';
 import resources from '@/assets/world/objects/resources.webp';
@@ -16,7 +19,7 @@ import meadow from '@/assets/world/terrain/meadow.webp';
 import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
 import { landscapeLayer } from '@/entities/world/landscape';
-import { localPoint, tileAt } from '@/entities/world/campAtlas';
+import { campSigns, hasCentre, campsite, localPoint, tileAt } from '@/entities/world/campAtlas';
 import { mapPick, withinMap, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, objectKind, plotAt, plotOutline, plotCenter, plotPaths, rowHeight, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
@@ -33,7 +36,7 @@ const offset = computed(() => ({ x: view.value.x - frame.value.x, y: view.value.
 const paths = computed(() => props.grid && plotPaths(props.grid, view.value, offset.value));
 // The historic node page still uses the original icon-only board.
 const painted = computed(() => props.overview && !!props.board);
-const sheets = { realms, buildings, resources, frames, worn, woodland };
+const sheets = { civic, realms, buildings, resources, frames, worn, woodland };
 const loaded = ref<Partial<Record<Sheet | 'grass', boolean>>>({});
 const surface = ref<HTMLCanvasElement>();
 const fallback = ref(typeof Image === 'undefined');
@@ -124,6 +127,42 @@ const borders = computed(() => {
     points: polygon(plotOutline(b, { x: b.x + b.width - 1, y: b.y + b.height - 1 })),
   }));
 });
+function position(point: MapPoint) {
+  const c = plotCenter(props.grid!, point);
+  return 'translate(' + (c.x - offset.value.x) + ' ' + (c.y - offset.value.y) + ')';
+}
+const signs = computed(() => painted.value && props.grid ? campSigns(props.board?.tiles ?? []) : []);
+const slope = Math.atan(rowHeight / spacing) * 180 / Math.PI;
+const centres = computed(() => !painted.value || !props.grid ? [] : (props.board?.tiles ?? []).flatMap(t => {
+  if (!hasCentre(t)) return [];
+  const sprite = objectArt(t.node, buildingStage(t.node));
+  const selected = props.selection?.some(p => p.x === t.offset.x && p.y === t.offset.y);
+  return [{ node: t.node, sprite, point: t.offset, selected }];
+}));
+const streets = computed(() => {
+  const board = props.board;
+  if (!board || !painted.value || !paths.value || !board.tiles?.length) return;
+  const places = board.tiles.map(civicPlace).filter(p => p !== undefined);
+  if (!places.length) return;
+  let stones = '', earth = '';
+  const propsOnMap = [];
+  for (const { cell, x, y } of paths.value.cells) {
+    const place = places.find(p => withinMap(cell, p.bounds));
+    if (!place) continue;
+    const scene = civicCell(place, cell);
+    if (!scene) continue;
+    const path = 'M' + x + ' ' + y + diamond;
+    if (scene.paved) stones += path;
+    if (place.kind === 'dump') earth += path;
+    if (scene.decor && props.scale >= .14 && !board.occupied(cell) && !board.equipment(cell)) {
+      propsOnMap.push({ ...scene.decor, x: x + scene.decor.dx, y: y + scene.decor.dy, key: cell.x + ',' + cell.y });
+    }
+  }
+  return { stones, earth, propsOnMap: propsOnMap.sort((a, b) => a.y - b.y) };
+});
+// A single staggered stone pattern stays fixed in scene coordinates across SVG rebases.
+const paving = ['#b2a28a', '#a59786', '#b9ae98', '#998d80', '#b5a995', '#aa9e8d', '#a19588', '#c2b49d',
+  '#a89d8e', '#b7ab96', '#b1a693', '#a29b90', '#b1a18c', '#9c9387', '#bfb39f', '#a99d8d'];
 const annotations = computed(() => {
   const board = props.board;
   if (!board || !paths.value) return [];
@@ -134,12 +173,13 @@ const annotations = computed(() => {
     if (state === 'closed' && !explore && !item) return [];
     const free = !item && state === 'open';
     const purchase = painted.value && !item && state === 'discovered';
-    const icon = item ? item.icon || 'cube' : purchase ? 'coins' : explore ? 'search' : '';
+    const icon = item ? item.icon || 'cube' : !painted.value && explore ? 'search' : '';
     const price = !painted.value && !item && state === 'discovered' ? board.cellPrice(cell) : '';
     const hint = item ? item.name || 'Предмет' : free ? 'Свободно' : explore ? 'Можно исследовать' : 'К покупке';
     const label = item ? hint : price ? price + ' Cr' : state === 'discovered' ? hint : '';
     const p = local(cell);
-    return [{ key, x, y, icon, label, free, purchase, price, hint, title: `Ячейка ${p.x}, ${p.y} · ${hint}` }];
+    const sprite = painted.value && item && props.scale >= .14 ? furnishing(item) : undefined;
+    return [{ key, x, y, icon, sprite, label, free, purchase, price, hint, title: `Ячейка ${p.x}, ${p.y} · ${hint}` }];
   });
 });
 
@@ -184,6 +224,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
   const sparse = !!node.parent_id && smallCamps.value.has(node.parent_id);
+  const schematic = painted.value && board?.tiles?.some(t => t.node.id === node.parent_id && campsite(t.node));
   const dense = !sparse && props.markers.size > 4;
   // Reserve room for the roofs of the next row on tightly built maps.
   const labelScale = painted.value && dense ? .96 : dense ? .6 : .32;
@@ -197,7 +238,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
     key: marker.x + ':' + marker.y, x, y, node, coordinates, kind, active, target, details, here,
     icon: sceneIcon(node, kind),
     name: node.label + suffix + (stage ? ' · ' + stage.label : '') + (details ? ' · ' + details.description : ''),
-    label, labelWidth, sprite, stage, sparse,
+    label, labelWidth, sprite, stage, sparse, schematic,
   };
 }));
 const focusedSprite = computed(() => {
@@ -210,7 +251,7 @@ const captions = computed(() => {
   const markers = visible.value;
   return markers.flatMap(m => {
     if (!m.label || !m.sprite || !loaded.value[m.sprite.sheet]) return [];
-    let y = m.y - (m.sparse ? 116 : 92);
+    let y = m.y - (m.schematic ? 65 : m.sparse ? 116 : 92);
     // Keep a foreground label off the roof of the building behind it.
     if (m.sparse && markers.some(b => b.x === m.x && b.y === m.y - 2 * rowHeight)) {
       if (!m.active && markers.some(b => b.x === m.x && b.y === m.y + 2 * rowHeight)) return [];
@@ -219,9 +260,15 @@ const captions = computed(() => {
     return [{ ...m, y }];
   });
 });
+const tools = useWorkTools(() => !painted.value ? [] : [
+  ...visible.value.map(m => ({ node: m.node, transform: 'translate(' + m.x + ' ' + m.y + ')' })),
+  ...centres.value.map(c => ({ node: c.node, transform: position(c.point) })),
+]);
 const usedSheets = computed(() => {
   const used = new Set<Sheet>();
   for (const { sprite } of visible.value) if (sprite) used.add(sprite.sheet);
+  for (const { sprite } of centres.value) if (sprite) used.add(sprite.sheet);
+  if (streets.value?.propsOnMap.length || annotations.value.some(a => a.sprite)) used.add('civic');
   if (terrain.value?.dressing.length) used.add('woodland');
   return [...used];
 });
@@ -290,13 +337,23 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     image(v-for="sheet in usedSheets" :id="prefix + sheet" :key="sheet" :href="sheetUrls[sheet]" width="1254" height="1254" @load="loaded[sheet] = true" @error="loaded[sheet] = false")
     pattern(v-if="terrain?.grass" :id="prefix + 'grass'" width="512" height="512" patternUnits="userSpaceOnUse")
       image(:href="sheetUrls.grass" width="512" height="512" @load="loaded.grass = true" @error="loaded.grass = false")
+    radialGradient(v-if="streets?.earth" :id="prefix + 'soil'")
+      stop(offset="0" stop-color="#513224" stop-opacity=".85")
+      stop(offset=".73" stop-color="#6e482b" stop-opacity=".69")
+      stop(offset="1" stop-color="#584722" stop-opacity=".36")
+    pattern(v-if="streets?.stones" :id="prefix + 'paving'" width="104" height="66" patternUnits="userSpaceOnUse" :patternTransform="'matrix(1 .60 -1 .60 ' + -offset.x + ' ' + -offset.y + ')'")
+      rect(width="104" height="66" fill="#6c6459")
+      g(v-for="(tone,i) in paving" :key="i" :transform="'translate(' + ((i % 4) * 26 + (i % 8 >= 4 ? -13 : 0)) + ' ' + Math.floor(i / 4) * 16.5 + ')'")
+        rect(x=".65" y=".7" rx="3.3" width="24.7" height="14.6" :fill="tone")
+        path(d="M2 12V5Q2 2 6 2H21" fill="none" stroke="#f8eaca" stroke-opacity=".44" stroke-width="1.5")
+      rect(v-for="y in [16.5,49.5]" :key="'edge'+y" x="91.65" :y="y+.7" width="24.7" height="14.6" rx="3.3" fill="#b5a995")
     g(v-for="icon in icons" :key="icon" :id="prefix + icon")
       path(:d="diamond" fill="transparent")
       circle.marker(cy="-7" r="32" vector-effect="non-scaling-stroke")
       font-awesome-icon(:icon="icon" x="-17" y="-24" width="34" height="34" aria-hidden="true")
   foreignObject(v-if="painted && art && paths" :x="frame.x" :y="frame.y" :width="view.width" :height="view.height" aria-hidden="true" pointer-events="none")
     canvas(ref="surface" xmlns="http://www.w3.org/1999/xhtml" style="width: 100%; height: 100%; display: block")
-  g.plots(v-if="paths" :class="{ landscape: painted && art }")
+  g.plots(v-if="paths" :class="{ atlas: painted, landscape: painted && art }")
     path.unknown(v-if="paths.unknown" :d="paths.unknown" aria-hidden="true")
     path.blocks(v-if="paths.blocks" :d="paths.blocks" aria-hidden="true")
     path.closed(v-if="paths.closed" :d="paths.closed")
@@ -307,6 +364,9 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g.dressing(v-if="terrain && loaded.woodland" aria-hidden="true" pointer-events="none")
       svg(v-for="(d,i) in terrain.dressing" :key="i" :x="d.x" :y="d.y" :width="d.size" :height="d.size" :viewBox="d.box" preserveAspectRatio="none" overflow="hidden")
         use(:href="'#' + prefix + 'woodland'")
+    g(v-if="streets" aria-hidden="true" pointer-events="none")
+      path.paving(v-if="streets.stones" :d="streets.stones" :fill="'url(#' + prefix + 'paving)'")
+      path.scrub(v-if="streets.earth" :d="streets.earth" :fill="'url(#' + prefix + 'soil)'")
     polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ selected: child === selectedFootprint, locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
     polygon.camp-border(v-for="b in borders" :key="'camp-' + b.key" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
     g.placement(v-if="placement" pointer-events="none" aria-hidden="true")
@@ -315,14 +375,31 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     path.selected(v-if="selectedPath" :class="{ candidate: !!placement }" :d="selectedPath")
     polygon.selection-outline(v-if="selectedFootprint" :points="polygon(selectedFootprint.footprint || [])" pointer-events="none" aria-hidden="true")
     path.selection-outline(v-else-if="painted && selectedPath && !placement" :d="selectedPath" pointer-events="none" aria-hidden="true")
-  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here, sparse } in visible" :key="key"
+  g.civic(v-if="streets && loaded.civic" pointer-events="none" aria-hidden="true")
+    g(v-for="d in streets.propsOnMap" :key="d.key" :data-art="d.index" :transform="'translate(' + d.x + ' ' + d.y + ')'")
+      ellipse(:rx="d.size * .37" :ry="d.size * .15" cy="10" fill="#291b1238")
+      svg(:x="-d.size / 2" :y="-d.size * (d.index >= 12 ? .55 : .70)" :width="d.size" :height="d.size" :viewBox="d.sprite.box" :transform="d.flip ? 'scale(-1 1)' : undefined" overflow="hidden")
+        use(:href="'#' + prefix + 'civic'")
+      g.sprite-label(v-if="d.index === 10 && scale >= .22" :transform="'translate(0 -88) scale(' + Math.min(3.2, 1 / scale) + ')'")
+        rect(x="-31" y="-11" width="62" height="20" rx="5")
+        text(y="4" text-anchor="middle" :style="{ font }") Форум
+  g.signs(v-if="signs.length" pointer-events="none" aria-hidden="true")
+    g(v-for="s in signs" :key="s.x + '/' + s.y" :transform="position(s) + ' rotate(' + (s.angle * slope) + ') scale(' + badgeScale + ')'")
+      path(d="M-21 0L-10 -9V-4H10V-9L21 0L10 9V4H-10V9Z" fill="#ffda91" stroke="#382718" stroke-width="2" stroke-linejoin="round")
+  g.centre(v-for="c in centres" :key="'self-'+c.node.id" :transform="position(c.point)" :data-source-id="c.node.id" :aria-label="c.node.label + ' · центр объекта'" role="button" tabindex="0"
+    @keydown.enter.prevent.stop="emit('plot', c.point, mapPick($event))" @keydown.space.prevent.stop="emit('plot', c.point, mapPick($event))")
+    path(:d="'M0 0' + diamond" fill="transparent")
+    svg(v-if="c.sprite && loaded[c.sprite.sheet]" x="-90" y="-111" width="180" height="154" :viewBox="c.sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
+      use(:href="'#' + prefix + c.sprite.sheet")
+    font-awesome-icon(v-else :icon="sceneIcon(c.node, landmark(c.node))" x="-22" y="-35" width="44" height="44" color="#ffddaa" pointer-events="none")
+  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here, sparse, schematic } in visible" :key="key"
     :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active, owned: node.owned_by_me, campsite: details?.home, locked: details?.locked }]" role="button" tabindex="0"
     :data-art="sprite?.sheet" :data-stage="stage?.stage" :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
     title {{ name }}
     template(v-if="sprite && loaded[sprite.sheet]")
       path.sprite-hit(:d="'M0 0' + diamond" fill="transparent")
       ellipse(cx="0" cy="12" rx="60" ry="24" fill="#12150855" pointer-events="none")
-      svg.sprite(:x="sparse ? -90 : -74" :y="sparse ? -111 : -89" :width="sparse ? 180 : 148" :height="sparse ? 154 : 132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
+      svg.sprite(:transform="schematic ? 'scale(.52)' : undefined" :x="sparse ? -90 : -74" :y="sparse ? -111 : -89" :width="sparse ? 180 : 148" :height="sparse ? 154 : 132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
         use(:href="'#' + prefix + sprite.sheet")
     use(v-else :href="'#' + prefix + icon")
   g.labels(v-if="paths" pointer-events="none")
@@ -333,10 +410,15 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       title {{ a.title }}
       path(:d="diamond" fill="transparent")
       path.map-free(v-if="a.free && !painted" d="M-7 0H7 M0 -7V7")
-      g.purchase(v-if="a.purchase" :transform="'scale(' + badgeScale + ')'" aria-label="Исследовано · нужно приобрести")
-        font-awesome-icon(icon="coins" x="-11" y="-11" width="22" height="22")
+      svg.furnishing(v-if="a.sprite && loaded.civic" x="-60" y="-83" width="120" height="120" :viewBox="a.sprite.box" overflow="hidden")
+        use(:href="'#' + prefix + 'civic'")
       font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
       text.label(v-if="a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
+  g.work-tools(v-for="t in tools" :key="'work-'+t.id" :data-work-id="t.id" :transform="t.transform + ' translate(0 -9) scale(' + badgeScale + ')'" pointer-events="none" aria-hidden="true")
+    circle(r="17" fill="#211915e6" stroke="#ffc275" stroke-width="1.3")
+    g.strike
+      font-awesome-icon(:icon="t.repair ? 'wrench' : 'hammer'" x="-11" y="-12" width="22" height="22" color="#ffac46")
+    path.sparks(d="M9 6l6 -2M9 8l5 4M7 9v5" stroke="#ffe597" stroke-width="2" stroke-linecap="round")
   g.overlay(v-for="{ key, x, y, node, coordinates, stage, details, here, label, sprite } in visible" :key="'overlay-'+key"
     :transform="'translate(' + x + ' ' + y + ')'" pointer-events="none" aria-hidden="true")
     template(v-if="details")
@@ -359,15 +441,23 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g.sprite-label(v-for="{ key, x, y, label, labelWidth, active, node } in captions" :key="key" :class="{ active: active || focused === node.id }" :transform="'translate(' + x + ' ' + y + ') scale(' + 1 / scale + ')'")
       rect(:x="-labelWidth / 2" y="-8" :width="labelWidth" height="19" rx="4")
       text(y="6" text-anchor="middle" :style="{ font }") {{ label }}
+  g.centre-caption(v-for="c in centres" :key="'title-'+c.node.id" :transform="position(c.point)" pointer-events="none" aria-hidden="true")
+    g.sprite-label(v-if="c.selected || scale >= .48" :class="{ active: c.selected }" :transform="'translate(0 -105) scale(' + 1 / scale + ')'")
+      text.label(text-anchor="middle" :style="{ font }") {{ caption(c.node.label, '') }}
   path.focus-outline(v-if="focusedSprite" :transform="'translate(' + focusedSprite.x + ' ' + focusedSprite.y + ')'" :d="'M0 0' + diamond" pointer-events="none" aria-hidden="true")
   g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
       circle(r="10")
       path(d="M-4 0l3 3 6-7")
-  polyline.shared-edge(v-if="board?.boundary" :points="polygon(board.boundary)" aria-label="Общая граница")
-  polygon.range(v-if="outline?.length" :points="polygon(outline)")
+  polyline.shared-edge(v-if="!painted && board?.boundary" :points="polygon(board.boundary)" aria-label="Общая граница")
+  polygon.range(v-if="!painted && outline?.length" :points="polygon(outline)")
 </template>
 <style scoped>
+.strike { transform-origin: -7px 8px; animation: strike 1.15s ease-in-out infinite; }
+.sparks { animation: sparks 1.15s linear infinite; }
+@keyframes strike { 0%, 85%, 100% { transform: rotate(12deg); } 50% { transform: rotate(-37deg); } 64% { transform: rotate(20deg); } }
+@keyframes sparks { 0%, 62%, 85%, 100% { opacity: 0; } 65% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .strike, .sparks { animation: none; } .sparks { display: none; } }
 .terrain { position: absolute; inset: 0; width: 100%; height: 100%; }
 .plots path { cursor: pointer; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .plots .meadow { pointer-events: none; stroke: #e8ba5899; stroke-width: 1; }
@@ -394,7 +484,10 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .landscape .open { stroke: #ffd8839c; stroke-width: .95; }
 .landscape .discovered { stroke: none; }
 .landscape .blocks { stroke: #ecd29351; stroke-width: .9; stroke-dasharray: 6 6; }
-.purchase { color: #ffcd68; }
+.plots.atlas :is(.unknown,.blocks,.edges,.closed,.open,.discovered,.meadow,.camp-border,.taken,.blocked,.footprint) { stroke: none; }
+.plots.atlas .footprint:not(.selected) { fill: transparent; }
+.centre { outline: none; cursor: pointer; }
+.centre:focus-visible path { stroke: white; stroke-width: 3; vector-effect: non-scaling-stroke; }
 .camp-border { fill: none; stroke: #edbe69b0; stroke-dasharray: 6 6; stroke-width: 1.15; pointer-events: none; vector-effect: non-scaling-stroke; }
 .landscape .selected { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; }

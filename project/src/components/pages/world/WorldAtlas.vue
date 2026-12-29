@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
+import { atlasWorkKey, type WorkSignal } from './atlasWork';
 import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
-import { atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, shareSide, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import { territory, hasCentre, atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, shareSide, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { useLandscapeLoader, landscapeKey } from './paintLandscape';
 import { accessDenied, accessRevoked, useAtlas } from './useAtlas';
 import { useAtlasUpdates } from './useAtlasUpdates';
@@ -158,6 +159,8 @@ function closeBuild() {
 }
 const pickedTile = computed(() => selection.value[0] && tileAt(tiles.value, selection.value[0]));
 const cell = computed(() => pickedTile.value && localPoint(pickedTile.value, selection.value[0]));
+const isCentre = computed(() => cell.value?.x === 0 && cell.value.y === 0 && hasCentre(pickedTile.value));
+const ring = computed(() => cell.value && territory(pickedTile.value) ? Math.max(Math.abs(cell.value.x), Math.abs(cell.value.y)) : undefined);
 const path = computed(() => localMark.value?.path);
 const same = (a: MapPoint, b: MapPoint) => a.x === b.x && a.y === b.y;
 const equipment = (p: MapPoint) => sceneMap.value?.equipment_cells?.find(item => same(item, p));
@@ -166,6 +169,18 @@ const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => pickedTile.value?.map.cells.find(c => cell.value && same(c, cell.value))?.state);
 const session = computed(() => auth.state.auth.revision);
+const workSignal = shallowRef<WorkSignal>();
+provide(atlasWorkKey, workSignal);
+watch(session, () => { workSignal.value = undefined; });
+// A new server snapshot of the same object supersedes an earlier panel receipt.
+// Drawing a neighbour shifts coordinates but preserves the details reference.
+watch(sceneMap, (next, before) => {
+  const id = workSignal.value?.id;
+  if (!id) return;
+  const previous = before?.items.find(n => n.id === id);
+  const updated = next?.items.find(n => n.id === id);
+  if (previous && updated && previous.details !== updated.details) workSignal.value = undefined;
+});
 const writable = computed(() => !!owner.value && !gap.value && !loading.value && !!screen.value?.capabilities?.world_write &&
   node.value?.owned_by_me && node.value.status === 'active' && accessible(node.value));
 const canManageCell = computed(() => writable.value && map.value?.can_expand && map.value.exploration?.allowed);
@@ -176,7 +191,7 @@ const canBuildHere = computed(() => !!writable.value && !!node.value && (canPrev
   (!campsite(node.value) && node.value.can_contain_nodes !== false && node.value.actions?.some(a => a.code === 'build' && a.allowed))));
 const canPlaceItem = computed(() => !!writable.value && !!node.value?.permissions?.storage && !!screen.value?.capabilities?.storage_v2);
 const placement = computed(() => {
-  if (subdivision.value || !writable.value || selected.value || !cell.value || !map.value) return;
+  if (isCentre.value || subdivision.value || !writable.value || selected.value || !cell.value || !map.value) return;
   return selectedFreeCell([cell.value], map.value);
 });
 const placementKey = computed(() => [node.value?.id, ...(path.value?.map(p => p.x + '/' + p.y) ?? []), cell.value?.x, cell.value?.y, owner.value, session.value].join(':'));
@@ -691,11 +706,14 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .kicker
             font-awesome-icon(:icon="build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
-          h2 {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
+          h2 {{ isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell && subdivision") Выберите клетку на карте.
           p(v-else-if="!cell && !build") Объектов на карте · {{ map.items.length }}. Выберите объект или участок. Осмотр не перемещает персонажа.
+          p(v-if="isCentre") Центр объекта · {{ kind(node) }}
+          p(v-else-if="ring === 1") Двор · место для декора
+          p(v-else-if="ring === 2") Внешний край участка
           p.land-info(v-if="resource") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
           p(v-if="notice" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
@@ -730,7 +748,8 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
               font-awesome-icon(icon="map")
               span Вернуться к карте
-          button(v-if="selected && canOpen" @click="open(selected)") Приблизить
+          router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") Доска объявлений · Форум
+          button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
         atlas-chronicle(v-if="owner && !gap && accessible(node)" :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>
@@ -779,7 +798,7 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(19rem,31%); gap: 1rem; align-items: start; }
 .canvas, .card, .chronicle, .objects, .drawer { min-width: 0; background: var(--bg-surface); border: 1px solid #ffffff26; border-radius: .75rem; }
 .canvas, .viewport, aside { position: relative; }
-.dock { position: absolute; left: .55rem; bottom: .65rem; z-index: 2; display: grid; gap: .38rem; }
+.dock { position: absolute; left: 4px; bottom: 4px; z-index: 2; display: grid; gap: 3px; }
 .dock button { width: 44px; min-height: 44px; padding: 0; justify-content: center; background: #101214ed; color: #ffac45; border: 1px solid #ffffff52; box-shadow: 0 1px 6px #0006; touch-action: manipulation; }
 .dock .clear-cell { color: white; }
 .dock button[aria-expanded=true] { color: #15110c; background: var(--primary); }
@@ -794,9 +813,9 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .toolbar button svg { font-size: 1.08rem; }
 .canvas :deep(.board) { border-radius: 0; border: 0; position: relative; }
 .canvas :deep(.pan-map) { height: clamp(25rem,calc(100svh - 15rem),46rem); max-height: none; aspect-ratio: auto; }
-.canvas :deep(.map-tools), .canvas :deep(.zoom) { flex-direction: row-reverse; gap: .55rem; }
-.canvas :deep(.map-tools) { position: absolute; bottom: .7rem; right: .7rem; padding: 0; }
-.canvas :deep(.map-tools button) { width: 2.65rem; min-height: 2.65rem; min-width: 0; padding: 0; background: #121214ed; border: 1px solid #ffffff65; border-radius: .48rem; font-size: 1.2rem; }
+.canvas :deep(.map-tools), .canvas :deep(.zoom) { flex-direction: row-reverse; gap: 3px; }
+.canvas :deep(.map-tools) { position: absolute; bottom: 4px; right: 4px; padding: 0; }
+.canvas :deep(.map-tools button) { width: 44px; min-height: 44px; min-width: 0; padding: 0; background: #121214ed; border: 1px solid #ffffff65; border-radius: .48rem; font-size: 1.2rem; }
 .canvas :deep(.map-tools .percent) { display: none; }
 .level, .progress { position: absolute; top: .7rem; left: .7rem; z-index: 1; pointer-events: none; border-radius: .42rem; padding: .35rem .55rem; background: #0c0d0ed1; font-size: .8rem; font-weight: 650; }
 .progress { left: auto; right: .7rem; }
@@ -841,7 +860,6 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
   .toolbar .facts .occupants { width: auto; min-width: 44px; gap: .35rem; }
   .toolbar button { width: 2.65rem; }
   .toolbar button span { display: none; }
-  .canvas :deep(.map-tools) { right: .4rem; bottom: .4rem; }
   .trail { gap: .3rem; }
   .trail button { font-size: .77rem; gap: .25rem; }
 }
