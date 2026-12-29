@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
+import { atlasWorkKey, type WorkSignal } from './atlasWork';
 import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
@@ -168,6 +169,18 @@ const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => pickedTile.value?.map.cells.find(c => cell.value && same(c, cell.value))?.state);
 const session = computed(() => auth.state.auth.revision);
+const workSignal = shallowRef<WorkSignal>();
+provide(atlasWorkKey, workSignal);
+watch(session, () => { workSignal.value = undefined; });
+// A new server snapshot of the same object supersedes an earlier panel receipt.
+// Drawing a neighbour shifts coordinates but preserves the details reference.
+watch(sceneMap, (next, before) => {
+  const id = workSignal.value?.id;
+  if (!id) return;
+  const previous = before?.items.find(n => n.id === id);
+  const updated = next?.items.find(n => n.id === id);
+  if (previous && updated && previous.details !== updated.details) workSignal.value = undefined;
+});
 const writable = computed(() => !!owner.value && !gap.value && !loading.value && !!screen.value?.capabilities?.world_write &&
   node.value?.owned_by_me && node.value.status === 'active' && accessible(node.value));
 const canManageCell = computed(() => writable.value && map.value?.can_expand && map.value.exploration?.allowed);
@@ -735,7 +748,8 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
               font-awesome-icon(icon="map")
               span Вернуться к карте
-          button(v-if="selected && canOpen" @click="open(selected)") Приблизить
+          router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") Доска объявлений · Форум
+          button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
         atlas-chronicle(v-if="owner && !gap && accessible(node)" :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>

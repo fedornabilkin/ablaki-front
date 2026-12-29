@@ -24,6 +24,8 @@ export function parseWorldNode(value: unknown): WorldNode {
     if (['map_kind', 'building_kind', 'climate', 'settlement_kind', 'plot_kind', 'resource_kind', 'exposure_class', 'operational_status'].includes(key)) details[key] = entry === null ? null : text(entry, 40);
     else if (key === 'settings_json') details[key] = entry === null ? null : text(entry, 65536);
     else if (key === 'production_enabled' || key === 'repair_active') details[key] = boolean(entry);
+    // Convert once on receipt. Revisiting a cached tile cannot renew the heartbeat.
+    else if (key === 'work_live_seconds') details.work_live_until = Date.now() + 1000 * integer(entry, 0, 60);
     else if (key === 'storage_capacity') details[key] = integer(entry, 0, 100);
     else if (key === 'last_build_id') details[key] = integer(entry, 1);
     else if (['harvested_quantity', 'template_revision_id', 'population', 'plot_limit', 'level', 'condition', 'max_condition', 'active_project_id', 'shelter_instance_id', 'shelter_plot_id', 'area', 'fertility', 'allow_building', 'garden_node_id', 'ordinal', 'unlocked'].includes(key)) details[key] = entry === null ? null : integer(entry);
@@ -203,7 +205,7 @@ function parseFocusMap(row: Record<string, unknown>, node: WorldTreeNode): World
     ...(row.equipment_cells === undefined ? {} : { equipment_cells: list(row.equipment_cells, value => {
       const cell = record(value), point = { x: integer(cell.x, -1000000, 1000000), y: integer(cell.y, -1000000, 1000000) };
       if (cell.item_id === undefined) return point;
-      return { ...point, ...(cell.lodging === undefined ? {} : { lodging: boolean(cell.lodging) }), item_id: integer(cell.item_id, 1), name: text(cell.name, 120), icon: text(cell.icon, 64), description: text(cell.description, 2000), quantity: integer(cell.quantity, 1), inventory_id: nullableId(cell.inventory_id), storage_id: nullableId(cell.storage_id), characteristics: list(cell.characteristics, value => { const property = record(value); return { label: text(property.label, 120), value: text(property.value, 255) }; }, 12) };
+      return { ...point, ...(cell.map_art === undefined ? {} : { map_art: text(cell.map_art, 40) }), ...(cell.lodging === undefined ? {} : { lodging: boolean(cell.lodging) }), item_id: integer(cell.item_id, 1), name: text(cell.name, 120), icon: text(cell.icon, 64), description: text(cell.description, 2000), quantity: integer(cell.quantity, 1), inventory_id: nullableId(cell.inventory_id), storage_id: nullableId(cell.storage_id), characteristics: list(cell.characteristics, value => { const property = record(value); return { label: text(property.label, 120), value: text(property.value, 255) }; }, 12) };
     }, 10000) }),
     cells: list(row.cells, value => { const cell = record(value); if (!['discovered', 'open'].includes(String(cell.state))) invalid();
       return { x: integer(cell.x, -1000000, 1000000), y: integer(cell.y, -1000000, 1000000), state: cell.state as 'discovered' | 'open' }; }, Number.MAX_SAFE_INTEGER) };
