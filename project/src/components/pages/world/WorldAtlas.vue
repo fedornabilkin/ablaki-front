@@ -709,7 +709,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               font-awesome-icon(icon="map")
               span Вернуться к карте
           button(v-if="selected && canOpen" @click="open(selected)") Приблизить
-        atlas-chronicle(v-if="owner && !gap && accessible(node)" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
+        atlas-chronicle(v-if="owner && !gap && accessible(node)" :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>
 .camp { width: 100%; max-width: 100rem; padding: 1rem clamp(.8rem, 1.3vw, 1.6rem) 2rem; color: var(--text); overflow-wrap: anywhere; }
