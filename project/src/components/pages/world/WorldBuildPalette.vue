@@ -18,7 +18,7 @@ import { worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { useCampsiteCraft } from '@/hooks/useCampsiteCraft';
 const props = defineProps<{ preset?: Template; node: WorldNode; map: WorldMapData | null; selection: MapPoint[]; owner: number; session: number; revision: number; writable: boolean }>();
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ changed: [placedId?: number] }>();
 const choices = ref<Template[]>([]), project = ref<Build | null>(null), open = ref(false), error = ref(''), loading = ref(false), name = ref('');
 const search = ref(''), group = ref('all'), readyOnly = ref(false);
 const groups = [
@@ -51,8 +51,8 @@ function accept(result: Record<string, unknown> | undefined) {
   if (!result?.build) return;
   project.value = build(result.build);
   open.value = false;
-  emit('changed');
   placed.value = project.value.node_id;
+  emit('changed', placed.value);
 }
 function choose(item: Template) {
   if (blocked.value || !cell.value || item.available !== true) return;

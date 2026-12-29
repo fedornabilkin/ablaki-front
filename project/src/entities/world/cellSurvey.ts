@@ -1,5 +1,7 @@
 import { explorationPredecessors, requiredExplorerLevel } from './mapSelection';
-import type { MapPoint } from './coordinates';
+import { occupiesCell, type MapPoint } from './coordinates';
+import { localPoint, type AtlasTile } from './campAtlas';
+import { accessible } from './mapZoom';
 import type { WorldMapData } from './types';
 
 export const indexOfPoint = (p: MapPoint) => 12 + p.x + 5 * p.y;
@@ -12,7 +14,7 @@ export function childGrid(map: WorldMapData, path: MapPoint[]) {
   if (!block || path.length === 1) return block?.grid;
   const index = indexOfPoint(path[1]);
   if (block.grid[index] !== '2') return;
-  return block.below.find(child => child.index === index)?.grid ?? '1'.repeat(25);
+  return block.below.find(child => child.index === index)?.grid ?? '2'.repeat(25);
 }
 
 export function cellStatus(map: WorldMapData, path: MapPoint[], p: MapPoint) {
@@ -36,4 +38,31 @@ export function explorationHint(map: WorldMapData, path: MapPoint[], point: MapP
   }
   const required = requiredExplorerLevel(point);
   return rule.level < required && !rule.elixir_quantity ? 'Нужен уровень исследователя ' + required + ' или эликсир исследователя.' : '';
+}
+
+// Project only an authorised survey from the existing snapshot. Occupied cells
+// always defer to the real child, even if its map is private or still loading.
+export function surveyTile(parent: AtlasTile, offset: MapPoint): AtlasTile | undefined {
+  const source = parent.survey?.source ?? parent;
+  const { node, page, map } = source;
+  const rule = map.exploration;
+  if (!rule?.allowed || !rule.survey || !map.can_expand || !node.owned_by_me ||
+      node.status !== 'active' || !accessible(node) || !page.capabilities?.world_write) return;
+  const point = localPoint(parent, { x: offset.x / 5, y: offset.y / 5 });
+  if (!parent.map.cells.some(c => same(c, point) && (c.state === 'open' || c.state === 'discovered')) ||
+      parent.map.items.some(n => n.status !== 'archived' && occupiesCell(n, point))) return;
+  const path = [...(parent.survey?.path ?? []), point];
+  const grid = childGrid(map, path);
+  if (!grid) return;
+  const cells: WorldMapData['cells'] = [];
+  for (let i = 0; i < grid.length; ++i) {
+    if (grid[i] !== '0') cells.push({ ...gridPoint(i), state: grid[i] === '2' ? 'open' : 'discovered' });
+  }
+  const bounds = { width: 5, height: 5, x: -2, y: -2 };
+  return {
+    node, page, offset: { x: offset.x, y: offset.y },
+    map: { node_id: node.id, items: [], cells, bounds, can_expand: false },
+    bounds: { ...bounds, x: offset.x - 2, y: offset.y - 2 },
+    survey: { source, path, level: rule.survey.level + path.length },
+  };
 }

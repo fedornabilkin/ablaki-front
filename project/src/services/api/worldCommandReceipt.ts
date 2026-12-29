@@ -107,7 +107,8 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     }
     const selected = Array.isArray(input.cells) ? input.cells : [input];
     const pending = new Set(selected.map(cell => coords(fields(cell))));
-    const state = action === 'map-buy' ? 'open' : 'discovered';
+    if (row.auto_open === true) requireChange(action === 'map-explore' && !input.path && row.amount === '0.0000');
+    const state = action === 'map-buy' || row.auto_open === true ? 'open' : 'discovered';
     const cells = row.cells ?? [row.cell];
     requireChange(Array.isArray(cells) && cells.length === selected.length);
     for (const cell of cells) requireChange(fields(cell).state === state && pending.delete(coords(cell)));

@@ -167,7 +167,6 @@ li span { overflow-wrap: anywhere; }
 .more, .back { width: 100%; min-height: 2.75rem; color: var(--primary); border-top: 1px solid var(--border); }
 .mobile { display: none; }
 @media (max-width: 54rem) {
-  .chronicle:not(.expanded) li + li { display: none; }
   span.mobile { display: inline; }
   button.back { display: flex; }
   header { padding: .25rem .75rem; }

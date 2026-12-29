@@ -3,6 +3,7 @@ import type { WorldNode, WorldScreen } from '@/entities/world/types';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { withinMap } from '@/entities/world/mapSelection';
 import { atlasTile, campsite, drawAtlas, standard, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import { surveyTile } from '@/entities/world/cellSurvey';
 import { accessible } from '@/entities/world/mapZoom';
 import {
   above, address, addressKey, atlasSpace, atPivot, blend, childAt, layerView, levelBounds, placeTile, tileAddress, visibleBlocks,
@@ -30,6 +31,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       campSide: cityDepth.value === undefined ? undefined : depth.value === cityDepth.value ? 'city' : 'camp' };
   });
   const loaded = shallowRef<AtlasTile[]>([]);
+  const subdivisions = shallowRef(new Map<string, AtlasTile>());
   const pending = new Map<number, symbol>(), failed = new Set<number>();
   const sources = new Map<string, WorldNode>();
   const pages = new Map<string, AtlasTile>();
@@ -50,6 +52,9 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     const result: AtlasLevel[] = [];
     for (let d = Math.max(0, depth.value - 1); d <= Math.min(world.last, depth.value + 1); d++) {
       const tiles = loaded.value.filter(t => t.page.navigation!.breadcrumbs.length === d + 1);
+      for (const tile of subdivisions.value.values()) {
+        if (tile.page.navigation!.breadcrumbs.length + tile.survey!.path.length === d + 1) tiles.push(tile);
+      }
       const bounds = levelBounds(world.root, d);
       const map = tiles.length ? drawAtlas(tiles, bounds)
         : { node_id: 0, items: [], cells: [], bounds, can_expand: false };
@@ -65,6 +70,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     failed.clear();
     sources.clear();
     pages.clear();
+    subdivisions.value = new Map();
     context.value = [];
     space.value = undefined;
     depthLimit.value = undefined;
@@ -113,7 +119,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
         if (!a.depth && context.value.at(-1)?.id !== space.value.root.id) context.value = [space.value.root];
       }
     }
-    focus(tile);
+    focus(tile?.survey?.source ?? tile);
   }
 
   function update(force = false) {
@@ -124,6 +130,21 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     // Limit only the drawing, never the physical scale or the gesture pivot.
     // Panning across a gap keeps the current layer. A late response must match
     // the current focus before it can reveal an interior.
+    // Resolve at most two virtual levels from already loaded parents. This
+    // cache lives only for the current viewport and never occupies HTTP slots.
+    const visible = new Map<string, AtlasTile>();
+    function projection(target: Address, remaining = 2): AtlasTile | undefined {
+      const key = addressKey(target);
+      if (pages.has(key)) return pages.get(key);
+      if (!remaining || !target.depth || sources.has(key)) return;
+      if (visible.has(key)) return visible.get(key);
+      const parent = projection(above(target), remaining - 1);
+      if (!parent) return;
+      const previous = subdivisions.value.get(key);
+      const tile = previous?.survey?.source === (parent.survey?.source ?? parent) ? previous : surveyTile(parent, target);
+      if (tile) visible.set(key, tile);
+      return tile;
+    }
     const requested = blend(world, zoom);
     const top = requested.mix > 0 ? requested.high : requested.low;
     let waiting: Address | undefined;
@@ -131,10 +152,11 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     else if (frame.track && frame.pivot && (zoomingIn || isOverview(pages.get(addressKey(aim(depth.value)))?.node))) {
       let limit: number | undefined;
       for (let d = depth.value; d < top; d++) {
-        const parent = pages.get(addressKey(aim(d)));
-        if (!parent || (!isOverview(parent.node) && parent.node.type !== 'BUILDING' && !campsite(parent.node))) continue;
+        const parent = projection(aim(d));
+        if (!parent || (!parent.survey && !parent.map.exploration?.survey && !isOverview(parent.node) && parent.node.type !== 'BUILDING' && !campsite(parent.node))) continue;
         const target = aim(d + 1);
-        const child = childAt(parent, target);
+        if (projection(target)?.survey) continue;
+        const child = parent.survey ? undefined : childAt(parent, target);
         if (child && pages.get(addressKey(target))?.node.id === child.id) continue;
         limit = d;
         if (child && zoomingIn) waiting = target;
@@ -178,11 +200,16 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       let node = sources.get(key);
       if (!node && target.depth) {
         const parent = resolve(above(target));
-        if (parent) node = childAt(parent, target);
+        if (parent) {
+          const tile = projection(target);
+          if (tile) return tile;
+          if (!parent.survey) node = childAt(parent, target);
+        }
       }
       if (node && accessible(node) && !failed.has(node.id) && !pending.has(node.id)) needs.set(node.id, { node, key });
     }
     for (const target of desired) resolve(target);
+    subdivisions.value = visible;
     // Keep the working set and one selected tile by identity. Refresh and
     // account changes can still invalidate it. Never reorder the drawing.
     revision++;
@@ -260,6 +287,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     }
     previousKeys = '';
     loaded.value = Array.from(pages.values());
+    if (subdivisions.value.size) update(true);
   }
   function cached(id: number) { return loaded.value.find(t => t.node.id === id)?.page; }
   return { space: display, depth, current, loaded, levels, start, reset, viewport, error, busy, cached, replace, hold, context };

@@ -120,7 +120,7 @@ const borders = computed(() => {
   const tiles = props.board?.tiles;
   if (!tiles || (tiles.length < 2 && !props.grid?.continuous)) return [];
   return tiles.map(({ node, bounds: b }) => ({
-    id: node.id, label: node.label,
+    id: node.id, key: node.id + '/' + b.x + '/' + b.y, label: node.label,
     points: polygon(plotOutline(b, { x: b.x + b.width - 1, y: b.y + b.height - 1 })),
   }));
 });
@@ -134,8 +134,8 @@ const annotations = computed(() => {
     if (state === 'closed' && !explore && !item) return [];
     const free = !item && state === 'open';
     const purchase = painted.value && !item && state === 'discovered';
-    const icon = item ? item.icon || 'cube' : purchase ? 'coins' : explore ? 'compass' : '';
-    const price = !item && state === 'discovered' ? board.cellPrice(cell) : '';
+    const icon = item ? item.icon || 'cube' : purchase ? 'coins' : explore ? 'search' : '';
+    const price = !painted.value && !item && state === 'discovered' ? board.cellPrice(cell) : '';
     const hint = item ? item.name || 'Предмет' : free ? 'Свободно' : explore ? 'Можно исследовать' : 'К покупке';
     const label = item ? hint : price ? price + ' Cr' : state === 'discovered' ? hint : '';
     const p = local(cell);
@@ -308,7 +308,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       svg(v-for="(d,i) in terrain.dressing" :key="i" :x="d.x" :y="d.y" :width="d.size" :height="d.size" :viewBox="d.box" preserveAspectRatio="none" overflow="hidden")
         use(:href="'#' + prefix + 'woodland'")
     polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ selected: child === selectedFootprint, locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
-    polygon.camp-border(v-for="b in borders" :key="'camp-' + b.id" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
+    polygon.camp-border(v-for="b in borders" :key="'camp-' + b.key" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
     g.placement(v-if="placement" pointer-events="none" aria-hidden="true")
       path.blocked(v-if="placement.blocked" :d="placement.blocked")
       path.taken(v-if="placement.taken" :d="placement.taken")
@@ -333,10 +333,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       title {{ a.title }}
       path(:d="diamond" fill="transparent")
       path.map-free(v-if="a.free && !painted" d="M-7 0H7 M0 -7V7")
-      g.purchase(v-if="a.purchase" :transform="'scale(' + (a.price ? Math.min(3.6, Math.max(badgeScale, .84 / scale)) : badgeScale) + ')'" aria-label="Исследовано · нужно приобрести")
-        circle(:r="a.price && scale < .45 ? 11 : 14")
-        font-awesome-icon(icon="coins" x="-9" y="-9" width="18" height="18")
-        text.cost(v-if="a.price" text-anchor="middle" y="26") {{ scale < .45 ? a.price : a.label }}
+      g.purchase(v-if="a.purchase" :transform="'scale(' + badgeScale + ')'" aria-label="Исследовано · нужно приобрести")
+        font-awesome-icon(icon="coins" x="-11" y="-11" width="22" height="22")
       font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
       text.label(v-if="a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
   g.overlay(v-for="{ key, x, y, node, coordinates, stage, details, here, label, sprite } in visible" :key="'overlay-'+key"
@@ -394,11 +392,9 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .landscape .closed, .landscape .unknown, .landscape .open, .landscape .discovered { fill: transparent; }
 .landscape .closed, .landscape .unknown, .landscape .edges { stroke: #cfdbb426; stroke-width: .65; }
 .landscape .open { stroke: #ffd8839c; stroke-width: .95; }
-.landscape .discovered { stroke: #56edd5; stroke-width: 1.3; }
+.landscape .discovered { stroke: none; }
 .landscape .blocks { stroke: #ecd29351; stroke-width: .9; stroke-dasharray: 6 6; }
-.cost { font: 700 13px system-ui; fill: #ffe2a1; paint-order: stroke; stroke: #13130f; stroke-width: 4px; }
 .purchase { color: #ffcd68; }
-.purchase circle { fill: #17191dee; stroke: #56edd5; stroke-width: 1.5; }
 .camp-border { fill: none; stroke: #edbe69b0; stroke-dasharray: 6 6; stroke-width: 1.15; pointer-events: none; vector-effect: non-scaling-stroke; }
 .landscape .selected { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; }

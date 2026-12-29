@@ -9,6 +9,8 @@ export interface AtlasTile {
   map: WorldMapData;
   bounds: MapBounds;
   offset: MapPoint;
+  // A subdivision of a real map. No separate node ID, API page or permissions.
+  survey?: { source: AtlasTile; path: MapPoint[]; level: number };
 }
 
 export const campsite = (node: WorldNode) => node.type === 'PLOT' && node.details.plot_kind === 'campsite';

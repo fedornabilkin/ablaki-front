@@ -411,14 +411,56 @@ it('keeps placement and zoom in the dock and reaches both survey levels without 
   expect(button('Разместить объект')).toBeDefined();
   expect(button('Разместить предмет')).toBeDefined();
   expect(viewText(root)).not.toMatch(/Клетки внутри|Разместить объект|Разместить предмет/);
-  button('Приблизить участок')!.props.onClick();
+  const zoom = async (z: number) => {
+    const width = 900 / z, height = 600 / z;
+    board().viewport({ track: true, zoom: z, pivot: { x: .5, y: .5 },
+      view: { x: spacing * 1.5 - width / 2, y: rowHeight * 1.5 - height / 2, width, height } });
+    await flushView();
+  };
+  await zoom(5);
+  board().choose({ x: 5, y: 0 });
   await flushView();
-  expect(viewText(root)).toContain('Уровень 6');
+  expect(board().map.cells).toHaveLength(3);
+  expect(viewText(root)).toContain('Ряд 3/5');
   expect(button('Разместить объект')).toBeUndefined();
-  findView(root, n => n.props['aria-label']?.startsWith('(0, 0)'))!.props.onClick();
+  await zoom(25);
+  board().choose({ x: 25, y: 0 });
   await flushView();
-  expect(viewText(root)).toContain('Уровень 7');
-  expect(board().selection).toEqual([{ x: 1, y: 0 }]);
+  expect(viewText(root)).toContain('без доплаты');
+  expect(board().map.cells.filter((p: any) => p.state === 'open' && Math.abs(p.x - 25) <= 2)).toHaveLength(25);
+  expect(board().selection).toEqual([{ x: 25, y: 0 }]);
+  await zoom(1);
+  expect(board().selection).toEqual([]);
+  expect(board().map.cells).toContainEqual({ x: 1, y: 0, state: 'open' });
   expect(mocks.templates).not.toHaveBeenCalled();
   app.unmount();
+});
+
+it('keeps the construction panel for the owner of a placed storage without opening its map', async () => {
+  const box = { ...shop, type: 'CHEST', owned_by_me: true, status: 'constructing',
+    actions: [{ code: 'open', allowed: false, reasons: [] }] } as WorldNode;
+  const { root, app, board } = await mount(true, true, new Map([[home.id, screen(home, [box])]]));
+  board().selectMarker(box);
+  await flushView();
+  expect(viewText(root)).toContain('К строительству');
+  expect(findView(root, n => n.props['aria-label'] === 'Приблизить объект')).toBeUndefined();
+  expect(mocks.read.mock.calls.some(([id]) => id === box.id)).toBe(false);
+  app.unmount();
+});
+
+it('does not open a virtual survey through a locked footprint or non-writable parent', async () => {
+  for (const blocked of [true, false]) {
+    const locked = { ...shop, coordinates: { x: 1, y: 0 }, actions: [{ code: 'open', allowed: false, reasons: [] }] };
+    const page = screen(home, blocked ? [locked] : []);
+    page.capabilities!.world_write = blocked;
+    Object.assign(page.map!, { can_expand: true, exploration: { allowed: true, level: 2,
+      survey: { level: 5, maps: [{ x: 1, y: 0, grid: '0000000000222000000000000', below: [] }], blocked: [] } } });
+    const { app, board } = await mount(true, true, new Map([[home.id, page]]));
+    board().viewport({ track: true, zoom: 5, pivot: { x: .5, y: .5 },
+      view: { x: spacing * 1.5 - 90, y: rowHeight * 1.5 - 60, width: 180, height: 120 } });
+    await flushView();
+    expect(board().map.cells).toContainEqual({ x: 1, y: 0, state: 'open' });
+    expect(mocks.read.mock.calls.some(([id]) => id === locked.id)).toBe(false);
+    app.unmount();
+  }
 });
