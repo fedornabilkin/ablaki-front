@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemArt from '@/components/ItemArt.vue';
 import AppPopover from '@/components/AppPopover.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
@@ -19,8 +20,9 @@ const maximum = computed(() => maxCraftQuantity(props.state, props.recipe));
 <template lang="pug">
 aside.recipe-detail(aria-label="Выбранный рецепт")
   .detail-heading
-    font-awesome-icon.detail-icon(:icon="items.get(recipe.item_id)?.icon || 'cube'")
-    h2 {{ items.get(recipe.item_id)?.name }}
+    .detail-product
+      item-art.detail-icon(:code="items.get(recipe.item_id)?.code" :icon="items.get(recipe.item_id)?.icon")
+      h2 {{ items.get(recipe.item_id)?.name }}
     n-button.hide-button(quaternary circle size="small" aria-label="Скрыть рецепт" title="Скрыть рецепт" @click="emit('hide')")
       font-awesome-icon(icon="eye-slash")
   p {{ recipe.description }}
@@ -38,7 +40,7 @@ aside.recipe-detail(aria-label="Выбранный рецепт")
   ul.resource-list
     li(v-for="r in requirements.resources" :key="r.id" :class="{shortage: r.have < r.needed}")
       span.resource-name
-        font-awesome-icon(:icon="items.get(r.id)?.icon || 'cube'")
+        item-art(:code="items.get(r.id)?.code" :icon="items.get(r.id)?.icon")
         router-link(:to="{path: '/world/workspace/map', query: { ...(route.query.node ? { node: route.query.node } : {}), item: r.id }}") {{ r.name }}
         app-popover(v-if="r.retained" trigger="hover")
           template(#trigger)
@@ -73,4 +75,6 @@ label { display: grid; gap: .4rem; }
 .resource-name, .resource-count { display: flex; align-items: center; gap: .4rem; }.resource-name { min-width: 0; }.resource-name > svg { flex-shrink: 0; color: #d6b685; }.resource-symbol { color: var(--text-muted); cursor: help; }.resource-count { white-space: nowrap; }
 .shortage, .shortage-icon { color: #ef4444; }
 .reasons { margin: 0; padding: 0; list-style: none; font-size: .8rem; color: var(--text-muted); display: grid; gap: .45rem; }.reasons li { display: flex; align-items: baseline; gap: .45rem; }.reasons svg { flex-shrink: 0; }
+.detail-product,.resource-list .resource-name { display:grid; text-align:center; justify-items:center; min-width:0; }
+.detail-product { flex:1; }
 </style>

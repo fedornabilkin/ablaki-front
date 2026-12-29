@@ -5,17 +5,25 @@ import { computed } from 'vue';
 
 import type { CraftItem, CraftSlot } from '@/services/api/classicCraft';
 import { inventoryCells } from '@/entities/craft/inventory';
-const props = defineProps<{ slots: CraftSlot[]; count: number; active: number; items: Map<number, CraftItem>; selected?: CraftSlot; blocked: boolean; target?: number; dragging?: number; label: string }>();
+const props = defineProps<{ slots: CraftSlot[]; count: number; active: number; items: Map<number, CraftItem>; selected?: CraftSlot; blocked: boolean; target?: number; dragging?: number; label: string; categoryId?: number; filter?: string; filledOnly?: boolean; swipe?: boolean }>();
 const emit = defineEmits<{ element: [position: number, element: unknown]; choose: [event: MouseEvent, slot: CraftSlot]; down: [event: PointerEvent, slot: CraftSlot]; move: [event: PointerEvent]; up: [event: PointerEvent]; cancel: []; destination: [position: number]; unlock: [position: number] }>();
-const cells = computed(() => inventoryCells(props.slots, props.count));
+// Filter after assigning physical positions so a filtered tap cannot target another slot.
+const cells = computed(() => inventoryCells(props.slots, props.count)
+  .map((slot, index) => ({ slot, index }))
+  .filter(({ slot }) => {
+    if (!slot) return !props.filledOnly && !props.categoryId && !props.filter;
+    const item = props.items.get(slot.item_id);
+    return (!props.categoryId || item?.category_id === props.categoryId)
+      && (!props.filter || item?.name.toLocaleLowerCase().includes(props.filter));
+  }));
 </script>
 <template lang="pug">
 .inventory-grid(:aria-label="label" role="list")
-  .inventory-cell(v-for="(slot, index) in cells" :key="index" role="listitem" :ref="element => emit('element', index + 1, element)" :class="{'drop-target': target === index + 1, locked: index >= active, matching: slot && selected && slot.id !== selected.id && slot.item_id === selected.item_id}")
-    app-popover(v-if="slot" trigger="hover" :disabled="!!dragging")
+  .inventory-cell(v-for="{slot, index} in cells" :key="index" role="listitem" :ref="element => emit('element', index + 1, element)" :class="{'drop-target': target === index + 1, locked: index >= active, matching: slot && selected && slot.id !== selected.id && slot.item_id === selected.item_id}")
+    app-popover(v-if="slot" trigger="hover" :disabled="!!dragging || swipe")
       template(#trigger)
-        button.slot-item(type="button" :class="{selected: selected?.id === slot.id, dragging: dragging === slot.id}" :aria-label="(items.get(slot.item_id)?.name || 'Предмет') + ': ' + slot.quantity + ' шт.' + (index >= active ? '. Слот закрыт, предмет сохранён' : '')" :aria-pressed="selected?.id === slot.id" :disabled="blocked" aria-keyshortcuts="Shift+Enter" @keydown.shift.enter.prevent="emit('destination', index + 1)" @pointerdown="emit('down', $event, slot)" @pointermove="emit('move', $event)" @pointerup="emit('up', $event)" @pointercancel="emit('cancel')" @lostpointercapture="emit('cancel')" @click="emit('choose', $event, slot)")
-          item-cell-content(:icon="items.get(slot.item_id)?.icon" :quantity="slot.quantity" :name="items.get(slot.item_id)?.name")
+        button.slot-item(type="button" :class="{selected: selected?.id === slot.id, dragging: dragging === slot.id}" :aria-label="(items.get(slot.item_id)?.name || 'Предмет') + ': ' + slot.quantity + ' шт.' + (index >= active ? '. Слот закрыт, предмет сохранён' : '')" :aria-pressed="selected?.id === slot.id" :disabled="blocked" aria-keyshortcuts="Shift+Enter" @keydown.shift.enter.prevent="emit('destination', index + 1)" @pointerdown="(!swipe || $event.pointerType === 'mouse') && emit('down', $event, slot)" @pointermove="emit('move', $event)" @pointerup="emit('up', $event)" @pointercancel="emit('cancel')" @lostpointercapture="emit('cancel')" @click="emit('choose', $event, slot)")
+          item-cell-content(:code="items.get(slot.item_id)?.code" :icon="items.get(slot.item_id)?.icon" :quantity="slot.quantity" :name="items.get(slot.item_id)?.name")
           font-awesome-icon.slot-lock(v-if="index >= active" icon="lock" aria-hidden="true")
       strong {{ items.get(slot.item_id)?.name }}
       p {{ items.get(slot.item_id)?.description }}

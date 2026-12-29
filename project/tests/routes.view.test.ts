@@ -1,6 +1,7 @@
 import { scrollBehavior } from '../src/services/scrollBehavior';
 import { describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { demoPath, layouts, screens } from '../src/entities/world/demoScreens';
 import { routes } from '../src/routes';
 import WorldPage from '../src/components/pages/world/WorldPage.vue';
 import NotificationSettings from '../src/components/pages/user/NotificationSettings.vue';
@@ -11,6 +12,21 @@ vi.mock('../src/components/pages/user/NotificationSettings.vue', () => ({ defaul
 vi.mock('../src/components/pages/user/Notifications.vue', () => ({ default: { name: 'Notifications' } }));
 const router = createRouter({ history: createMemoryHistory(), routes });
 describe('portal route access', () => {
+  it('links all nine named demos to the authenticated session', () => {
+    const paths = new Set<string>();
+    for (const screen of screens) {
+      expect(new Set(screen.names).size).toBe(3);
+      for (const layout of layouts) {
+        const path = demoPath(screen.id, layout.id);
+        paths.add(path);
+        const target = router.resolve(path + '?node=17&recipe_id=2');
+        expect(target.matched[0].props.default).toEqual({ page: screen.id, layout: layout.id });
+        expect(target.meta.requiresAuth).toBe(true);
+        expect(target.meta.workspaceSection).toBe(screen.id === 'backpack' ? 'inventory' : undefined);
+      }
+    }
+    expect(paths.size).toBe(9);
+  });
   it('preserves the viewport between atlas levels, respecting history restoration', () => {
     const home = router.resolve('/world/camp'), level = router.resolve('/world/atlas/4');
     expect(scrollBehavior(level, home, null)).toBe(false);

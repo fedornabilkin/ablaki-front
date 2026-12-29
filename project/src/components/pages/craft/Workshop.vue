@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemArt from '@/components/ItemArt.vue';
 import WorldDisclosure from '../world/WorldDisclosure.vue';
 import ChoiceButtons from '@/components/ChoiceButtons.vue';
 import AppPopover from '@/components/AppPopover.vue';
@@ -23,6 +24,8 @@ import WorldWorkspaceNav from '../world/WorldWorkspaceNav.vue';
 import WorldEconomyHistory from '../world/WorldEconomyHistory.vue';
 import WorldWorkspaceHero from '../world/WorldWorkspaceHero.vue';
 import { workspaceNode } from '@/entities/world/workspaceNavigation';
+import type { DemoLayout } from '@/entities/world/demoScreens';
+defineProps<{ demoLayout?: DemoLayout }>();
 const store = useStore();
 const session = computed(() => store.state.auth.revision);
 const homeCraftHref = useCampsiteCraft(session);
@@ -112,10 +115,10 @@ onMounted(() => {
 onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeEventListener('resize', measure); });
 </script>
 <template lang="pug">
-.workshop(ref="root" :class="{'map-mode': mapMode}" :style="{'--map-height': mapHeight + 'px', '--controls-bottom': (showControls ? controlsHeight + 12 : 48) + 'px'}")
+.workshop(ref="root" :class="{ 'bag-demo': demoLayout,'map-mode': mapMode}" :style="{'--map-height': mapHeight + 'px', '--controls-bottom': (showControls ? controlsHeight + 12 : 48) + 'px'}")
   .map-stage(v-if="state && mapMode")
     craft-roadmap(ref="roadmap" :state="state" :selected="selected" :category="category" :top-inset="narrow ? 12 : showControls ? controlsHeight + 12 : 48" :left-inset="narrow ? 12 : showControls ? 204 : 12" :right-inset="narrow ? 12 : showRecipe ? 364 : 24" @select="select")
-  .workshop-controls(ref="controls" v-show="showControls || !mapMode")
+  .workshop-controls(v-if="!demoLayout" ref="controls" v-show="showControls || !mapMode")
     world-workspace-hero(:title="pageTitle" :description="pageDescription" :icon="pageIcon" :compact="mapMode" parent-to="/world" parent-label="Вернуться в мир")
       small.slot-stat(v-if="state && tab === 'inventory'") {{ state.slots_used }} / {{ state.slot_limit }} слотов
       router-link(v-if="tab === 'recipes' || mapMode" :to="craftHref") Перейти к изготовлению →
@@ -143,13 +146,24 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
     n-button(:theme-overrides="worldActionButtonTheme" secondary @click="showControls = true")
       font-awesome-icon(icon="eye")
       |  Управление
+  .demo-bag-tools(v-if="demoLayout")
+    strong(v-if="state")
+      font-awesome-icon(icon="bag-shopping" aria-hidden="true")
+      |  {{ state.slots_used }} / {{ state.active_slots ?? 20 }}
+    button.demo-tool(type="button" aria-label="Обновить рюкзак" title="Обновить" :disabled="blocked" @click="craft.refresh()")
+      font-awesome-icon(icon="rotate" :spin="loading")
+    button.starter(v-if="state?.starter_available" type="button" :disabled="blocked" @click="command('starter')") Стартовый набор
+    router-link.demo-tool(:to="storageHref" title="Хранилища" aria-label="Хранилища")
+      font-awesome-icon(icon="tent")
+    router-link.demo-tool(to="/world/workspace/history" title="История" aria-label="История")
+      font-awesome-icon(icon="calendar-days")
   .workshop-main(v-if="!mapMode || error || pending || (loading && !state)")
     .workshop-messages(v-if="error || pending || (loading && !state)" :class="{floating: mapMode}")
       n-alert(v-if="error" type="error" role="alert" closable @close="error = ''") {{ error }}
       n-alert(v-if="pending" type="warning")
         p Результат операции пока не подтверждён. Повторная проверка не создаст её заново.
         n-button(:theme-overrides="worldActionButtonTheme" :loading="busy" @click="retry") Проверить результат
-      p(v-if="loading && !state" role="status") Загружаем мастерскую…
+      p(v-if="loading && !state" role="status") {{ demoLayout ? 'Загружаем рюкзак…' : 'Загружаем мастерскую…' }}
     template(v-if="state")
       n-alert(v-if="slotCommand.error.value" type="error" role="alert") {{ slotCommand.error.value }}
       n-alert(v-if="slotCommand.pending.value && !slotCommand.busy.value" type="warning")
@@ -164,7 +178,7 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
           article.list-recipe(v-for="r in filtered" :key="r.id" :class="{ ready: readyRecipes.has(r.id), locked: r.locked_reasons.length > 0, shortage: !readyRecipes.has(r.id) && !r.locked_reasons.length }")
             font-awesome-icon.recipe-lock(v-if="r.locked_reasons.length" icon="lock" title="Рецепт закрыт")
             router-link.item-heading.recipe-select(:to="{ path: '/world/workspace/map', query: { ...(nodeId ? { node: nodeId } : {}), item: r.item_id } }" :aria-label="`Открыть рецепт: ${items.get(r.item_id)?.name}`")
-              font-awesome-icon(:icon="items.get(r.item_id)?.icon || 'cube'")
+              item-art(:code="items.get(r.item_id)?.code" :icon="items.get(r.item_id)?.icon")
               strong {{ items.get(r.item_id)?.name }}
             strong В наличии: {{ stock.get(r.item_id) || 0 }}
             span(v-if="!readyRecipes.has(r.id)") {{ r.locked_reasons.length ? 'Закрыт' : 'Не хватает ресурсов или оборудования' }}
@@ -172,7 +186,7 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
             small Выход: {{ r.output_quantity }} шт.
             router-link(:to="{ path: craftHref, query: { recipe_id: r.id } }") Изготовить →
         p(v-if="!filtered.length") Рецептов по этому фильтру нет.
-      craft-inventory.workshop-content(v-if="tab === 'inventory'" :key="session" :state="state" :blocked="blocked" :slot-command="slotCommand" :session="session" :slot-revision="slotRevision" :slot-writable="slotWritable" @command="command" @submit="craft.submit")
+      craft-inventory.workshop-content(:demo-layout="demoLayout" v-if="tab === 'inventory'" :key="session" :state="state" :blocked="blocked" :slot-command="slotCommand" :session="session" :slot-revision="slotRevision" :slot-writable="slotWritable" @command="command" @submit="craft.submit")
       section.workshop-content(v-if="tab === 'history'" aria-label="История крафта")
         world-economy-history(:session="session")
         n-alert(v-if="historyError" type="error") {{ historyError }}
@@ -266,4 +280,11 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .restore-controls, .restore-recipe { position: relative; inset: auto; order: 0; }.restore-recipe { order: 3; }
   .intro-description { font-size: .7rem; }.slot-stat { font-size: .65rem; }
 }
+
+.workshop.bag-demo:not(.map-mode) { width:100%; padding:0; gap:.6rem; }
+.bag-demo .workshop-main,.bag-demo .workshop-content { min-width:0; padding:0; background:none; border:none; }
+.demo-bag-tools { display:flex; align-items:center; gap:.4rem; }
+.demo-bag-tools strong { font-size:.86rem; margin-right:auto; color:var(--muted); } .demo-bag-tools { flex-wrap:wrap; }
+.starter { padding:.35rem .7rem; border:1px solid var(--edge); border-radius:.6rem; background:var(--wash); color:var(--ink); cursor:pointer; min-height:44px; }
+.recipe-select:has(.item-art) { display:grid; justify-items:center; text-align:center; }
 </style>

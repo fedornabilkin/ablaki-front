@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { darkTheme, ruRU, dateRuRU, NConfigProvider, NLoadingBarProvider, NDialogProvider, NNotificationProvider, NMessageProvider } from 'naive-ui';
+import DemoLinks from '@/components/DemoLinks.vue';
 import NavBar from '@/components/navbar/NavBar.vue';
 import MobileNav from '@/components/navbar/MobileNav.vue';
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
@@ -24,6 +25,7 @@ n-config-provider(:theme="darkTheme" :theme-overrides="themeOverrides" :locale="
               request-state(:loading="true" error="")
             router-view(v-else)
           footer.site-footer.container
+            demo-links
             span Ablakin — каждый день!
           mobile-nav
 </template>

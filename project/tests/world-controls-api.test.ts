@@ -393,6 +393,15 @@ describe('workspace tile icons', () => {
     expect(parseWorkspace({ ...workspace, recipes: [{ ...workspace.recipes[0], icon: 'tree' }] }).recipes[0].icon).toBe('tree');
     expect(() => parseWorkspace({ ...workspace, recipes: [{ ...workspace.recipes[0], icon: {} }] })).toThrow('invalid-workspace-response');
   });
+  it('reads stable artwork codes separately from recipe, material and station IDs', () => {
+    const material = { item_id: 2, item_code: 'classic-ingot', name: 'Слиток', quantity: 3, have: 1, available: false };
+    const station = { item_id: 7, item_code: 'classic-anvil', name: 'Наковальня', is_station: true, candidates: [] };
+    const data = parseWorkspace({ ...workspace, recipes: [{ ...workspace.recipes[0], item_code: 'classic-pickaxe', materials: [material] }], equipment: [station] });
+    expect(data.recipes[0].item_code).toBe('classic-pickaxe');
+    expect(data.recipes[0].materials[0]).toMatchObject(material);
+    expect(data.equipment[0]).toEqual(station);
+    expect(parseWorkspace(workspace).recipes[0].item_code).toBeUndefined();
+  });
   it('retains exact ingredients and recipe links and rejects invalid quantities', () => {
     const material = { item_id: 4, name: 'Железный слиток', quantity: 3, have: 1, available: false, recipe_id: 8 };
     const response = (value: unknown) => ({ ...workspace, recipes: [{ ...workspace.recipes[0], materials: [value] }] });
