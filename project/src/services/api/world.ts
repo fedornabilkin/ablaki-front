@@ -170,9 +170,16 @@ export function parseCellSurvey(value: unknown): import('@/entities/world/types'
   const grid = (s: unknown) => typeof s === 'string' && /^[012]{25}$/.test(s) ? s : invalid();
   return {
     level: integer(survey.level, 5, 7),
+    ...(survey.included === true ? { included: true } : {}),
     maps: list(survey.maps, item => {
       const row = record(item);
-      return { ...position(row), grid: grid(row.grid), below: list(row.below, b => {
+      const offer = row.offer === undefined ? undefined : (() => {
+        const value = record(row.offer);
+        const parts = list(value.parts, creditAmount, 25);
+        if (parts.length !== 25) return invalid();
+        return { remaining: creditAmount(value.remaining), known: integer(value.known, 0, 25), parts };
+      })();
+      return { ...position(row), ...(offer ? { offer } : {}), grid: grid(row.grid), below: list(row.below, b => {
         const child = record(b);
         return { index: integer(child.index, 0, 24), grid: grid(child.grid) };
       }, 25) };
