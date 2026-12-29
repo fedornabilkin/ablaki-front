@@ -612,10 +612,50 @@ it('shares in-flight textures between fading layers and allows retry after a fai
   const scope = effectScope();
   try {
     const load = scope.run(useLandscapeLoader)!;
-    const result = await Promise.allSettled([load(2), load(3), load(4)]);
+    const result = await Promise.allSettled([load('sky'), load('plants'), load('both')]);
     expect(result.map(r => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
     expect(reads).toEqual(['biomes', 'realms', 'forest-edge']);
-    await expect(load(3)).rejects.toThrow('offline');
+    await expect(load('plants')).rejects.toThrow('offline');
     expect(reads.slice(3)).toEqual(['biomes', 'forest-edge']);
   } finally { scope.stop(); }
+});
+
+it('updates the deferred sheets when a city joins a region at the same depth', async () => {
+  const reads = failedImageReads();
+  const bounds = { x: 0, y: 0, width: 5, height: 5 };
+  const scene = buildMapScene([], [], bounds);
+  const state = reactive({ types: ['SETTLEMENT'] });
+  const { app } = mountView(WorldMapScene, () => ({
+    overview: true, depth: 2, markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area }, scale: .3,
+    board: { node: camp, map: { items: [] }, equipment: () => undefined, occupied: () => true,
+      tiles: state.types.map(type => ({ node: { ...camp, type }, bounds, offset: { x: 0, y: 0 }, map: { items: [] } })) },
+  }));
+  try {
+    await flushView();
+    expect(reads).toEqual(['biomes', 'forest-edge']);
+    state.types.push('REGION');
+    await flushView();
+    expect(reads.slice(2)).toEqual(['biomes', 'realms', 'forest-edge']);
+  } finally { app.unmount(); }
+});
+
+it.each([
+  [3, 'PLOT', { plot_kind: 'campsite' }, 180],
+  [4, 'PLOT', { map_kind: 'camp' }, 180],
+  [4, 'BUILDING', { map_kind: 'forge' }, 148],
+  [5, 'BUILDING', { map_kind: 'forge' }, 148],
+] as const)('sizes the sprite inside %i %s %j by its actual parent', async (depth, type, details, width) => {
+  const node = { ...camp, type, details }, bounds = { x: -2, y: -2, width: 5, height: 5 };
+  const child = { ...camp, type: 'BUILDING' as const, id: 82, parent_id: node.id, details: { map_kind: 'forge' } };
+  const map = { items: [child] }, scene = buildMapScene(map.items, [], bounds);
+  const board = { node, map, tiles: [{ node, map, bounds, offset: { x: 0, y: 0 } }],
+    occupied: () => true, equipment: () => undefined };
+  const { root, app } = mountView(WorldMapScene, () => ({
+    overview: true, depth, board, markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area }, scale: .4,
+  }));
+  try {
+    findView(root, n => n.tag === 'image' && n.props.id.endsWith('-buildings'))!.props.onLoad();
+    await flushView();
+    expect(findView(root, n => n.props.class === 'sprite')?.props.width).toBe(width);
+  } finally { app.unmount(); }
 });

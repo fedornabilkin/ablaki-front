@@ -370,3 +370,22 @@ it('clears both layers on a world_read denial delivered in a successful HTTP res
   expect(viewText(root)).not.toMatch(/Ручей|Сосны|Моя стройка/);
   expect(viewText(root)).toContain('Доступ к карте изменился');
 });
+
+it.each([
+  [[], 'Неизведанная территория'],
+  [['REGION'], 'Неизведанная территория'],
+  [['COUNTRY', 'REGION'], 'Неизведанная территория'],
+  [['COUNTRY'], 'Неизведанная страна'],
+] as const)('does not invent a country in a vacant world slot with %j', async (types, title) => {
+  const world = make(8, 'WORLD', null, 'Мир');
+  world.root_id = world.id;
+  const children = types.map((t, i) => ({ ...make(12 + i, t, 8, 'N' + i, -i), root_id: 8 }));
+  const page = screen(world, children);
+  page.navigation!.breadcrumbs = [world];
+  const { root, board, app } = await mount(true, true, new Map([[8, page]]));
+  onTestFinished(() => app.unmount());
+  board().choose({ x: 1, y: 0 });
+  await flushView();
+  expect(viewText(root)).toContain(title);
+  expect(board().selectedNode).toBeUndefined();
+});

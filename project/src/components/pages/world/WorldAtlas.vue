@@ -163,8 +163,14 @@ const remote = computed(() => {
 const canSettle = computed(() => !!owner.value && screen.value?.capabilities?.world_write && map.value?.terrain &&
   node.value?.type === 'SETTLEMENT' && node.value.status === 'active' && node.value.visibility === 'public' &&
   cell.value && !occupied(selection.value[0]) && state.value !== 'discovered' && !screen.value.camps?.some(c => c.mine));
-const description = computed(() => state.value === 'discovered' ? 'Исследовано · нужно приобрести'
-  : node.value && unknownNames[node.value.type] || (state.value === 'open' ? 'Свободный участок' : 'Неисследованный участок'));
+const description = computed(() => {
+  if (state.value === 'discovered') return 'Исследовано · нужно приобрести';
+  if (node.value?.type === 'WORLD') {
+    const items = map.value?.items;
+    if (!items?.length || !items.every(n => n.type === 'COUNTRY')) return 'Неизведанная территория';
+  }
+  return node.value && unknownNames[node.value.type] || (state.value === 'open' ? 'Свободный участок' : 'Неисследованный участок');
+});
 const resource = computed(() => {
   const land = map.value?.terrain;
   if (!land || !node.value || selected.value || item.value) return;

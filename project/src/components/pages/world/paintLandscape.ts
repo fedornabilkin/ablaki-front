@@ -1,5 +1,5 @@
 import { onScopeDispose, type InjectionKey } from 'vue';
-import { edgeShift, foliage, inheritedGround, landscapeCell, type LandCell } from '@/entities/world/landscape';
+import { edgeShift, foliage, inheritedGround, landscapeCell, landscapeLayer, type LandCell } from '@/entities/world/landscape';
 import { plotCenter, rowHeight, spacing, type PlotGrid, type View } from '@/entities/world/mapScene';
 import type { BoardProps } from './WorldMapBoard.vue';
 import ground from '@/assets/world/terrain/biomes.webp';
@@ -141,11 +141,11 @@ export function useLandscapeLoader() {
   const patches = shared(() => decode(ground).then(painter));
   const veils = shared(() => decode(realms));
   const foliage = shared(() => decode(woods));
-  return async (depth?: number) => {
+  return async (textures: ReturnType<typeof landscapeLayer>['textures']) => {
     const [patch, sky, plants] = await Promise.all([
       patches(),
-      depth === undefined || depth <= 2 ? veils() : undefined,
-      depth === undefined || (depth >= 3 && depth <= 5) ? foliage() : undefined,
+      textures === 'sky' || textures === 'both' ? veils() : undefined,
+      textures === 'plants' || textures === 'both' ? foliage() : undefined,
     ]);
     return { patch, sky, plants };
   };
@@ -174,15 +174,16 @@ export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<Return
   g.beginPath();
   g.rect(bounds.x - .5, bounds.y - .5, bounds.width, bounds.height);
   g.clip();
-  const level = depth ?? Math.max(0, (board.tiles?.[0]?.page.navigation?.breadcrumbs.length ?? 5) - 1);
-  const inherit = inheritedGround(board.geography, level);
+  const { gap } = landscapeLayer(board.tiles, depth, board.node);
+  const treeDepth = depth ?? Math.max(0, (board.tiles?.[0]?.page.navigation?.breadcrumbs.length ?? 5) - 1);
+  const inherit = inheritedGround(board.geography, treeDepth);
   const cells = new Map<string, LandCell>();
   function cell(x: number, y: number) {
     const key = x + ':' + y;
     let land = cells.get(key);
     if (!land) {
       const point = { x, y };
-      land = landscapeCell(grid, board.tiles, board.node, point, level, !!board.equipment(point) || board.occupied(point), inherit(point));
+      land = landscapeCell(grid, board.tiles, board.node, point, gap, !!board.equipment(point) || board.occupied(point), inherit(point));
       cells.set(key, land);
     }
     return land;
@@ -195,7 +196,7 @@ export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<Return
       const x = (col + r) / 2, y = (col - r) / 2;
       if (x < bounds.x - 1 || x >= bounds.x + bounds.width || y < bounds.y - 1 || y >= bounds.y + bounds.height) continue;
       const a = cell(x,y);
-      const patch = images.patch(level >= 5, x & 3, y & 3, a, cell(x+1,y), cell(x,y+1), cell(x+1,y+1));
+      const patch = images.patch(a.level >= 5, x & 3, y & 3, a, cell(x+1,y), cell(x,y+1), cell(x+1,y+1));
       const bleed = Math.min(.09, .7 / (rowHeight * ratio));
       g.drawImage(patch, x - bleed, y - bleed, 1 + 2 * bleed, 1 + 2 * bleed);
       if (x >= bounds.x && y >= bounds.y && !a.occupied) visible.push({ a, column: x, row: y, x: col * spacing, y: r * rowHeight });
@@ -222,7 +223,7 @@ export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<Return
       continue;
     }
     if (!plants || scale < .09) continue;
-    const mode = foliage(a, level);
+    const mode = foliage(a, a.level);
     if (mode === 'none') continue;
     const lush = a.material === 0 || a.material === 4;
     const rock = a.material === 1, water = a.material === 3;
