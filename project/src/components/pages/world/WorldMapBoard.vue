@@ -135,7 +135,8 @@ watch(() => props.tiles, (tiles, before) => {
 });
 watch(() => props.selection, () => { lastPan = undefined; });
 function moved(pixel: MapPoint) {
-  if (props.space || !props.tiles || !props.focusTile) return;
+  if (props.space) { props.prepare?.(); return; } // Cancel the hover timer as soon as a drag starts.
+  if (!props.tiles || !props.focusTile) return;
   lastPan = pixel;
   const point = plotAt(scene.value.grid, pixel);
   const tile = point && tileAt(props.tiles, point);

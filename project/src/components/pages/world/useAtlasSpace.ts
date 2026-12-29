@@ -1,5 +1,6 @@
 import { computed, shallowRef } from 'vue';
 import type { WorldNode, WorldScreen } from '@/entities/world/types';
+import type { MapPoint } from '@/entities/world/coordinates';
 import { withinMap } from '@/entities/world/mapSelection';
 import { atlasTile, campsite, drawAtlas, standard, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { accessible } from '@/entities/world/mapZoom';
@@ -8,11 +9,12 @@ import {
   type Address, type AtlasLevel, type AtlasSpace, type CameraFrame,
 } from '@/entities/world/atlasSpace';
 
+const retainedMaps = 36;
 type Preload = (id: number, done: (page?: WorldScreen) => void) => void;
 
 // Index pages by their position, not their order of arrival. A visible address
 // is resolved one ancestor at a time, using only IDs returned by the reader's API.
-export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => void) {
+export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => void, selectedTile?: () => AtlasTile | undefined) {
   const space = shallowRef<AtlasSpace>();
   const depthLimit = shallowRef<number>();
   const cityDepth = shallowRef<number>();
@@ -27,10 +29,13 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
   const pending = new Set<number>(), failed = new Set<number>();
   const sources = new Map<string, WorldNode>();
   const pages = new Map<string, AtlasTile>();
+  const lastVisible = new WeakMap<AtlasTile, number>();
+  let revision = 0;
   const context = shallowRef<WorldNode[]>([]);
   const error = shallowRef('');
   const busy = shallowRef(false);
   let frame: CameraFrame | undefined;
+  let pan: MapPoint | undefined;
   let previousKeys = '';
   let anchor = 0;
   let generation = 0;
@@ -66,6 +71,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     busy.value = false;
     previousKeys = '';
     frame = undefined;
+    pan = undefined;
   }
 
   function start(tile: AtlasTile) {
@@ -142,13 +148,13 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     depth.value = active;
     // During a zoom only the focused camp needs details. Keep normal coverage
     // for pans and once the camera reaches the camp's native scale.
-    const desired = frame.pivot && cityDepth.value !== undefined && active === high ? [] : visibleBlocks(world, view, active);
+    const desired = frame.pivot && cityDepth.value !== undefined && active === high ? [] : visibleBlocks(world, view, active, pan);
     if (frame.pivot && active) desired.unshift(aim(active));
     if (waiting) desired.unshift(waiting);
     // Warm the other drawing near the scale crossover, not the entire subtree.
     if (mix > 0 && mix < 1) {
       if (active === low) desired.unshift(aim(high));
-      else desired.push(...visibleBlocks(world, view, low));
+      else desired.push(...visibleBlocks(world, view, low, pan));
     }
     const signature = desired.map(addressKey).join('|');
     if (!force && previousKeys === signature) return;
@@ -160,7 +166,11 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       const key = addressKey(target);
       keep.add(key);
       const hit = pages.get(key);
-      if (hit) return hit;
+      if (hit) {
+        // The terrain of empty cells also uses the containing map when available.
+        if (target.depth) keep.add(addressKey(above(target)));
+        return hit;
+      }
       let node = sources.get(key);
       if (!node && target.depth) {
         const parent = resolve(above(target));
@@ -169,10 +179,21 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       if (node && accessible(node) && !failed.has(node.id) && !pending.has(node.id)) needs.set(node.id, { node, key });
     }
     for (const target of desired) resolve(target);
-    // Never evict the starting point. Keep recent neighbours for reverse swipes.
-    for (const [key, tile] of pages) {
-      if (pages.size <= 36) break;
-      if (!keep.has(key) && tile.node.id !== anchor) pages.delete(key);
+    // Keep the working set and one selected tile by identity. Refresh and
+    // account changes can still invalidate it. Never reorder the drawing.
+    revision++;
+    for (const key of keep) {
+      const tile = pages.get(key);
+      if (tile) lastVisible.set(tile, revision);
+    }
+    if (pages.size > retainedMaps) {
+      const selected = selectedTile?.();
+      const cold = [...pages].filter(([key, t]) => !keep.has(key) && t.node.id !== anchor && t !== selected);
+      cold.sort(([, a], [, b]) => (lastVisible.get(a) ?? 0) - (lastVisible.get(b) ?? 0));
+      for (const [key] of cold) {
+        if (pages.size <= retainedMaps) break;
+        pages.delete(key);
+      }
     }
     if (loaded.value.length !== pages.size || force) loaded.value = Array.from(pages.values());
     const turn = generation;
@@ -203,6 +224,11 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
   function viewport(next: CameraFrame) {
     if (!space.value) return;
     if (next.zoom !== (frame?.zoom ?? 1)) zoomingIn = next.zoom > (frame?.zoom ?? 1);
+    if (!frame || !next.track || next.pivot || frame.zoom !== next.zoom) pan = undefined;
+    else {
+      const a = atPivot(frame.view), b = atPivot(next.view);
+      if (a.x !== b.x || a.y !== b.y) pan = { x: b.x - a.x, y: b.y - a.y };
+    }
     frame = next;
     update();
     follow();

@@ -102,7 +102,7 @@ export function above(a: Address) {
 }
 
 // Only enumerate blocks intersecting the camera plus a small look-ahead margin.
-export function visibleBlocks(space: AtlasSpace, view: View, depth: number) {
+export function visibleBlocks(space: AtlasSpace, view: View, depth: number, pan?: MapPoint) {
   if (depth === 0) return [{ depth, x: 0, y: 0 }];
   const box = layerView(view, 5 ** (depth - space.entry));
   const centre = atPivot(box);
@@ -113,6 +113,10 @@ export function visibleBlocks(space: AtlasSpace, view: View, depth: number) {
     for (let y = 5 * Math.ceil((centre.y - radius) / 5); y <= centre.y + radius; y += 5) {
       const dx = x - centre.x, dy = y - centre.y;
       if (Math.abs(dx + dy) > rx + 6 || Math.abs(dx - dy) > ry + 6 || !withinMap({ x, y }, b)) continue;
+      // The projected 5 × 5 diamond extends five screen steps along each
+      // axis. Keep the extra half-cell only ahead of a moving camera.
+      if (pan && dx * pan.x + dy * pan.y < 0 && (Math.abs(dx + dy) > rx + 5 || Math.abs(dx - dy) > ry + 5
+        || Math.max(Math.abs(dx), Math.abs(dy)) > radius - .5)) continue;
       list.push({ depth, x, y });
     }
   }
