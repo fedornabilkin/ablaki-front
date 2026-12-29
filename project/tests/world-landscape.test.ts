@@ -83,3 +83,23 @@ describe('terrain in the atlas', () => {
     expect(new Set(phases.map(p => p?.box)).size).toBe(3);
   });
 });
+
+it('inherits terrain from the actual settlement depth without a country', () => {
+  const town = { offset: origin, page: { navigation: { breadcrumbs: Array(3) } }, map: { terrain: source } } as AtlasTile;
+  expect(inheritedGround([town], 4)({ x: -25, y: 0 })).toBe(1);
+});
+
+it('renders two different server types at one depth independently of tile order', () => {
+  const tile = (type: WorldNode['type'], x: number) => ({
+    node: { ...camp, type }, map: {}, offset: { x, y: 0 }, bounds: { ...bounds, x: x - 2 },
+  }) as AtlasTile;
+  const region = tile('REGION', 0), city = tile('SETTLEMENT', 5);
+  for (const order of [[region, city], [city, region]]) {
+    for (const [t, level] of [[region, 2], [city, 3]] as const) {
+      const land = landscapeCell(grid, order, camp, t.offset, 2, false);
+      expect(land).toEqual(landscapeCell(grid, [t], camp, t.offset, level, false));
+      expect(land.level).toBe(level);
+      expect(land.veil).toBe(t === region ? 11 : undefined);
+    }
+  }
+});
