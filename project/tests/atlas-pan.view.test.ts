@@ -17,7 +17,13 @@ vi.mock('../src/hooks/useWorldPresence', () => ({
   useWorldPresence: () => ({ counts: { value: {} }, enabled: { value: false } }),
 }));
 vi.mock('../src/components/pages/world/WorldHeroFinances.vue', () => ({ __esModule: true, default: { render: () => null } }));
-vi.mock('../src/components/pages/world/AtlasChronicle.vue', () => ({ __esModule: true, default: { render: () => null } }));
+vi.mock('../src/components/pages/world/AtlasChronicle.vue', async () => {
+  const { h } = await import('vue');
+  return { __esModule: true, default: {
+    inheritAttrs: false,
+    render(this: any) { return h('div', { class: 'chronicle-probe', ...this.$attrs }); },
+  } };
+});
 // Drive real atlas viewport events without depending on browser pointer capture.
 vi.mock('../src/components/pages/world/WorldMapBoard.vue', async () => {
   const { h } = await import('vue');
@@ -226,4 +232,50 @@ it('retains a selected neighbour across cache pressure without opening interiors
   expect(reads).not.toContain(denied);
   expect(reads.filter(id => id >= 1000)).toEqual([]);
   expect(reads.filter(id => id === other.id)).toHaveLength(1);
+});
+
+it('rebinds the card to fresh server data without warming the child again and drops a locked selection', async () => {
+  vi.useFakeTimers();
+  const { app, board, root } = await mount();
+  onTestFinished(() => { app.unmount(); vi.useRealTimers(); });
+  board().selectMarker(shop);
+  await vi.advanceTimersByTimeAsync(100);
+  const live = () => findView(root, n => n.props.class === 'chronicle-probe')!.props;
+  const finish = { node_id: 10, type: 'world.construction.finished', world_id: 1 };
+  const built = { ...shop, label: 'Готовая мастерская', status: 'active' } as WorldNode;
+  mocks.read.mockClear().mockResolvedValueOnce(screen(home, [built]));
+  live().onReconcile(8, [finish], false);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(mocks.read.mock.calls).toEqual([[8, false, true]]);
+  expect(viewText(root)).toContain(built.label);
+  expect(viewText(root)).not.toContain('К строительству');
+  expect(board().selection).toEqual([{ x: 0, y: 0 }]);
+  expect(board().selectedNode.id).toBe(10);
+  mocks.read.mockResolvedValueOnce(screen(home, [{ ...built, actions: [{ code: 'open', allowed: false, reasons: [] }] }]));
+  live().onReconcile(8, [], true);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(board().selectedNode).toBeUndefined();
+  expect(viewText(root)).not.toContain(built.label);
+  expect(mocks.read).toHaveBeenCalledTimes(2);
+});
+
+it('ignores an in-flight reconciliation after crossing a seam and clears the page on denied access', async () => {
+  vi.useFakeTimers();
+  const { app, pan, root } = await mount();
+  onTestFinished(() => { app.unmount(); vi.useRealTimers(); });
+  const recover = (id: number) => findView(root, n => n.props.class === 'chronicle-probe')!.props.onReconcile(id, [], true);
+  const late = Promise.withResolvers<WorldScreen>();
+  mocks.read.mockReturnValueOnce(late.promise);
+  recover(8);
+  await vi.advanceTimersByTimeAsync(201);
+  await pan(5);
+  late.resolve(screen({ ...home, label: 'Устаревшая карта' }, []));
+  await flushView();
+  expect(viewText(root)).toContain('Ручей');
+  expect(viewText(root)).not.toContain('Устаревшая карта');
+  mocks.read.mockRejectedValueOnce({ response: { status: 403 } });
+  recover(9);
+  await vi.advanceTimersByTimeAsync(201);
+  expect(viewText(root)).toContain('Доступ к карте изменился');
+  expect(viewText(root)).not.toContain('Ручей');
 });

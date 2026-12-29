@@ -26,7 +26,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       campSide: cityDepth.value === undefined ? undefined : depth.value === cityDepth.value ? 'city' : 'camp' };
   });
   const loaded = shallowRef<AtlasTile[]>([]);
-  const pending = new Set<number>(), failed = new Set<number>();
+  const pending = new Map<number, symbol>(), failed = new Set<number>();
   const sources = new Map<string, WorldNode>();
   const pages = new Map<string, AtlasTile>();
   const lastVisible = new WeakMap<AtlasTile, number>();
@@ -199,9 +199,10 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     const turn = generation;
     for (const [id, { node, key }] of needs) {
       if (pending.size >= 2) break;
-      pending.add(id);
+      const ticket = Symbol();
+      pending.set(id, ticket);
       preload(id, page => {
-        if (turn !== generation) return;
+        if (turn !== generation || pending.get(id) !== ticket) return;
         pending.delete(id);
         const tile = page && atlasTile(page);
         const path = page?.navigation?.breadcrumbs;
@@ -236,13 +237,16 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
   function hold() {
     if (frame) frame = { ...frame, track: false };
   }
-  function replace(tile: AtlasTile, next: AtlasTile, changed: number) {
+  function replace(tile: AtlasTile, next: AtlasTile, changed: ReadonlySet<number>) {
+    // An old interior may still be in flight when a fresh parent removes access.
+    for (const id of changed) pending.delete(id);
+    busy.value = pending.size > 0;
     for (const [key, old] of pages) {
       if (old === tile) pages.set(key, next);
-      else if (old.node.id === changed) pages.delete(key);
+      else if (changed.has(old.node.id)) pages.delete(key);
     }
     for (const [key, source] of sources) {
-      if (source.id === changed) sources.delete(key);
+      if (changed.has(source.id)) sources.delete(key);
     }
     previousKeys = '';
     loaded.value = Array.from(pages.values());

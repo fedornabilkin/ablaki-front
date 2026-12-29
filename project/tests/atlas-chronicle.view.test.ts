@@ -3,8 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import AtlasChronicle from '../src/components/pages/world/AtlasChronicle.vue';
 
-const read = vi.hoisted(() => vi.fn());
-vi.mock('../src/services/api/worldActivity', () => ({ activityHistory: read }));
+const { read, subscribe } = vi.hoisted(() => ({ read: vi.fn(), subscribe: vi.fn() }));
+vi.mock('../src/services/worldSocket', () => ({ subscribeSocket: subscribe }));
+vi.mock('../src/services/api/worldActivity', () => ({ activityHistory: read, parseActivityPage: (value: unknown) => value }));
 clientView(AtlasChronicle, 'components/pages/world/AtlasChronicle.vue');
 const page = (name: string) => ({ items: [1, 2, 3, 4].map(id => ({
   id: String(id), cursor: 6 - id, type: 'world.character.arrived', server_time: 12345, node_name: name + id,
@@ -127,5 +128,72 @@ it('puts the latest visible event first and ignores an older page after leaving 
   await flushView();
   expect(viewText(root)).toContain('Здесь пока нет событий.');
   expect(viewText(root)).not.toMatch(/Город|Стоянка|Чужая/);
+  app.unmount();
+});
+
+it('subscribes once after settling, resumes from the live cursor and drops stale or revoked frames', async () => {
+  vi.useFakeTimers();
+  const off = vi.fn(), sync = vi.fn(), lost = vi.fn();
+  subscribe.mockReturnValue(off);
+  read.mockResolvedValue({ ...page('Сосны'), cursor: 5, next_cursor: '5:2' });
+  const props = reactive({ nodeId: 8, session: 1, world: false });
+  const { root, app } = mountView(AtlasChronicle, () => ({ ...props, onReconcile: sync, onRevoked: lost }));
+  await vi.advanceTimersByTimeAsync(400);
+  props.nodeId = 9;
+  await flushView();
+  await vi.advanceTimersByTimeAsync(751);
+  expect(subscribe).toHaveBeenCalledOnce();
+  const [channel, params, receive, down] = subscribe.mock.calls[0];
+  expect(channel).toBe('object');
+  expect(params()).toEqual({ node: 9, after: 5 });
+  const entry = { ...page('Новое').items[0], id: 'live', cursor: 6 };
+  receive({ cursor: 5, items: [], reset: false });
+  expect(sync).not.toHaveBeenCalled();
+  receive({ cursor: 6, items: [entry], reset: false });
+  receive({ cursor: 6, items: [entry], reset: false });
+  expect(sync).toHaveBeenCalledExactlyOnceWith(9, [entry], false);
+  expect(params()).toEqual({ node: 9, after: 6 });
+  down(false);
+  down(false);
+  receive({ cursor: 7, items: [], reset: false });
+  receive({ cursor: 7, items: [], reset: false });
+  expect(sync).toHaveBeenCalledTimes(2);
+  expect(sync).toHaveBeenLastCalledWith(9, [], true);
+  await vi.advanceTimersByTimeAsync(61000);
+  expect(read).toHaveBeenCalledTimes(2);
+  props.nodeId = 10;
+  await flushView();
+  expect(off).toHaveBeenCalledOnce();
+  receive({ cursor: 8, items: [{ ...entry, cursor: 8 }] });
+  down(true);
+  expect(lost).not.toHaveBeenCalled();
+  expect(sync).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(751);
+  const [, , fresh, revoke] = subscribe.mock.calls[1];
+  revoke(true);
+  fresh({ cursor: 8, items: [entry] });
+  await flushView();
+  expect(lost).toHaveBeenCalledExactlyOnceWith(10);
+  expect(viewText(root)).not.toContain('Сосны');
+  expect(sync).toHaveBeenCalledTimes(2);
+  app.unmount();
+  expect(off).toHaveBeenCalledTimes(2);
+});
+
+it('reconciles on an expired replay window and restarts once from fresh history', async () => {
+  vi.useFakeTimers();
+  const off = vi.fn(), sync = vi.fn();
+  subscribe.mockReturnValue(off);
+  read.mockResolvedValueOnce({ items: [], cursor: 42 }).mockResolvedValueOnce({ items: [], cursor: 3 });
+  const { app } = mountView(AtlasChronicle, () => ({ nodeId: 1, session: 1, world: true, onReconcile: sync }));
+  await vi.advanceTimersByTimeAsync(751);
+  subscribe.mock.calls[0][2]({ cursor: 3, items: [], reset: true });
+  await flushView();
+  await vi.advanceTimersByTimeAsync(751);
+  expect(sync).toHaveBeenCalledExactlyOnceWith(1, [], true);
+  expect(off).toHaveBeenCalledOnce();
+  expect(subscribe).toHaveBeenCalledTimes(2);
+  expect(subscribe.mock.calls[1][0]).toBe('world');
+  expect(subscribe.mock.calls[1][1]()).toEqual({ node: 1, after: 3 });
   app.unmount();
 });
