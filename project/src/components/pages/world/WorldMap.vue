@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canViewBudget } from '@/entities/world/nodeLayout';
 import { territoryOffer } from '@/entities/world/cellSurvey';
 import UserAvatar from '@/components/user/UserAvatar.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
@@ -41,7 +42,7 @@ function showActions() {
 }
 const nodeLink = (id: number) => `/world/nodes/${id}`;
 const markerId = ref<number>();
-const { available: availableBudget } = useWorldBudget(computed(() => props.node.owned_by_me && props.node.has_finances !== false ? props.node.id : null), computed(() => props.session ?? 0), computed(() => props.node.revision));
+const { available: availableBudget } = useWorldBudget(computed(() => canViewBudget(props.node) ? props.node.id : null), computed(() => props.session ?? 0), computed(() => props.node.revision));
 const selected = ref<MapPoint[]>(props.selection ?? []), anchor = ref<MapPoint | null>(null);
 const topUp = ref(true), calculating = ref(false), error = ref(''), professionNotice = ref(''), droppedCrop = ref<{ id: number; sequence: number } | null>(null);
 const explorer = ref<Awaited<ReturnType<typeof loadExplorer>>>(null);

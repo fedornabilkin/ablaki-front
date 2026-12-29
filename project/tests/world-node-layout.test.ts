@@ -439,3 +439,19 @@ describe('database geography', () => {
     expect(parseWorldScreen(page, 10).camps).toBeUndefined();
   });
 });
+
+it('uses the budget action independently of storage and nesting and honours explicit refusals', () => {
+  const account = { ...node('CHEST', {}, false), has_finances: true, can_contain_nodes: false, owned_by_me: true,
+    actions: [{ code: 'finance', allowed: true, reasons: [] }] };
+  expect(nodeFeatures(account, capabilities)).toMatchObject({ storage: false, finance: true });
+  const denied = { ...node('ROOM'), has_finances: true, can_contain_nodes: true, owned_by_me: true,
+    actions: [{ code: 'finance', allowed: false, reasons: [] }] };
+  for (const card of [denied, { ...account, owned_by_me: false }, { ...account, has_finances: false },
+    { ...account, owner: { owned_by_me: false, has_finances: true } },
+    { ...account, owner: { owned_by_me: true, has_finances: false } }]) {
+    expect(nodeFeatures(card, capabilities).finance).toBe(false);
+    expect(tabForHash('#finance', tabsForNode(card, nodeFeatures(card, capabilities)))).toBe('map');
+  }
+  expect(nodeFeatures({ ...node('ROOM'), owned_by_me: false }, capabilities).finance).toBe(false);
+  expect(nodeFeatures(node('ROOM'), capabilities).finance).toBe(true);
+});

@@ -1,35 +1,34 @@
 <script setup lang="ts">
+import { canViewBudget } from '@/entities/world/nodeLayout';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { useRoute } from 'vue-router';
 import { onScopeDispose, ref, watch } from 'vue';
 import type { WorldNode } from '@/entities/world/types';
 import { formatCredits } from '@/entities/world/credits';
-import { budget, startState } from '@/services/api/simpleWorld';
+import { startState } from '@/services/api/simpleWorld';
 import { loadNodeEconomy } from '@/services/api/worldEconomy';
 const props = defineProps<{ node?: WorldNode; nodeId?: number; owner: number; session: number; revision: number }>();
 const route = useRoute();
 const available = ref<string | null>(null), target = ref<number | null>(null);
 let generation = 0;
-watch(() => [props.node?.id ?? props.nodeId, props.session, props.revision, props.owner], async (value, oldValue) => {
+watch(() => [props.node?.id ?? props.nodeId, props.session, props.revision, props.owner,
+  props.node ? canViewBudget(props.node) : undefined] as const, async (value, oldValue) => {
   const current = ++generation;
-  if (!oldValue || value[0] !== oldValue[0] || value[1] !== oldValue[1] || value[3] !== oldValue[3]) {
+  if (!oldValue || value[0] !== oldValue[0] || value[1] !== oldValue[1] || value[3] !== oldValue[3] || value[4] !== oldValue[4]) {
     target.value = null; available.value = null;
   }
-  if (props.node && (props.node.has_finances === false || !props.node.permissions.manage && !props.node.permissions.administer)) {
-    target.value = null; available.value = null; return;
-  }
+  if (value[4] === false || !props.owner) return;
   try {
     const id = props.node?.id ?? props.nodeId ?? (await startState())?.id;
     if (!id || current !== generation) return;
-    target.value = id;
     const economy = await loadNodeEconomy(id, 1);
     if (current !== generation) return;
-    if (economy.balances) available.value = economy.balances.available;
-    else if (!props.node || props.node.owned_by_me) {
-      const account = await budget(id);
-      if (current === generation) available.value = account.available;
-    }
-  } catch { if (current === generation) available.value = null; }
+    if (!economy.balances) { target.value = null; available.value = null; return; }
+    target.value = id;
+    available.value = economy.balances.available;
+  } catch {
+    if (current === generation) { target.value = null; available.value = null; }
+  }
 }, { immediate: true });
 onScopeDispose(() => { generation++; });
 </script>
