@@ -18,8 +18,9 @@ export interface WorldNode {
 }
 export interface WorldPage { items: WorldNode[]; total: number; pageSize: number; currentPage: number; pageCount: number }
 export interface CellSurvey {
+  included?: boolean;
   level: number;
-  maps: { x: number; y: number; grid: string; below: { index: number; grid: string }[] }[];
+  maps: { x: number; y: number; grid: string; offer?: { parts: string[]; remaining: string; known: number }; below: { index: number; grid: string }[] }[];
   blocked: { x: number; y: number; reason: string }[];
 }
 export interface MapExploration { survey?: CellSurvey; allowed: boolean; level: number; max_level_per_node: number; elixir_quantity: number; reason: string }

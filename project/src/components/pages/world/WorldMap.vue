@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { territoryOffer } from '@/entities/world/cellSurvey';
 import UserAvatar from '@/components/user/UserAvatar.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
@@ -123,6 +124,15 @@ const price = computed(() => {
     const gross = discountedCredits(prices), total = discountedCredits(prices, prices.length >= 3 ? 500 : 0), units = BigInt(gross.replace('.', '')) - BigInt(total.replace('.', ''));
     return { total, gross, discount: `${units / 10000n}.${String(units % 10000n).padStart(4, '0')}`, unitPrices: prices };
   }
+  if (allDiscovered.value && props.map) {
+    const offers = [...selected.value].sort((a,b) => a.y-b.y || a.x-b.x).map(p=>territoryOffer(props.map!,[],p));
+    if (offers.some(Boolean)) {
+      if (offers.some(o => !o || (o.known ?? 25)<25)) return null;
+      const unitPrices = offers.map(o=>o!.price);
+      const total = discountedCredits(unitPrices);
+      return { total, gross:total, discount:'0.0000', unitPrices };
+    }
+  }
   return allDiscovered.value && props.map?.pricing ? mapPurchase(props.map.pricing, [...selected.value].sort((a, b) => a.y - b.y || a.x - b.x)) : null;
 });
 const allClosed = computed(() => selected.value.length > 0 && selected.value.every(p => state(p) === 'closed' && !occupied(p)));
@@ -145,7 +155,7 @@ const selectedPrices = computed(() => {
 });
 const cellPrice = (cell: MapPoint) => {
   if (!props.map?.pricing) return '';
-  return formatCredits(selectedPrices.value.get(key(cell)) ?? mapPurchase(props.map.pricing, [cell]).total);
+  return formatCredits(selectedPrices.value.get(key(cell)) ?? territoryOffer(props.map,[],cell)?.price ?? mapPurchase(props.map.pricing, [cell]).total);
 };
 const selectionKind = computed(() => {
   const first = selected.value[0];
