@@ -26,7 +26,7 @@ export interface CellSurvey {
 export interface MapExploration { survey?: CellSurvey; allowed: boolean; level: number; max_level_per_node: number; elixir_quantity: number; reason: string }
 export interface PlacedWorldItem { map_art?: string; x: number; y: number; item_id?: number; lodging?: boolean; name?: string; icon?: string; description?: string; quantity?: number; characteristics?: { label: string; value: string }[]; inventory_id?: number | null; storage_id?: number | null }
 export interface Terrain { version: 1; tiles: string; survey: [number, number, number][] }
-export interface WorldMapData { terrain?: Terrain; equipment_cells?: PlacedWorldItem[]; exploration?: MapExploration; pricing?: import('./mapSelection').MapPricing; bounds?: MapBounds; node_id: number; items: WorldNode[]; cells: { x: number; y: number; state: 'discovered' | 'open' }[]; can_expand: boolean }
+export interface WorldMapData { centre_node_id?: number | null; terrain?: Terrain; equipment_cells?: PlacedWorldItem[]; exploration?: MapExploration; pricing?: import('./mapSelection').MapPricing; bounds?: MapBounds; node_id: number; items: WorldNode[]; cells: { x: number; y: number; state: 'discovered' | 'open' }[]; can_expand: boolean }
 export interface WorldCapabilities { schema_ready: boolean; contract_version: number; world_read: boolean; world_write: boolean; storage_v2: boolean; economy_tick: boolean }
 export interface WorldNavigation { node: WorldNode; breadcrumbs: WorldNode[]; parent_id: number | null; siblings: WorldPage }
 export interface WorldTreeNode extends WorldNode {

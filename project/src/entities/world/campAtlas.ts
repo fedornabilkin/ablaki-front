@@ -170,6 +170,10 @@ export function territory(tile?: AtlasTile) {
 
 export function hasCentre(tile?: AtlasTile) {
   const origin = { x: 0, y: 0 };
-  return tile && territory(tile) && !tile.map.items.some(n => n.status !== 'archived' && occupiesCell(n, origin)) &&
+  if (!tile || !territory(tile)) return false;
+  // Old snapshots lack the field. Explicit null means the server found no safe binding.
+  if (tile.map.centre_node_id !== undefined && (tile.map.centre_node_id !== tile.node.id ||
+      !tile.map.cells.some(p => same(p, origin) && p.state === 'open'))) return false;
+  return !tile.map.items.some(n => n.status !== 'archived' && occupiesCell(n, origin)) &&
     !tile.map.equipment_cells?.some(p => same(p, origin));
 }
