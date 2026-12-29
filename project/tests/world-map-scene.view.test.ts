@@ -483,7 +483,7 @@ it('paints only the atlas, preserves the fallback for failed loads and keeps dec
   app.unmount();
 });
 
-it('marks a surveyed empty plot for purchase only in the atlas', async () => {
+it('keeps the purchase hint without drawing a coin in the atlas', async () => {
   const bounds = { x: 0, y: 0, width: 2, height: 1 };
   const scene = buildMapScene([], [{ x: 0, y: 0, state: 'discovered' }, { x: 1, y: 0, state: 'open' }], bounds);
   const board = { node: camp, map: { items: [] }, occupied: () => false, equipment: () => undefined, cellPrice: () => '10' };
@@ -495,7 +495,8 @@ it('marks a surveyed empty plot for purchase only in the atlas', async () => {
   expect(coin()).toBeUndefined();
   mode.overview = true;
   await flushView();
-  expect(coin()?.props['aria-label']).toBe('Исследовано · нужно приобрести');
+  expect(coin()).toBeUndefined();
+  expect(findView(root, n => n.props['aria-label'] === 'К покупке')).toBeDefined();
   app.unmount();
 });
 
@@ -743,5 +744,28 @@ it('opens only a repeated tap on the same atlas object, even when the browser re
     tap(other.id, 1);
     tap(other.id, 2);
     expect(openNode).toHaveBeenCalledExactlyOnceWith(other);
+  } finally { app.unmount(); }
+});
+
+it('stops tools at the server deadline even when the map stays open or is zoomed again', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const child = parseWorldNode({ ...camp, type: 'BUILDING', id: 32, parent_id: camp.id,
+    details: { building_kind: 'workshop-building', repair_active: true, work_live_seconds: 2 } });
+  const scene = buildMapScene([child], [], { x: 0, y: 1, width: 1, height: 1 });
+  const board = { node: camp, map: { items: [child] }, occupied: () => true, equipment: () => undefined };
+  const zoom = reactive({ scale: 1 });
+  const { root, app } = mountView(WorldMapScene, () => ({
+    ...zoom, overview: true, board, markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area },
+  }));
+  const tool = () => findView(root, n => n.props['data-work-id'] === child.id);
+  try {
+    expect(tool()?.props['pointer-events']).toBe('none');
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(tool()).toBeDefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tool()).toBeUndefined();
+    zoom.scale = 1.4;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tool()).toBeUndefined();
   } finally { app.unmount(); }
 });

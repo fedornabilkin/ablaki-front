@@ -66,3 +66,23 @@ export function surveyTile(parent: AtlasTile, offset: MapPoint): AtlasTile | und
     survey: { source, path, level: rule.survey.level + path.length },
   };
 }
+
+// The camera can look at the inherited ground, never at a second map or its contents.
+export function wildPreview(parent: AtlasTile, offset: MapPoint) {
+  const { node, page, map } = parent;
+  if (parent.survey || map.exploration?.survey?.level !== 5 || !map.exploration.allowed ||
+      !map.can_expand || !node.owned_by_me || node.status !== 'active' || !accessible(node) || !page.capabilities?.world_write) return false;
+  const p = localPoint(parent, { x: offset.x / 5, y: offset.y / 5 });
+  return Math.max(Math.abs(p.x), Math.abs(p.y)) <= 2 && !map.cells.some(c => same(c, p)) &&
+    !map.items.some(n => n.status !== 'archived' && occupiesCell(n, p)) && !map.equipment_cells?.some(c => same(c, p));
+}
+
+export function territoryOffer(map: WorldMapData, path: MapPoint[], p: MapPoint) {
+  const survey = map.exploration?.survey;
+  if (!map.can_expand || !map.exploration?.allowed || !survey) return;
+  if (survey.level === 6 && survey.included && !path.length) return { price: '0.0000' };
+  if (survey.level !== 5 || path.length > 1) return;
+  const offer = survey.maps.find(m => same(m, path[0] ?? p))?.offer;
+  if (!offer) return;
+  return path.length ? { price: offer.parts[indexOfPoint(p)] } : { price: offer.remaining, known: offer.known };
+}
