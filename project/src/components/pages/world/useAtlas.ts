@@ -6,6 +6,15 @@ import { loadWorldScreen } from '@/services/api/world';
 import type { WorldScreen } from '@/entities/world/types';
 import { useAtlasSpace } from './useAtlasSpace';
 
+export function accessDenied(cause: unknown) {
+  const code = (cause as { response?: { status?: number } })?.response?.status;
+  return code === 401 || code === 403 || code === 404;
+}
+
+export function accessRevoked(page: WorldScreen) {
+  return page.capabilities?.world_read === false || (!!page.navigation && !accessible(page.navigation.node));
+}
+
 const pool = () => atlasScreens(id => loadWorldScreen(id, false, true));
 
 export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
@@ -141,12 +150,14 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
     screens.invalidate(tile.node.id);
     for (const id of changed) screens.invalidate(id);
     try {
-      const fresh = atlasTile(await loadWorldScreen(tile.node.id, false, true));
+      const page = await loadWorldScreen(tile.node.id, false, true);
+      if (turn !== generation) return;
+      if (accessRevoked(page)) { denied(); return; }
+      const fresh = atlasTile(page);
       if (!valid()) return;
       if (!fresh || fresh.node.id !== tile.node.id || fresh.node.root_id !== tile.node.root_id ||
         fresh.node.parent_id !== tile.node.parent_id || fresh.bounds.width !== tile.bounds.width ||
         fresh.bounds.height !== tile.bounds.height) throw new Error('invalid-world-response');
-      if (!accessible(fresh.node)) { denied(); return; }
       const children = new Map(fresh.map.items.map(n => [n.id, n]));
       for (const child of tile.map.items) {
         const now = children.get(child.id);
@@ -159,10 +170,8 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
       active.value = next;
       return next;
     } catch (cause) {
-      if (!valid()) return;
-      const code = (cause as { response?: { status?: number } })?.response?.status;
-      if (code === 401 || code === 403 || code === 404) denied();
-      else status.value = 'Не удалось обновить данные карты. Обновите карту.';
+      if (turn === generation && accessDenied(cause)) denied();
+      else if (valid()) status.value = 'Не удалось обновить данные карты. Обновите карту.';
     }
   }
   return { tiles, active, geography: camera.loaded, depth: camera.depth, bounds, sceneMap, gap, context: camera.context, hold: camera.hold, space: camera.space, levels: camera.levels, viewport: camera.viewport,

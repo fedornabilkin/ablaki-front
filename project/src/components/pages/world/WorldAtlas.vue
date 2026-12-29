@@ -5,7 +5,7 @@ import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
 import { atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, shareSide, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { useLandscapeLoader, landscapeKey } from './paintLandscape';
-import { useAtlas } from './useAtlas';
+import { accessDenied, accessRevoked, useAtlas } from './useAtlas';
 import { useAtlasUpdates } from './useAtlasUpdates';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
 import { faLocationDot } from '@fortawesome/free-solid-svg-icons';
@@ -98,8 +98,13 @@ function scrollMapIntoView(force = false) {
     }
   });
 }
-function accessLost(id: number) {
-  if (loading.value || node.value?.id !== id) return;
+function accessLost(id?: number) {
+  if (id !== undefined && id !== node.value?.id && !(space.value ? geography.value : tiles.value).some(t => t.node.id === id)) return;
+  // A cached neighbour can have a copy of the same branch. Invalidate both
+  // cache layers and any unfinished navigation before displaying the denial.
+  request++;
+  refreshing = undefined;
+  loading.value = false;
   anchor.value = null;
   reset();
   clear();
@@ -257,6 +262,18 @@ function select(n: WorldNode) {
 function locate(n: WorldNode) { select(n); if (selection.value[0]) board.value?.locate(selection.value[0]); }
 
 let request = 0;
+let refreshing: AtlasTile | undefined;
+watch([active, gap], () => {
+  if (!refreshing) return;
+  // A drag can change the active camp without changing the URL.
+  refreshing = undefined;
+  request++;
+  loading.value = false;
+  error.value = '';
+}, { flush: 'sync' });
+function retry() {
+  if (!loading.value) void load(!!refreshing);
+}
 let transition: { from: number; to: number; pivot?: MapPoint } | undefined;
 function visit(id: number, pivot?: MapPoint) {
   if (loading.value || !node.value) return;
@@ -268,16 +285,24 @@ function visit(id: number, pivot?: MapPoint) {
 }
 function open(n: WorldNode) { if (accessible(n)) visit(n.id); }
 async function load(refresh = false) {
+  if (refresh && loading.value) return;
   const turn = ++request;
   const previous = transition;
   transition = undefined;
-  const current = refresh && node.value?.id;
-  if (refresh) { anchor.value = null; reset(); clear(); }
+  // Keep the authorised overview until a fresh response actually replaces it.
+  refreshing = refresh ? active.value : undefined;
+  const source = refreshing;
+  // A late denial still matters if this exact snapshot remains in the camera.
+  // A different session or a newer snapshot of the same ID must not be cleared.
+  const deny = () => {
+    if (turn === request || (source && (space.value ? geography.value : tiles.value).includes(source))) accessLost();
+  };
   loading.value = true; error.value = '';
   try {
-    const id = current || (route.params.id ? Number(route.params.id) : null);
+    const id = source?.node.id ?? (route.params.id ? Number(route.params.id) : null);
     if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw new Error('invalid-node');
-    let page = id === null ? await loadWorldScreen(null, false, true) : await read(id);
+    let page = id === null || refresh ? await loadWorldScreen(id, false, true) : await read(id);
+    if (accessRevoked(page)) { deny(); return; }
     if (turn !== request) return;
     if (route.params.country) {
       const match = page.map?.items.find(n => n.type === 'COUNTRY' && n.code === route.params.country);
@@ -286,10 +311,15 @@ async function load(refresh = false) {
       return;
     }
     const first = id === null && page.camps?.[0];
-    if (first && page.navigation?.node.id !== first.id) page = await read(first.id);
-    if (turn !== request) return;
+    if (first && page.navigation?.node.id !== first.id) {
+      page = await read(first.id);
+      if (turn !== request) return;
+      if (accessRevoked(page)) { deny(); return; }
+    }
     const tile = atlasTile(page);
     if (!tile) { error.value = 'Карта недоступна.'; return; }
+    refreshing = undefined;
+    if (refresh) reset();
     clear();
     const edge = route.query?.edge;
     requestedEdge = typeof edge === 'string' && /^[1-9]\d*$/.test(edge) ? Number(edge) : undefined;
@@ -300,8 +330,10 @@ async function load(refresh = false) {
     if (returning) select(returning);
     await nextTick();
     if (turn === request) board.value?.frameAt(arrival?.pivot);
-  } catch (reason) { if (turn === request) error.value = worldError(reason); }
-  finally { if (turn === request) loading.value = false; }
+  } catch (reason) {
+    if (accessDenied(reason)) deny();
+    else if (turn === request) error.value = worldError(reason);
+  } finally { if (turn === request) loading.value = false; }
 }
 watch(() => auth.state.auth.revision, () => {
   transition = undefined;
@@ -363,7 +395,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
   p(v-if="loading && !node" role="status") Загружаем карту…
   div(v-if="error && !node" role="alert")
     p {{ error }}
-    button(@click="load()") Повторить
+    button(:disabled="loading" @click="retry") Повторить
     router-link(to="/world") К миру
   template(v-if="node && map && map.bounds && screen?.navigation && bounds && sceneMap")
     nav.trail(ref="trail" aria-label="Уровни карты")
@@ -430,7 +462,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           span.progress(v-if="loading" role="status") Загружаем карту…
           .failed(v-if="error" role="alert")
             span {{ error }}
-            button(@click="load()") Повторить
+            button(:disabled="loading" @click="retry") Повторить
           p.warning(v-if="!gap && issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
         p.warning(v-if="status" role="status") {{ status }}
       aside
@@ -439,7 +471,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .drawer
             .layouts(role="group" aria-label="Доступные стоянки")
               button(v-for="camp in screen.camps" :key="camp.id" :aria-pressed="!gap && node.id === camp.id" @click="visit(camp.id); closeTools()") {{ camp.mine ? 'Моя · ' + camp.label : camp.npc ? 'Стоянка бота' : camp.label }}
-              button(@click="load(true); closeTools()")
+              button(:disabled="loading" @click="load(true); closeTools()")
                 font-awesome-icon(icon="rotate")
                 | Обновить карту
             p(v-if="neighbourInfo && !gap && !adjoining.length") {{ neighbourInfo }}
