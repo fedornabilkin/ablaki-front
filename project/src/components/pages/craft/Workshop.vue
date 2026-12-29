@@ -148,8 +148,10 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
       |  Управление
   .demo-bag-tools(v-if="demoLayout")
     strong(v-if="state")
-      font-awesome-icon(icon="bag-shopping" aria-hidden="true")
-      |  {{ state.slots_used }} / {{ state.active_slots ?? 20 }}
+      span
+        font-awesome-icon(icon="bag-shopping" aria-hidden="true")
+        |  {{ state.slots_used }} / {{ state.active_slots ?? 20 }}
+      progress(:max="Math.max(state.active_slots ?? 20, 1)" :value="state.slots_used" :title="'Постоянных мест · ' + (state.permanent_slots ?? 20)" aria-label="Заполнение рюкзака")
     button.demo-tool(type="button" aria-label="Обновить рюкзак" title="Обновить" :disabled="blocked" @click="craft.refresh()")
       font-awesome-icon(icon="rotate" :spin="loading")
     button.starter(v-if="state?.starter_available" type="button" :disabled="blocked" @click="command('starter')") Стартовый набор
@@ -281,10 +283,12 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .intro-description { font-size: .7rem; }.slot-stat { font-size: .65rem; }
 }
 
-.workshop.bag-demo:not(.map-mode) { width:100%; padding:0; gap:.6rem; }
-.bag-demo .workshop-main,.bag-demo .workshop-content { min-width:0; padding:0; background:none; border:none; }
+.workshop.bag-demo:not(.map-mode) { width:100%; padding:0; gap:.6rem; display:flex; flex-direction:column; }
+.workshop.bag-demo .workshop-main,.bag-demo .workshop-content { min-width:0; width:100%; padding:0; background:none; border:none; }
 .demo-bag-tools { display:flex; align-items:center; gap:.4rem; }
-.demo-bag-tools strong { font-size:.86rem; margin-right:auto; color:var(--muted); } .demo-bag-tools { flex-wrap:wrap; }
+.demo-bag-tools { width:100%; flex-wrap:wrap; }
+.demo-bag-tools strong { font-size:.86rem; margin-right:auto; color:var(--muted); display:grid; gap:.1rem; }
+.demo-bag-tools progress { width:6rem; height:.5rem; accent-color:var(--ink); }
 .starter { padding:.35rem .7rem; border:1px solid var(--edge); border-radius:.6rem; background:var(--wash); color:var(--ink); cursor:pointer; min-height:44px; }
 .recipe-select:has(.item-art) { display:grid; justify-items:center; text-align:center; }
 </style>
