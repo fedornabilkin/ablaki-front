@@ -41,7 +41,10 @@ function listen(after: number, signal: AbortSignal) {
     if (signal.aborted || node !== props.nodeId) return;
     const page = parseActivityPage(raw);
     const changes = page.items.filter(event => event.cursor > after);
-    const recovered = disconnected || page.reset;
+    // A newly placed child is not in the local index yet. Re-read the same tile
+    // through the existing guarded queue, even when there is no public story.
+    const changed = page.mapChange?.map === node && page.mapChange.revision > after;
+    const reconcile = disconnected || page.reset || changed;
     disconnected = false;
     after = Math.max(after, page.cursor);
     if (changes.length && !page.reset) {
@@ -53,7 +56,7 @@ function listen(after: number, signal: AbortSignal) {
       entries.value = [...current.values()].sort((a, b) => b.cursor - a.cursor);
       if (!expanded.value && entries.value.length > 100) { retry.value++; return; }
     }
-    if (recovered || changes.length) emit('reconcile', node, changes, recovered);
+    if (reconcile || changes.length) emit('reconcile', node, changes, reconcile);
     if (page.reset) retry.value++;
   }, revoked => {
     if (signal.aborted || node !== props.nodeId) return;

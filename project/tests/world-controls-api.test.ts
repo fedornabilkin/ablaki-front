@@ -454,3 +454,13 @@ it('refuses to open commands for another object or its project', async () => {
   expect((await builds({ node_id: 71 })).items[0].id).toBe(91);
   expect(get).toHaveBeenCalledTimes(3);
 });
+
+it('accepts only a supported map signal within the delivered cursor and strips extra fields', () => {
+  const page = (version: number, map_id: unknown, revision: number) => parseActivityPage({
+    ...activityPageFixture, cursor: 10, map_change: { version, map_id, revision, owner: 'hidden' },
+  });
+  expect(page(1, 4, 10).mapChange).toEqual({ map: 4, revision: 10 });
+  expect(page(2, 4, 10).mapChange).toBeUndefined();
+  expect(() => page(1, '4', 9)).toThrow();
+  expect(() => page(1, 4, 11)).toThrow();
+});
