@@ -615,8 +615,8 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .dock(v-if="cell" role="group" aria-label="Действия на карте"
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
-            button(v-if="showSurvey && surveyTools?.action" type="button" :title="surveyTools.action.label" :aria-label="surveyTools.action.label" :disabled="locked || surveyTools.busy" @click="runSurvey")
-              font-awesome-icon(:icon="surveyTools.action.icon")
+            button(v-if="showSurvey && surveyTools?.action" type="button" :title="surveyTools.action.label" :aria-label="surveyTools.progress || surveyTools.action.label" :aria-busy="!!surveyTools.progress" :disabled="locked || surveyTools.busy" @click="runSurvey")
+              font-awesome-icon(:icon="surveyTools.progress ? 'spinner' : surveyTools.action.icon" :spin="!!surveyTools.progress" aria-hidden="true")
             template(v-if="placement && !inside")
               button(v-if="canBuildHere" type="button" title="Разместить объект" aria-label="Разместить объект" :disabled="locked" :aria-expanded="palette === 'object'" @click="setPalette('object')")
                 font-awesome-icon(icon="house")
@@ -624,12 +624,14 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
                 font-awesome-icon(icon="cube")
             button(v-if="selected && canOpen" type="button" title="Приблизить" aria-label="Приблизить объект" @click="open(selected)")
               font-awesome-icon(icon="search")
+            button(v-else-if="showSurvey && surveyTools?.canEnter" type="button" title="Приблизить участок" aria-label="Приблизить участок" :disabled="locked || surveyTools.busy" @click="surveyTools.enter()")
+              font-awesome-icon(icon="search" aria-hidden="true")
             button.clear-cell(type="button" title="Снять выбор" aria-label="Снять выбор" @click="clear")
               font-awesome-icon(icon="times")
           world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="cellPrice" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
-          span.progress(v-if="loading || searching" role="status" aria-label="Загрузка карты")
+          span.progress(v-if="loading || searching || updating" role="status" aria-label="Загрузка карты")
             font-awesome-icon(icon="spinner" spin)
           .failed(v-if="error" role="alert")
             span {{ error }}
@@ -675,13 +677,6 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/'))" @click="command.retry") Проверить предыдущую операцию
           atlas-cell-actions(ref="surveyTools" docked v-if="showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" @inside="setInside")
           template(v-if="placement && !inside")
-            .cell-tools(v-if="canBuildHere || canPlaceItem")
-              span(v-if="canBuildHere")
-                font-awesome-icon(icon="house")
-                |  Разместить объект
-              span(v-if="canPlaceItem")
-                font-awesome-icon(icon="cube")
-                |  Разместить предмет
             atlas-placement(v-if="canBuildHere && palette === 'object'" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
               template(#default="choice")
                 world-build-palette(:key="choice.template.id" :preset="choice.template" :node="node" :map="map" :selection="[placement]" :owner="owner" :session="session" :revision="node.revision" :writable="!locked" @changed="updateCell")
@@ -767,9 +762,6 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 @media(prefers-reduced-motion: reduce) { .camp :deep(.fa-spin) { animation: none; } }
 .canvas, .chronicle { overflow: hidden; }
 .toolbar { padding: .18rem .7rem; border-bottom: 1px solid var(--border); }
-.cell-tools { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7.2rem),1fr)); gap: .5rem; }
-.cell-tools span { font-size: .86rem; color: var(--text-muted); }
-.cell-tools svg { color: var(--primary); }
 /* Keep the map at the same height when the tools disappear over an empty tile. */
 .toolbar button { min-height: 44px; padding-block: .3rem; font-size: .94rem; background: #ffffff04; }
 .toolbar button svg { font-size: 1.08rem; }

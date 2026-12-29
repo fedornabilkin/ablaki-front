@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import AtlasCellActions from '../src/components/pages/world/AtlasCellActions.vue';
@@ -28,8 +28,9 @@ function view(initial = point) {
   const map = ref(fixture()), selected = ref(initial);
   const submit = vi.fn(), onInside = vi.fn();
   const command = { busy: ref(false), pending: ref(null), submit };
+  const tools = shallowRef<InstanceType<typeof AtlasCellActions>>();
   const { root, app } = mountView(AtlasCellActions, () => ({
-    command, onInside, map: map.value, point: selected.value, disabled: false,
+    ref: tools, command, onInside, map: map.value, point: selected.value, disabled: false,
   }));
   const click = async (label: string) => {
     const button = findView(root, n => n.tag === 'button' && (viewText(n).trim() === label ||
@@ -39,7 +40,13 @@ function view(initial = point) {
     button!.props.onClick();
     await flushView();
   };
-  return { click, text: () => viewText(root), submit, app, map, selected, onInside };
+  const zoom = async () => {
+    expect(tools.value?.canEnter).toBe(true);
+    expect(viewText(root)).not.toContain('Клетки внутри');
+    tools.value!.enter();
+    await flushView();
+  };
+  return { zoom, root, tools, click, text: () => viewText(root), submit, app, map, selected, onInside };
 }
 
 it('blocks missing strips and shows the direction and count without submitting anything', async () => {
@@ -53,7 +60,7 @@ it('blocks missing strips and shows the direction and count without submitting a
 
 it('keeps the path after refresh, needs two discoveries but no purchase to complete the row', async () => {
   const v = view();
-  await v.click('Клетки внутри · уровень 6');
+  await v.zoom();
   expect(v.text()).toContain('Ряд 3/5');
   await v.click('(2, 0)');
   expect(v.text()).toContain('исследуйте клетку (1, 0)');
@@ -78,9 +85,9 @@ it('opens all 25 discoveries only below a purchased cell and buys once on one ex
   const v = view();
   expect(childGrid(v.map.value, [point, point])).toBeUndefined();
   expect(childGrid(v.map.value, [point, centre])).toBe('1'.repeat(25));
-  await v.click('Клетки внутри · уровень 6');
+  await v.zoom();
   await v.click('(0, 0)');
-  await v.click('Клетки внутри · уровень 7');
+  expect(v.tools.value?.canEnter).toBe(false);
   expect(v.text()).toContain('Все 25 клеток исследованы');
   await v.click('(2, 0)');
   const input = { path: [point, centre], cells: [next], use_elixir: false, top_up: false };
@@ -96,7 +103,7 @@ it('opens all 25 discoveries only below a purchased cell and buys once on one ex
 
 it('discards a late quote when the map changes and rejects another grid in the receipt', async () => {
   const v = view();
-  await v.click('Клетки внутри · уровень 6');
+  await v.zoom();
   await v.click('(1, 0)');
   const late = Promise.withResolvers<unknown>();
   quote.mockReturnValueOnce(late.promise);
@@ -120,7 +127,7 @@ it('discards a late quote when the map changes and rejects another grid in the r
 it('checks explorer progress on demand, leaving enrolment and level-up as separate deliberate actions', async () => {
   const v = view();
   v.map.value.exploration!.level = 1;
-  await v.click('Клетки внутри · уровень 6');
+  await v.zoom();
   await v.click('(1, 0)');
   expect(track).not.toHaveBeenCalled();
   const status = { id: 8, enrolled: false, level: 1, xp: 0 };
@@ -156,5 +163,38 @@ it('stops at a changed price and ignores duplicate taps on the accepted quote', 
   v.submit.mockResolvedValueOnce({ changed_node_ids: [17] });
   await Promise.all([v.click('Приобрести'), v.click('Приобрести')]);
   expect(v.submit.mock.calls).toEqual([['/nodes/17/map-buy', input, preview]]);
+  v.app.unmount();
+});
+
+it.each(['explore', 'buy'] as const)('shows %s progress until the command settles and stops on failure', async action => {
+  const v = view();
+  await v.zoom();
+  const buy = action === 'buy';
+  if (buy) await v.click('(0, 0)');
+  await v.click(buy ? '(2, 0)' : '(1, 0)');
+  const terms = Promise.withResolvers<unknown>(), sent = Promise.withResolvers<unknown>();
+  quote.mockReturnValueOnce(terms.promise);
+  v.submit.mockReturnValueOnce(sent.promise);
+  const primary = () => findView(v.root, n => n.tag === 'button' && n.props.class === 'primary')!;
+  const spinner = () => findView(primary(), n => n.props.icon === 'spinner');
+  const tap = primary().props.onClick;
+  tap(); tap();
+  await flushView();
+  expect(quote).toHaveBeenCalledOnce();
+  expect(primary().props.disabled).toBe(true);
+  expect(primary().props['aria-busy']).toBe(true);
+  expect(spinner()?.props.spin).toBe(true);
+  expect(v.text()).toContain(buy ? 'Покупаем клетку' : 'Исследуем клетку');
+  terms.resolve({ terms: { ...quote.mock.calls[0][2], node_id: 17, action,
+    price: buy ? '3.0000' : '0.0000', personal_charge: '0.0000' } });
+  await flushView();
+  tap();
+  expect(v.submit).toHaveBeenCalledOnce();
+  expect(spinner()).toBeDefined();
+  sent.resolve(undefined);
+  await flushView();
+  expect(spinner()).toBeUndefined();
+  expect(primary().props.disabled).toBe(false);
+  expect(v.tools.value?.progress).toBe('');
   v.app.unmount();
 });
