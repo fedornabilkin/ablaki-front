@@ -2,7 +2,7 @@
 let nextScene = 0;
 </script>
 <script setup lang="ts">
-import { computed, inject, ref, shallowRef, watchEffect, onMounted, onScopeDispose } from 'vue';
+import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
 import { useLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
@@ -15,9 +15,10 @@ import woodland from '@/assets/world/decoration/woodland.webp';
 import meadow from '@/assets/world/terrain/meadow.webp';
 import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
+import { landscapeLayer } from '@/entities/world/landscape';
 import { localPoint, tileAt } from '@/entities/world/campAtlas';
 import { mapPick, withinMap, type MapPick } from '@/entities/world/mapSelection';
-import { diamond, landmark, markerDetails, plotAt, plotOutline, plotCenter, plotPaths, rowHeight, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
+import { diamond, landmark, markerDetails, objectKind, plotAt, plotOutline, plotCenter, plotPaths, rowHeight, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
 const props = defineProps<{ overview?: boolean; depth?: number; markers: Map<string, Marker>; view: View; factor?: number; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
 const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
@@ -38,17 +39,18 @@ const surface = ref<HTMLCanvasElement>();
 const fallback = ref(typeof Image === 'undefined');
 const loadLandscape = inject(landscapeKey, useLandscapeLoader, true);
 const art = shallowRef<Awaited<ReturnType<typeof loadLandscape>>>();
-let disposed = false;
-onScopeDispose(() => {
-  disposed = true;
-  art.value = undefined;
-});
+const textures = computed(() => painted.value && landscapeLayer(props.board?.tiles, props.depth, props.board?.node).textures);
 onMounted(() => {
-  if (painted.value && typeof Image !== 'undefined') {
-    loadLandscape(props.depth).then(images => {
-      if (!disposed) art.value = images;
-    }).catch(() => { if (!disposed) fallback.value = true; });
-  }
+  if (typeof Image === 'undefined') return;
+  // At one depth a late tile can introduce another type, even without a zoom.
+  watch(textures, (needed, _, cleanup) => {
+    if (!needed) return;
+    let current = true;
+    cleanup(() => { current = false; });
+    loadLandscape(needed).then(images => {
+      if (current) art.value = images;
+    }).catch(() => { if (current) fallback.value = true; });
+  }, { immediate: true });
 });
 watchEffect(() => {
   if (art.value && surface.value && props.grid && props.board) {
@@ -164,8 +166,8 @@ const markerView = computed(() => {
   return painted.value ? { x: v.x - 80, y: v.y - 60, width: v.width + 160, height: v.height + 160 } : v;
 });
 // A busy neighbour entering the camera must not resize the houses of a small camp.
-const smallCamps = computed(() => new Set(props.depth === 4
-  ? props.board?.tiles?.filter(t => t.map.items.length <= 5).map(t => t.node.id) : []));
+const smallCamps = computed(() => new Set(props.board?.tiles
+  ?.filter(t => t.node.type === 'PLOT' && objectKind(t.node) === 'camp' && t.map.items.length <= 5).map(t => t.node.id)));
 const visible = computed(() => visibleMarkers(props.markers, markerView.value).map(marker => {
   const index = marker.nodes.findIndex(n => n.id === props.selected);
   const board = props.board;
