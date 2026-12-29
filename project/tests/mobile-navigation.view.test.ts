@@ -34,14 +34,14 @@ it('switches shortcuts on sign-in and highlights only the current section, inclu
     expect(selected()).toEqual([]);
     getters['auth/isAuthenticated'] = true;
     await flushView();
-    expect(targets()).toEqual(['/world', '/world/character', '/world/workspace/inventory', '/world/workspace/recipes']);
+    expect(targets()).toEqual(['/world/camp', '/world/character', '/world/workspace/inventory', '/world/workspace/recipes']);
     expect(selected()).toEqual([]);
     for (const link of links()) {
       expect(link.props['aria-label']).toBe(viewText(link).trim());
       expect(findView(link, n => n.tag === 'i')).toBeDefined();
     }
     for (const [path, tab] of [
-      ['/world/nodes/83', '/world'], ['/world/character', '/world/character'],
+      ['/world/nodes/83', '/world/camp'], ['/world/character', '/world/character'],
       ['/world/workspace/inventory', '/world/workspace/inventory'], ['/world/workspace/map', '/world/workspace/recipes'],
       ['/worldwide', ''],
     ]) {
@@ -51,7 +51,7 @@ it('switches shortcuts on sign-in and highlights only the current section, inclu
     }
     getters['auth/isAuthenticated'] = false;
     await flushView();
-    expect(targets()).not.toContain('/world');
+    expect(targets()).not.toContain('/world/camp');
   } finally { app.unmount(); }
 });
 

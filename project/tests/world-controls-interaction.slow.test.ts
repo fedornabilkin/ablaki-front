@@ -1285,6 +1285,18 @@ describe('one-click world actions', () => {
     findView(view.root, n => n.tag === 'button' && viewText(n).includes('Обновить огород'))!.props.onClick(); await flushView();
     expect(mocks.garden).toHaveBeenCalledTimes(2);
   });
+  it('does not open a different bed on a stale atlas quote even if the price is identical', async () => {
+    const beds = Array.from({ length: 10 }, (_, i) => ({ node_id: i + 11, ordinal: i + 1, unlocked: i === 0, price: '10.0000' }));
+    mocks.garden.mockResolvedValue({ garden: { node_id: 1, unlocked: 1, beds, available_budget: '20.0000', base_price: '10.0000' }, can_expand: true });
+    mocks.gardenPreview.mockResolvedValue({ input: { quantity: 1, top_up: false }, payment: { total: '10.0000' }, unitPrices: [{ ordinal: 3 }], quote });
+    const view = mount(WorldGardenPanel, () => ({ ...props(), existingOnly: true, atlasBedId: 12 }));
+    await flushView();
+    expect(viewText(view.root)).toContain('грядка №2');
+    findView(view.root, n => n.tag === 'button' && viewText(n).includes('Открыть 1'))!.props.onClick();
+    await flushView();
+    expect(viewText(view.root)).toContain('Список грядок изменился');
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
   it('explains insufficient garden budget and opens with explicit personal top-up', async () => {
     const beds = Array.from({ length: 10 }, (_, i) => ({ node_id: i + 11, ordinal: i + 1, unlocked: i === 0, price: `${i * 10}.0000` }));
     mocks.garden.mockResolvedValue({ garden: { node_id: 1, unlocked: 1, beds, available_budget: '1.8000', base_price: '10.0000' }, can_expand: true });

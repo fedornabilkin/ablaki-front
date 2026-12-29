@@ -149,7 +149,7 @@ it('can open the collapsed navigation after scrolling and closes it on section s
   toggle.props.onClick(); await flushView();
   expect(toggle.props['aria-expanded']).toBe(true);
   expect(menu.style.display).toBe('');
-  findView(menu, n => n.props.to === '/world')!.props.onClick(); await flushView();
+  findView(menu, n => n.props.to === '/world/camp')!.props.onClick(); await flushView();
   expect(toggle.props['aria-expanded']).toBe(false);
   expect(menu.style.display).toBe('none');
 });

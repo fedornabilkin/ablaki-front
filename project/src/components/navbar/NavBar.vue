@@ -62,7 +62,7 @@ header.site-header(ref="header" :class="{ compact, atlas, 'world-section': world
       img.brand-logo(src="/ablakin-fire-logo.png" alt="" width="40" height="40" decoding="async")
       span.brand-name(v-show="!compact") ablakin
     nav.atlas-tabs(v-if="atlas && !menuOpen" aria-label="Разделы игры")
-      router-link(v-for="link in playerTabs" :key="link.to" :to="link.to === '/world' ? '/world/camp' : link.to" :aria-current="link.to === '/world' ? 'page' : undefined")
+      router-link(v-for="link in playerTabs" :key="link.to" :to="link.to" :aria-current="link.to === '/world/camp' ? 'page' : undefined")
         font-awesome-icon(:icon="link.icon" aria-hidden="true")
         | {{ link.title }}
     .nav-account(@click="menuOpen = false")

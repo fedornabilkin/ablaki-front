@@ -27,6 +27,7 @@ import { explorationHint } from '@/entities/world/cellSurvey';
 const AtlasCellActions = defineAsyncComponent(() => import('./AtlasCellActions.vue'));
 const WorldBuildPalette = defineAsyncComponent(() => import('./WorldBuildPalette.vue'));
 const WorldPlacementPalette = defineAsyncComponent(() => import('./WorldPlacementPalette.vue'));
+const WorldGardenPanel = defineAsyncComponent(() => import('./WorldGardenPanel.vue'));
 const WorldRepairPanel = defineAsyncComponent(() => import('./WorldRepairPanel.vue'));
 
 const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
@@ -35,7 +36,7 @@ const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue
 provide(landscapeKey, useLandscapeLoader());
 const route = useRoute(), router = useRouter(), auth = useStore();
 // Only the original, still loaded tile can supply details and actions to the card.
-const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode }>();
+const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode; path?: MapPoint[] }>();
 const {
   tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport,
   neighbourInfo, status, searching, otherPair, prepare, show, reset, read, refreshTile,
@@ -56,25 +57,40 @@ watch([active, gap], () => {
 const board = ref<InstanceType<typeof WorldMapBoard>>();
 // A child and its parent can have the same coordinates. Never project the
 // cached selection onto a different level or use its actions there.
+const subdivision = computed(() => active.value && tiles.value.find(t => t.survey?.source === active.value)?.survey);
 const sceneMark = computed(() => {
   const saved = mark.value;
-  if (!saved || !tiles.value.includes(saved.tile)) return;
+  if (!saved) return;
+  if (saved.path) {
+    const tile = tileAt(tiles.value, saved.points[0]);
+    if (tile?.survey?.source === saved.tile && tile.survey.path.length === saved.path.length) return saved;
+    return;
+  }
+  if (!tiles.value.includes(saved.tile)) return;
   if (campsite(saved.tile.node) || (!gap.value && saved.tile === active.value)) return saved;
 });
-const localMark = computed(() => !gap.value && mark.value?.tile === active.value ? mark.value : undefined);
+const localMark = computed(() => !gap.value && sceneMark.value?.tile === active.value ? sceneMark.value : undefined);
 const selected = computed(() => localMark.value?.object);
 const selection = computed(() => localMark.value?.points ?? []);
 const focus = computed(() => selected.value ?? (!selection.value.length && !gap.value ? node.value : undefined));
 const build = computed(() => focus.value && buildingStage(focus.value));
 const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
-const construction = computed(() => build.value?.stage === 'placed' || build.value?.stage === 'building');
+// Plots, rooms and storage can have their own construction project too.
+// A closed door while building is not permission to enter the finished object.
+function pendingBuild(n?: WorldNode) {
+  return !!n && ['planned', 'constructing', 'paused'].includes(n.status);
+}
+function ownProject(n: WorldNode) {
+  return n.owned_by_me && pendingBuild(n) && n.parent_id === node.value?.id && writable.value;
+}
+const construction = computed(() => pendingBuild(focus.value));
 const canOpen = computed(() => {
   const target = selected.value ?? node.value;
   return target && accessible(target);
 });
 const repairStarted = ref(false);
 const managingRepair = computed(() => repairStarted.value || !!focus.value?.details.repair_active);
-const canManageBuild = computed(() => (construction.value || managingRepair.value) && canOpen.value && owner.value > 0 && screen.value?.capabilities?.world_write);
+const canManageBuild = computed(() => (construction.value || managingRepair.value) && (canOpen.value || (selected.value && ownProject(selected.value))) && owner.value > 0 && screen.value?.capabilities?.world_write);
 const buildOpen = ref(false);
 const mapArea = ref<HTMLElement>();
 const buildChanged = ref(false);
@@ -140,13 +156,15 @@ function closeBuild() {
   buildChanged.value = false;
   committed(target.id);
 }
-const cell = computed(() => active.value && selection.value[0] && localPoint(active.value, selection.value[0]));
+const pickedTile = computed(() => selection.value[0] && tileAt(tiles.value, selection.value[0]));
+const cell = computed(() => pickedTile.value && localPoint(pickedTile.value, selection.value[0]));
+const path = computed(() => localMark.value?.path);
 const same = (a: MapPoint, b: MapPoint) => a.x === b.x && a.y === b.y;
 const equipment = (p: MapPoint) => sceneMap.value?.equipment_cells?.find(item => same(item, p));
 const hits = (p: MapPoint) => sceneMap.value?.items.filter(n => n.status !== 'archived' && occupiesCell(n, p)) ?? [];
 const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
-const state = computed(() => map.value?.cells.find(c => cell.value && same(c, cell.value))?.state);
+const state = computed(() => pickedTile.value?.map.cells.find(c => cell.value && same(c, cell.value))?.state);
 const session = computed(() => auth.state.auth.revision);
 const writable = computed(() => !!owner.value && !gap.value && !loading.value && !!screen.value?.capabilities?.world_write &&
   node.value?.owned_by_me && node.value.status === 'active' && accessible(node.value));
@@ -158,17 +176,17 @@ const canBuildHere = computed(() => !!writable.value && !!node.value && (canPrev
   (!campsite(node.value) && node.value.can_contain_nodes !== false && node.value.actions?.some(a => a.code === 'build' && a.allowed))));
 const canPlaceItem = computed(() => !!writable.value && !!node.value?.permissions?.storage && !!screen.value?.capabilities?.storage_v2);
 const placement = computed(() => {
-  if (!writable.value || selected.value || !cell.value || !map.value) return;
+  if (subdivision.value || !writable.value || selected.value || !cell.value || !map.value) return;
   return selectedFreeCell([cell.value], map.value);
 });
-const placementKey = computed(() => [node.value?.id, cell.value?.x, cell.value?.y, owner.value, session.value].join(':'));
-const inside = ref(false), palette = ref<'object' | 'item'>(), updating = ref(false);
+const placementKey = computed(() => [node.value?.id, ...(path.value?.map(p => p.x + '/' + p.y) ?? []), cell.value?.x, cell.value?.y, owner.value, session.value].join(':'));
+const palette = ref<'object' | 'item'>(), updating = ref(false);
 const notice = ref('');
 const command = useWorldCommand(session, owner, result => {
   // Profession receipts affect the player's available actions, without listing a changed map.
   if (active.value && (!result.changed_node_ids.length || result.changed_node_ids.includes(active.value.node.id))) void updateCell();
 });
-async function updateCell() {
+async function updateCell(placedId?: number) {
   const tile = active.value;
   if (!tile || updating.value) return;
   const point = selection.value[0];
@@ -183,8 +201,9 @@ async function updateCell() {
     palette.value = undefined;
     preview(false);
     notice.value = 'Карта обновлена';
-    const target = next.map.items.find(n => occupiesCell(n, localPoint(next, point)));
-    if (target && accessible(target)) {
+    if (path.value) return;
+    const target = next.map.items.find(n => (!placedId || n.id === placedId) && occupiesCell(n, localPoint(next, point)));
+    if (target && (accessible(target) || (target.id === placedId && ownProject(target)))) {
       mark.value = { tile: next, object: target, points: [point] };
       if (canManageBuild.value) manageBuild();
     }
@@ -196,20 +215,16 @@ function setPalette(which: 'object' | 'item') {
   palette.value = palette.value === which ? undefined : which;
   preview(false);
 }
-function setInside(value: boolean) {
-  inside.value = value;
+watch(placementKey, () => {
   palette.value = undefined;
   preview(false);
-}
-watch(placementKey, () => {
-  setInside(false);
   notice.value = '';
   command.error.value = '';
 });
-watch(showSurvey, allowed => { if (!allowed) inside.value = false; });
 function canExplore(p: MapPoint) {
-  return !!canManageCell.value && !!active.value && tileAt(tiles.value, p) === active.value && !occupied(p)
-    && !explorationHint(active.value.map, [], localPoint(active.value, p));
+  const tile = tileAt(tiles.value, p);
+  return !!canManageCell.value && !!active.value && !!tile && (tile.survey?.source ?? tile) === active.value && !occupied(p)
+    && !explorationHint(active.value.map, tile.survey?.path ?? [], localPoint(tile, p));
 }
 // A fast second tap on Explore must not buy the newly discovered cell.
 let lastSurveyTap = -Infinity;
@@ -263,7 +278,8 @@ const description = computed(() => {
 const resource = computed(() => {
   const land = map.value?.terrain;
   if (!land || !node.value || selected.value || item.value) return;
-  if (cell.value) return landNames[deposit(land, cell.value)];
+  if (cell.value) return landNames[deposit(land, path.value?.[0] ?? cell.value)];
+  if (subdivision.value) return;
   if (campsite(node.value)) return landNames[Number(land.tiles[12])];
 });
 const kind = (n: WorldNode) => n.details.plot_kind === 'campsite' ? 'Стоянка' : nodeLabels[n.type];
@@ -285,22 +301,26 @@ watch([active, gap, tiles, geography], () => {
     const tile = loaded.find(t => t.node.id === saved.tile.node.id && t.offset === saved.tile.offset);
     if (tile) {
       const object = tile.map.items.find(n => n.id === saved.object?.id && n.parent_id === tile.node.id);
-      if (saved.object && (!object || !accessible(object))) clear();
-      else mark.value = { tile, object, points: object ? [scenePoint(tile, object.coordinates)] : saved.points };
+      if (saved.object && (!object || (!accessible(object) && !ownProject(object)))) clear();
+      else mark.value = { tile, path: saved.path, object, points: object ? [scenePoint(tile, object.coordinates)] : saved.points };
       return;
     }
+  }
+  if (saved.path) {
+    if (!sceneMark.value || gap.value || saved.tile !== active.value) clear();
+    return;
   }
   const remember = saved.object && (campsite(saved.tile.node) || campsite(saved.object)
     || (saved.tile.node.type === 'BUILDING' && saved.object.type === 'ROOM' && accessible(saved.object)));
   if (remember ? !loaded.includes(saved.tile) : !localMark.value || !tiles.value.includes(saved.tile)) clear();
-}, { flush: 'sync' });
+}, { flush: 'pre' });
 function focusTile(id: number) {
   if (loading.value) return;
   hold();
   gap.value = false;
   if (active.value?.node.id === id) return;
   const tile = tiles.value.find(t => t.node.id === id);
-  if (tile) active.value = tile;
+  if (tile) active.value = tile.survey?.source ?? tile;
 }
 function centre(tile: AtlasTile) {
   if (loading.value) return;
@@ -308,9 +328,10 @@ function centre(tile: AtlasTile) {
   clear();
   board.value?.locate(tile.offset);
 }
+const realTiles = computed(() => tiles.value.filter(t => !t.survey));
 const adjoining = computed(() => {
   const tile = active.value;
-  return tile && !gap.value ? tiles.value.filter(t => sharedEdge(tile, t) && (space.value || shareSide(t.node, tile.node))) : [];
+  return tile && !gap.value ? realTiles.value.filter(t => sharedEdge(tile, t) && (space.value || shareSide(t.node, tile.node))) : [];
 });
 const chosen = ref<number>();
 const neighbour = computed(() => adjoining.value.find(t => t.node.id === chosen.value) ?? adjoining.value[0]);
@@ -343,7 +364,7 @@ function pick(p: MapPoint) {
   focusTile(tile.node.id);
   const found = hits(p);
   const target = found.length === 1 && !equipment(p) ? found[0] : undefined;
-  mark.value = { tile, points: [p], object: tile.map.items.find(n => n.id === target?.id) };
+  mark.value = { tile: tile.survey?.source ?? tile, path: tile.survey?.path, points: [p], object: tile.map.items.find(n => n.id === target?.id) };
   if (selected.value && accessible(selected.value)) prepare(selected.value.id);
 }
 function select(n: WorldNode) {
@@ -415,14 +436,17 @@ watch(() => node.value?.id, rememberCamera);
 let transition: { from: number; to: number; pivot?: MapPoint } | undefined;
 function visit(id: number, pivot?: MapPoint) {
   if (loading.value || !node.value) return;
-  const tile = tiles.value.find(t => t.node.id === id);
+  const tile = tiles.value.find(t => !t.survey && t.node.id === id);
   if (tile) { centre(tile); return; }
   if (Number(route.params.id) === id && !route.query?.edge) { void load(); return; }
   clearTimeout(pendingAddress);
   transition = { from: node.value.id, to: id, pivot };
   void router.push(address(id));
 }
-function open(n: WorldNode) { if (accessible(n)) visit(n.id); }
+function open(n: WorldNode) {
+  if (accessible(n)) visit(n.id);
+  else if (n.type === 'BED' || ownProject(n)) select(n);
+}
 async function load(refresh = false) {
   if (refresh && loading.value) return;
   const turn = ++request;
@@ -499,7 +523,7 @@ watch([active, gap, context], () => {
   if (trail.value) trail.value.scrollLeft = trail.value.scrollWidth;
 }, { flush: 'post' });
 const panel = ref<'places' | 'items'>();
-const level = computed(() => space.value ? depth.value : Math.max(0, (screen.value?.navigation?.breadcrumbs.length ?? 1) - 1));
+const level = computed(() => subdivision.value && !gap.value ? subdivision.value.level - 1 : space.value ? depth.value : Math.max(0, (screen.value?.navigation?.breadcrumbs.length ?? 1) - 1));
 const title = computed(() => {
   const n = node.value;
   if (!n || gap.value) return (context.value.at(-1)?.label || 'Мир') + ' · Неизученная территория';
@@ -585,14 +609,14 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
                 font-awesome-icon(icon="users" aria-hidden="true")
                 | {{ count }}
               world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
-          template(v-if="!gap")
+          template(v-if="!gap && !subdivision")
             button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
               font-awesome-icon(icon="house" aria-hidden="true")
               span {{ campsite(node) ? 'Постройки' : 'Объекты' }}
             button(:aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
               font-awesome-icon(icon="cube" aria-hidden="true")
               span Предметы
-        .objects(v-if="panel && !gap" @click="closeTools")
+        .objects(v-if="panel && !gap && !subdivision" @click="closeTools")
           template(v-if="panel === 'places'")
             p(v-if="!map.items.length") Здесь пока нет объектов.
             button(v-for="n in map.items" :key="n.id" :aria-pressed="selected?.id === n.id" @click="locate(n)")
@@ -617,14 +641,14 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
             button(v-if="showSurvey && surveyTools?.action" type="button" :title="surveyTools.action.label" :aria-label="surveyTools.progress || surveyTools.action.label" :aria-busy="!!surveyTools.progress" :disabled="locked || surveyTools.busy" @click="runSurvey")
               font-awesome-icon(:icon="surveyTools.progress ? 'spinner' : surveyTools.action.icon" :spin="!!surveyTools.progress" aria-hidden="true")
-            template(v-if="placement && !inside")
+            template(v-if="placement")
               button(v-if="canBuildHere" type="button" title="Разместить объект" aria-label="Разместить объект" :disabled="locked" :aria-expanded="palette === 'object'" @click="setPalette('object')")
                 font-awesome-icon(icon="house")
               button(v-if="canPlaceItem" type="button" title="Разместить предмет" aria-label="Разместить предмет" :disabled="locked" :aria-expanded="palette === 'item'" @click="setPalette('item')")
                 font-awesome-icon(icon="cube")
             button(v-if="selected && canOpen" type="button" title="Приблизить" aria-label="Приблизить объект" @click="open(selected)")
               font-awesome-icon(icon="search")
-            button(v-else-if="showSurvey && surveyTools?.canEnter" type="button" title="Приблизить участок" aria-label="Приблизить участок" :disabled="locked || surveyTools.busy" @click="surveyTools.enter()")
+            button(v-else-if="space && showSurvey && surveyTools?.canEnter" type="button" title="Приблизить участок" aria-label="Приблизить участок" :disabled="locked || surveyTools.busy" @click="board?.zoomCell(selection[0])")
               font-awesome-icon(icon="search" aria-hidden="true")
             button.clear-cell(type="button" title="Снять выбор" aria-label="Снять выбор" @click="clear")
               font-awesome-icon(icon="times")
@@ -648,8 +672,8 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
                 font-awesome-icon(icon="rotate")
                 | Обновить карту
             p(v-if="neighbourInfo && !gap && !adjoining.length") {{ neighbourInfo }}
-            .neighbours(v-if="tiles.length > 1" role="group" aria-label="Объекты на общей карте")
-              button(v-for="t in tiles" :key="t.node.id" :aria-pressed="!gap && t.node.id === node.id" @click="centre(t); closeTools()")
+            .neighbours(v-if="realTiles.length > 1" role="group" aria-label="Объекты на общей карте")
+              button(v-for="t in realTiles" :key="t.node.id" :aria-pressed="!gap && t.node.id === node.id" @click="centre(t); closeTools()")
                 font-awesome-icon(v-if="t !== active" icon="arrow-right" aria-hidden="true" :style="{ transform: direction(t) }")
                 | {{ t.node.label }}
             .edges(v-if="!gap && active && neighbour")
@@ -667,16 +691,19 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .kicker
             font-awesome-icon(:icon="build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
-          h2(v-if="!inside") {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
+          h2 {{ selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
-          p(v-else-if="item?.quantity && !inside") Количество · {{ item.quantity }}
+          p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
+          p(v-else-if="!cell && subdivision") Выберите клетку на карте.
           p(v-else-if="!cell && !build") Объектов на карте · {{ map.items.length }}. Выберите объект или участок. Осмотр не перемещает персонажа.
-          p.land-info(v-if="resource && !inside") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
-          p(v-if="notice && !inside" role="status") {{ notice }}
+          p.land-info(v-if="resource") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
+          p(v-if="notice" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
-          button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/'))" @click="command.retry") Проверить предыдущую операцию
-          atlas-cell-actions(ref="surveyTools" docked v-if="showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" @inside="setInside")
-          template(v-if="placement && !inside")
+          button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="command.retry") Проверить предыдущую операцию
+          p(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && (!writable || !node.permissions?.storage || node.details.plot_kind !== 'garden')") Грядка закрыта. Покупка доступна владельцу в огороде с поочерёдным открытием грядок.
+          world-garden-panel(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && writable && node.permissions?.storage && node.details.plot_kind === 'garden'" :key="selected.id" existing-only :atlas-bed-id="selected.id" :node-id="node.id" :session="session" :writable="!updating" :command="command")
+          atlas-cell-actions(ref="surveyTools" docked v-if="showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" :path="path")
+          template(v-if="placement")
             atlas-placement(v-if="canBuildHere && palette === 'object'" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
               template(#default="choice")
                 world-build-palette(:key="choice.template.id" :preset="choice.template" :node="node" :map="map" :selection="[placement]" :owner="owner" :session="session" :revision="node.revision" :writable="!locked" @changed="updateCell")

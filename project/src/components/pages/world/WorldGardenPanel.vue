@@ -12,7 +12,7 @@ import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import { loadGarden, previewGarden, type GardenAction } from '@/services/api/worldGarden';
 import { worldError } from '@/services/api/world';
 import WorldExpansionCost from './WorldExpansionCost.vue';
-const props = defineProps<{ nodeId: number; session: number; writable: boolean; command: WorldCommandRunner; existingOnly?: boolean }>();
+const props = defineProps<{ nodeId: number; session: number; writable: boolean; command: WorldCommandRunner; existingOnly?: boolean; atlasBedId?: number }>();
 const route = useRoute(), panel = ref<HTMLElement | null>(null);
 const state = shallowRef<Awaited<ReturnType<typeof loadGarden>> | null>(null), quote = shallowRef<Awaited<ReturnType<typeof previewGarden>> | null>(null);
 const form = reactive({ name: '', price: '', base_price: '' });
@@ -23,6 +23,11 @@ const expansionPrice = computed(() => {
   if (!garden || !count || !Number.isSafeInteger(count) || count < 1 || count > 10 - garden.unlocked) return null;
   return discountedCredits(garden.beds.filter(bed => !bed.unlocked).slice(0, count).map(bed => bed.price), count >= 3 ? 500 : 0);
 });
+const selectedBed = computed(() => {
+  const garden = state.value?.garden;
+  return garden?.node_id === props.nodeId ? garden.beds.find(b => b.node_id === props.atlasBedId) : undefined;
+});
+const following = computed(() => state.value?.garden?.beds.find(b => !b.unlocked));
 const needsTopUp = computed(() => expansionPrice.value !== null && state.value?.garden && BigInt(expansionPrice.value.replace('.', '')) > BigInt(state.value.garden.available_budget.replace('.', '')));
 const labels: Record<GardenAction, string> = { publish: 'Опубликовать цены', withdraw: 'Снять предложение', buy: 'Купить огород', expand: 'Открыть грядки' };
 let generation = 0, previewGeneration = 0, disposed = false;
@@ -39,6 +44,7 @@ watch(form, clear, { flush: 'sync' });
 watch([() => route.hash, state, error], () => { if (!disposed && route.hash === '#garden') panel.value?.scrollIntoView({ block: 'start' }); }, { flush: 'post' });
 async function preview(action: GardenAction) {
   if (locked.value || calculating.value) return;
+  if (props.atlasBedId && (action !== 'expand' || !state.value?.can_expand || selectedBed.value?.unlocked !== false)) return;
   if (action === 'expand' && needsTopUp.value && !topUp.value) return;
   const expectedPrice = action === 'buy' ? state.value?.offer?.price : action === 'expand' ? expansionPrice.value : null;
   if ((action === 'buy' || action === 'expand') && !expectedPrice) return;
@@ -48,6 +54,13 @@ async function preview(action: GardenAction) {
     if (!disposed && current === previewGeneration) {
       if (action === 'buy' || action === 'expand') {
         if (result.payment?.total !== expectedPrice) { error.value = 'Цена изменилась. Обновите огород и проверьте стоимость.'; return; }
+        if (props.atlasBedId) {
+          const beds = state.value?.garden?.beds.filter(b => !b.unlocked).slice(0, quantity.value ?? 0);
+          if (!beds?.length || result.unitPrices?.length !== beds.length || result.unitPrices.some((u, i) => u.ordinal !== beds[i].ordinal)) {
+            error.value = 'Список грядок изменился. Обновите огород перед покупкой.';
+            return;
+          }
+        }
         await props.command.submit(`/nodes/${props.nodeId}/garden-${action}`, result.input, result.quote);
         if (!disposed && !pending.value && !props.command.error.value) void load();
       } else quote.value = result;
@@ -64,30 +77,35 @@ async function confirm() {
 onScopeDispose(() => { disposed = true; generation++; previewGeneration++; });
 </script>
 <template lang="pug">
-section.world-garden#garden(v-if="!existingOnly || state?.garden || loading || error" ref="panel")
+section.world-garden#garden(:class="{ compact: atlasBedId }" v-if="atlasBedId || !existingOnly || state?.garden || loading || error" ref="panel")
   world-section-heading(title="Открытие грядок" icon="seedling")
-  p В огороде десять грядок: первая включена в покупку. Открывайте остальные и выращивайте урожай. При открытии трёх и более грядок — скидка 5%.
-  n-button(:theme-overrides="worldActionButtonTheme" :loading="loading" :disabled="busy || Boolean(pending)" @click="load") Обновить огород
+  p(v-if="!atlasBedId") В огороде десять грядок: первая включена в покупку. Открывайте остальные и выращивайте урожай. При открытии трёх и более грядок — скидка 5%.
+  n-button(v-if="!atlasBedId || error" :theme-overrides="worldActionButtonTheme" :loading="loading" :disabled="busy || Boolean(pending)" @click="load") Обновить огород
   n-alert(closable v-if="error" type="error" role="alert") {{ error }}
   n-spin(v-if="loading" aria-label="Загрузка огорода")
   template(v-else-if="state")
-    template(v-if="state.garden")
+    p(v-if="atlasBedId && !selectedBed" role="status") Грядка не входит в список покупок этого огорода. Проверьте состояние огорода.
+    p(v-else-if="atlasBedId && selectedBed?.unlocked" role="status") Грядка уже открыта. Обновите карту.
+    template(v-else-if="state.garden")
       router-link(v-if="state.garden.node_id !== nodeId" :to="`/world/nodes/${state.garden.node_id}#garden`") Открыть свой огород
+      strong(v-if="atlasBedId && following") Следующая для покупки — грядка №{{ following.ordinal }}.
       p Открыто {{ state.garden.unlocked }} из 10. Свободный бюджет огорода: #[world-credits(:value="state.garden.available_budget")] .
-      p Базовая цена грядки: #[world-credits(:value="state.garden.base_price")] . Условия приобретённого огорода сохраняются при изменении предложения поселения.
+      p(v-if="!atlasBedId") Базовая цена грядки: #[world-credits(:value="state.garden.base_price")] . Условия приобретённого огорода сохраняются при изменении предложения поселения.
       section.garden-unlock(v-if="state.can_expand" aria-label="Открыть закрытые грядки")
-        h3 Открыть закрытые грядки
-        p Грядки открываются по порядку. Выберите количество и нажмите «Открыть». Оплата — из бюджета огорода; если денег не хватает, разрешите пополнение с личного баланса.
+        h3(v-if="!atlasBedId") Открыть закрытые грядки
+        p(v-if="!atlasBedId") Грядки открываются по порядку. Выберите количество и нажмите «Открыть». Оплата — из бюджета огорода; если денег не хватает, разрешите пополнение с личного баланса.
+        p(v-if="atlasBedId") Покупка по порядку из бюджета огорода. При открытии от трёх грядок действует скидка 5%.
         label Количество следующих грядок
           n-input-number(v-model:value="quantity" :min="1" :max="10 - state.garden.unlocked" :precision="0" :disabled="locked")
         world-payment-sources(v-model:checked="topUp" :price="expansionPrice" :available="state.garden?.available_budget" :disabled="locked")
         n-alert(closable v-if="needsTopUp && !topUp" type="warning")
           p В бюджете огорода недостаточно средств. Пополните его или включите пополнение с личного баланса выше.
-          router-link(:to="`/world/nodes/${nodeId}#finance`") Пополнить бюджет огорода →
+          template(v-if="!atlasBedId")
+            router-link(:to="`/world/nodes/${nodeId}#finance`") Пополнить бюджет огорода →
         n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="locked || calculating || !expansionPrice || (needsTopUp && !topUp)" @click="preview('expand')") Открыть {{ quantity }}#[world-credits(:value="expansionPrice ?? '0'" cost)]
       p(v-else-if="state.garden.unlocked === 10") Все грядки открыты. Повторно оплачивать их не нужно.
       p(v-else-if="state.garden.node_id === nodeId") Открытие грядок сейчас недоступно. Обновите огород, чтобы проверить доступность.
-      ol.garden-beds
+      ol.garden-beds(v-if="!atlasBedId")
         li(v-for="bed in state.garden.beds" :key="bed.node_id" :class="{ 'garden-locked': !bed.unlocked }")
           font-awesome-icon(:icon="bed.unlocked ? 'seedling' : 'lock'" aria-hidden="true")
           router-link(:to="`/world/nodes/${bed.node_id}#cultivation`") Грядка {{ bed.ordinal }}
@@ -136,4 +154,8 @@ section.world-garden#garden(v-if="!existingOnly || state?.garden || loading || e
 .garden-locked { color: var(--text-muted); }
 .garden-unlock { display: grid; gap: .75rem; padding: 1rem; border: 1px solid var(--border); border-radius: .4rem; }
 label { display: grid; gap: .3rem; margin-block: .75rem; max-width: 32rem; }
+.compact, .compact .garden-unlock { min-width: 0; gap: .55rem; }
+.compact .garden-unlock { padding: 0; border: 0; }
+.compact p, .compact label { margin: 0; font-size: .9rem; }
+.compact .garden-unlock :deep(button.n-button--primary-type) { min-height: 44px; }
 </style>

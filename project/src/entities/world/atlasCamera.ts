@@ -4,7 +4,7 @@ export interface AtlasCamera { x: number; y: number; zoom: number }
 export function decodeCamera(value: unknown): AtlasCamera | undefined {
   if (typeof value !== 'string' || value.length > 56 || !/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,\d+(?:\.\d+)?$/.test(value)) return;
   const [x, y, zoom] = value.split(',').map(Number);
-  if (Math.max(Math.abs(x), Math.abs(y)) > 1_000_000 || zoom < .05 || zoom > 25) return;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 1_000_000 || zoom < .05 || zoom > 50) return;
   return { x, y, zoom };
 }
 

@@ -166,7 +166,8 @@ const cellLabel = computed(() => {
   const { x, y } = tile ? localPoint(tile, p) : p;
   return x + ', ' + y;
 });
-const home = computed(() => props.tiles?.find(t => t.node.id === props.node.id)?.bounds ?? props.bounds);
+const homeTile = computed(() => props.tiles?.find(t => t.node.id === props.node.id));
+const home = computed(() => homeTile.value?.bounds ?? props.bounds);
 const origin = computed(() => plotCenter(scene.value.grid, { x: home.value.x + Math.floor(home.value.width / 2), y: home.value.y + Math.floor(home.value.height / 2) }));
 const target = computed(() => point.value ? plotCenter(scene.value.grid, point.value)
   : props.overview ? origin.value
@@ -184,11 +185,19 @@ function frameAt(pivot?: MapPoint, camera?: AtlasCamera) {
 }
 function readCamera(): AtlasCamera | undefined {
   if (!pan.value) return;
-  const factor = currentFactor.value;
+  // The URL always addresses the actual map. A survey changes only its zoom.
+  const survey = homeTile.value?.survey;
+  const factor = currentFactor.value / 5 ** (survey?.path.length ?? 0);
+  const centre = survey ? plotCenter(scene.value.grid, survey.source.offset) : origin.value;
   const v = layerView(pan.value.currentView(), factor);
   if (!(v.width && v.height)) return;
-  return { x: v.x + v.width / 2 - origin.value.x, y: v.y + v.height / 2 - origin.value.y,
+  return { x: v.x + v.width / 2 - centre.x, y: v.y + v.height / 2 - centre.y,
     zoom: pan.value.currentZoom() / factor };
+}
+function zoomCell(point: MapPoint) {
+  if (!props.space) return;
+  const pixel = inLayer(plotCenter(scene.value.grid, point), 1 / currentFactor.value);
+  pan.value?.frameAt(pixel, { x: .5, y: .5 }, 5 * currentFactor.value, true);
 }
 function recenter() {
   const tile = point.value && props.tiles && tileAt(props.tiles, point.value);
@@ -201,7 +210,7 @@ function markerVisible(id: number) {
   return visibleMarkers(scene.value.markers, view).some(m => m.nodes.some(n => n.id === id));
 }
 defineExpose({
-  locate, frameAt, markerVisible, readCamera,
+  locate, zoomCell, frameAt, markerVisible, readCamera,
   toolStart: (e: PointerEvent) => pan.value?.toolStart(e),
   toolEnd: (e: PointerEvent) => pan.value?.toolEnd(e),
   toolClick: (e: MouseEvent) => pan.value?.click(e),

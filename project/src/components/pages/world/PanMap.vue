@@ -164,10 +164,10 @@ onScopeDispose(() => {
 watch([() => props.area.width, () => props.area.height], () => { if (!props.space) center(); });
 // Position a new level at the pointer that selected it. Changing the level
 // is a camera operation and must not trigger another magnification event.
-function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }, magnification = 1) {
+function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }, magnification = 1, follow = false) {
   stopZoom();
-  pivotPoint = undefined;
-  track = false;
+  pivotPoint = follow ? pivot : undefined;
+  track = follow;
   suppressTail = !props.space && wheelTimer !== undefined;
   clearTimeout(wheelTimer);
   wheelTimer = undefined;

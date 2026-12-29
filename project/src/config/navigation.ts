@@ -1,4 +1,4 @@
-const world = { to: '/world', title: 'Мир', icon: 'mountain', account: true };
+const world = { to: '/world/camp', title: 'Мир', icon: 'mountain', account: true };
 const users = { to: '/users', title: 'Участники', icon: 'users' };
 const statistics = { to: '/statistic', title: 'Статистика', icon: 'trophy' };
 
@@ -26,11 +26,12 @@ export function activeMobileTab(path: string, signedIn: boolean): string | undef
   if (tabs.some(tab => tab.to === path)) return path;
   if (!signedIn) return;
   if (path === '/world/workspace' || path.startsWith('/world/workspace/')) return craft.to;
-  if (path.startsWith(world.to + '/')) return world.to;
+  if (path === '/world' || path.startsWith('/world/')) return world.to;
 }
 
 /** Match path segments, preferring a more specific section (e.g. referrals over members). */
 export function activeNavigation(path: string): string | undefined {
+  if (path === '/world' || path.startsWith('/world/')) return world.to;
   return navigation.filter(link => path === link.to || path.startsWith(`${link.to}/`))
     .sort((a, b) => b.to.length - a.to.length)[0]?.to;
 }

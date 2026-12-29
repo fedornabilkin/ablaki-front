@@ -63,11 +63,11 @@ describe('terrain in the atlas', () => {
     expect(edgeShift(a, { ...adjacent, material: 0 })).toBe(0);
   });
 
-  it('keeps shadows in purchase order and covers only empty country, region and city slots', () => {
+  it('keeps wild terrain in daylight and covers only empty country, region and city slots', () => {
     const shade = (state?: 'open' | 'discovered') => landscapeCell(buildMapScene([], state ? [{ ...origin, state }] : [], bounds).grid,
       [], camp, origin, 4, false).light;
     expect(shade('open')).toBeGreaterThan(shade('discovered'));
-    expect(shade('discovered')).toBeGreaterThan(shade());
+    expect(shade()).toBe(1);
     const veil = (depth: number, occupied = false) => landscapeCell(grid, [], camp, origin, depth, occupied).veil;
     expect([0, 1, 2, 3, 4].map(d => veil(d))).toEqual([8, 9, 11, undefined, undefined]);
     expect(veil(1, true)).toBeUndefined();

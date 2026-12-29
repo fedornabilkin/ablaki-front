@@ -37,7 +37,7 @@ function artLevel(node: WorldNode) {
 }
 
 export function landscapeLayer(tiles: AtlasTile[] | undefined, depth?: number, node?: WorldNode) {
-  const levels = tiles?.length ? tiles.map(t => artLevel(t.node)) : [depth ?? (node ? artLevel(node) : 4)];
+  const levels = tiles?.length ? tiles.map(t => t.survey ? t.survey.level - 1 : artLevel(t.node)) : [depth ?? (node ? artLevel(node) : 4)];
   const sky = levels.some(l => l <= 2), plants = levels.some(l => l >= 3 && l <= 5);
   // A gap between incompatible branches has no known type. Paint just the ground.
   const gap = levels.every(l => l === levels[0]) ? levels[0] : 6;
@@ -53,7 +53,7 @@ export function landscapeCell(grid: PlotGrid, tiles: AtlasTile[] | undefined, pa
   const state = plotState(grid, point);
   const local = tile ? localPoint(tile, point) : point;
   const seed = variation(local.x, local.y, tile ? node.id : node.root_id);
-  const level = tile ? artLevel(node) : gapLevel ?? artLevel(parent);
+  const level = tile?.survey ? tile.survey.level - 1 : tile ? artLevel(node) : gapLevel ?? artLevel(parent);
   const city = level === 3;
   const terrain = tile?.map.terrain;
   const veil = occupied || state === 'discovered' ? undefined : veilByLevel[level];
@@ -66,7 +66,7 @@ export function landscapeCell(grid: PlotGrid, tiles: AtlasTile[] | undefined, pa
   const surveyed = terrain?.survey.find(([x, y]) => x === local.x && y === local.y)?.[2];
   const interior = level >= 5;
   const shade = state === 'open' || occupied ? 1 : state === 'discovered' ? .81 : interior ? .62 : .45;
-  const light = veil === 8 ? .18 : veil !== undefined ? .5 : !state ? (interior ? .57 : .43) : city && shade < .7 ? .65 : shade;
+  const light = veil === 8 ? .18 : veil !== undefined ? .5 : level >= 4 && (!state || state === 'closed') ? 1 : !state ? (interior ? .57 : .43) : city && shade < .7 ? .65 : shade;
   return { level, material, light, state, surveyed, owner: tile && campsite(node) ? node.id : undefined, veil, seed, occupied, city };
 }
 
@@ -104,6 +104,8 @@ export function inheritedGround(geography: AtlasTile[] | undefined, depth?: numb
 export type Foliage = 'none' | 'small' | 'sparse' | 'wild';
 export function foliage(a: LandCell, depth: number): Foliage {
   if (a.occupied || a.veil !== undefined || depth >= 6) return 'none';
-  if (depth === 5) return 'small';
+  // A gap alongside an interior has no region in the scene grid. Continue
+  // the wild cover of its unsurveyed 5×5 parent, never inside a known map.
+  if (depth === 5) return a.state ? 'small' : 'wild';
   return depth === 4 && (!a.state || a.state === 'closed') ? 'wild' : 'sparse';
 }
