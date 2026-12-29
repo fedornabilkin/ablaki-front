@@ -248,11 +248,9 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           archive="frontend-$SOURCE_SHA.tar.gz"
           (cd release && sha256sum -c "$archive.sha256")
-          if [[ "$DEPLOY_TARGET" = test ]]; then
-            mkdir -p release/dist
-            tar -C release/dist -xzf "release/$archive"
-            (cd release/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "../$archive.files.sha256")
-          fi
+          mkdir -p release/dist
+          tar -C release/dist -xzf "release/$archive"
+          (cd release/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "../$archive.files.sha256")
           cp deploy/frontend-deploy.sh release/
 
       - name: Validate environment isolation and fixed paths
@@ -317,7 +315,7 @@ jobs:
                 "tar -xf - -C '$remote_dir'"
           else
             ssh "${options[@]}" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$remote_dir'"
-            scp "${options[@]}" -P "$DEPLOY_PORT" "release/$archive" "release/$archive.sha256" release/frontend-deploy.sh "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
+            scp "${options[@]}" -P "$DEPLOY_PORT" "release/$archive" "release/$archive.sha256" "release/$archive.files.sha256" release/frontend-deploy.sh "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
           fi
       - name: Confirm the paired API before switching the site
         if: needs.frontend.outputs.required_backend != ''

@@ -133,11 +133,9 @@ if tar -tzf "$archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
   die 'Archive contains an unsafe path'
 fi
 
-# Check the test archive itself before populating or reusing a SHA directory.
-if [[ "$target" = test ]]; then
-  packaged_sha=$(tar -xOzf "$archive" ./deploy-version.txt)
-  [[ "$packaged_sha" = "$sha" ]] || die 'Test archive version does not match commit SHA'
-fi
+# Check the archive itself before populating or reusing a SHA directory.
+packaged_sha=$(tar -xOzf "$archive" ./deploy-version.txt)
+[[ "$packaged_sha" = "$sha" ]] || die 'Release archive version does not match commit SHA'
 
 release="$deploy_root/releases/$sha"
 ready_marker="$deploy_root/releases/$sha.ready"
@@ -176,45 +174,43 @@ else
   die 'Current release marker is not a regular file'
 fi
 
-# Only the test staging workflow supplies a checked CI manifest. Preserve two
+# Both deployment targets supply a checked CI manifest. Preserve two
 # successful generations while the incoming one is being checked, even when
 # health fails or the current SHA is deployed twice. Follow one link only.
 reserve=''
 older=''
 hashed_asset='^[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$'
-if [[ "$target" = test ]]; then
-  [[ ! -L "$state_dir" && ! -L "$current_marker" && ! -L "$web_root/assets" ]] || die 'Unsafe test state'
-  if [[ -n "${previous_sha:-}" ]]; then
-    [[ "$(cat "$web_root/deploy-version.txt")" = "$previous_sha" ]] || die 'Active test marker mismatch'
-    if [[ -f "$previous_release.previous" ]]; then
-      [[ ! -L "$previous_release.previous" ]] || die 'Invalid test reserve'
-      older=$(cat "$previous_release.previous")
-      [[ "$older" =~ ^[0-9a-f]{40}$ ]] || die 'Invalid test reserve'
-      reserve="$state_dir/$older"
-    fi
+[[ ! -L "$state_dir" && ! -L "$current_marker" && ! -L "$web_root/assets" ]] || die 'Unsafe release state'
+if [[ -n "${previous_sha:-}" ]]; then
+  [[ "$(cat "$web_root/deploy-version.txt")" = "$previous_sha" ]] || die 'Active release marker mismatch'
+  if [[ -f "$previous_release.previous" ]]; then
+    [[ ! -L "$previous_release.previous" ]] || die 'Invalid release reserve'
+    older=$(cat "$previous_release.previous")
+    [[ "$older" =~ ^[0-9a-f]{40}$ ]] || die 'Invalid release reserve'
+    reserve="$state_dir/$older"
   fi
-  for stored in "$sha" "${previous_sha:-}" "${older:-}"; do
-    [[ -n "$stored" ]] || continue
-    dir="$state_dir/$stored"
-    [[ -d "$dir" && ! -L "$dir" && ! -L "$dir/assets" && ! -L "$dir.ready" &&
-       "$(cat "$dir.ready")" = "$stored" && "$(cat "$dir/deploy-version.txt")" = "$stored" ]] ||
-      die 'Stored test release does not match its SHA'
-  done
-  # A repeated SHA must still match the files from this CI run.
-  [[ -f "$archive.files.sha256" && ! -L "$archive.files.sha256" ]] || die 'Missing test CI manifest'
-  (cd "$release"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) |
-    cmp -s - "$archive.files.sha256" || die 'Cached release differs from CI manifest'
-  # An automatic rollback must not replace a previously served hash either.
-  for file in "$release"/assets/* "$previous_release"/assets/*; do
-    name=${file##*/}
-    [[ "$name" =~ $hashed_asset ]] || continue
-    [[ -f "$file" && ! -L "$file" ]] || die 'Unsafe versioned asset'
-    live="$web_root/assets/$name"
-    if [[ -e "$live" || -L "$live" || "$file" = "$previous_release"/assets/* ]]; then
-      [[ -f "$live" && ! -L "$live" ]] && cmp -s "$file" "$live" || die 'Versioned asset collision'
-    fi
-  done
 fi
+for stored in "$sha" "${previous_sha:-}" "${older:-}"; do
+  [[ -n "$stored" ]] || continue
+  dir="$state_dir/$stored"
+  [[ -d "$dir" && ! -L "$dir" && ! -L "$dir/assets" && ! -L "$dir.ready" &&
+     "$(cat "$dir.ready")" = "$stored" && "$(cat "$dir/deploy-version.txt")" = "$stored" ]] ||
+    die 'Stored release does not match its SHA'
+done
+# A repeated SHA must still match the files from this CI run.
+[[ -f "$archive.files.sha256" && ! -L "$archive.files.sha256" ]] || die 'Missing CI manifest'
+(cd "$release"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) |
+  cmp -s - "$archive.files.sha256" || die 'Cached release differs from CI manifest'
+# An automatic rollback must not replace a previously served hash either.
+for file in "$release"/assets/* "$previous_release"/assets/*; do
+  name=${file##*/}
+  [[ "$name" =~ $hashed_asset ]] || continue
+  [[ -f "$file" && ! -L "$file" ]] || die 'Unsafe versioned asset'
+  live="$web_root/assets/$name"
+  if [[ -e "$live" || -L "$live" || "$file" = "$previous_release"/assets/* ]]; then
+    [[ -f "$live" && ! -L "$live" ]] && cmp -s "$file" "$live" || die 'Versioned asset collision'
+  fi
+done
 
 publish_release() {
   local source_dir="$1" file name
@@ -223,31 +219,21 @@ publish_release() {
   if [[ -d "$source_dir/assets" ]]; then
     rsync --archive --checksum --delay-updates "$source_dir/assets" "$web_root/" || return 1
   fi
-  if [[ "$target" != test && "$source_dir" = "$release" && -n "${previous_sha:-}" ]]; then
-    for file in "$previous_release"/assets/*; do
+  # Protect only versioned files from the other side and the prior good release.
+  # Leave HTML, version markers and arbitrary loose files out of this reserve.
+  local other="$previous_release" keep
+  if [[ "$source_dir" != "$release" ]]; then other="$release"; fi
+  for keep in "$other" "$reserve"; do
+    [[ -n "$keep" && "$keep" != "$source_dir" ]] || continue
+    for file in "$keep"/assets/*; do
       name=${file##*/}
-      if [[ -f "$file" && ! -L "$file" && "$name" =~ ^[A-Za-z0-9._-]+\.(js|css)$ ]]; then
+      [[ -f "$file" && ! -L "$file" ]] || continue
+      if [[ "$name" =~ $hashed_asset ]] ||
+         [[ -n "${previous_sha:-}" && "$keep" = "$previous_release" && "$name" =~ ^[A-Za-z0-9._-]+\.(js|css)$ ]]; then
         filters+=("--filter=protect /assets/$name")
       fi
     done
-  fi
-  if [[ "$target" = test ]]; then
-    # Protect only versioned files from the other side and the prior good release.
-    # Leave HTML, version markers and arbitrary loose files out of this reserve.
-    local other="$previous_release" keep
-    if [[ "$source_dir" != "$release" ]]; then other="$release"; fi
-    for keep in "$other" "$reserve"; do
-      [[ -n "$keep" && "$keep" != "$source_dir" ]] || continue
-      for file in "$keep"/assets/*; do
-        name=${file##*/}
-        [[ -f "$file" && ! -L "$file" ]] || continue
-        if [[ "$name" =~ $hashed_asset ]] ||
-           [[ -n "${previous_sha:-}" && "$keep" = "$previous_release" && "$name" =~ ^[A-Za-z0-9._-]+\.(js|css)$ ]]; then
-          filters+=("--filter=protect /assets/$name")
-        fi
-      done
-    done
-  fi
+  done
   rsync \
     --archive \
     --checksum \
@@ -347,8 +333,8 @@ if images:
 PYHTTP
 fi
 
-if [[ "$target" = test && -n "${previous_sha:-}" && "$previous_sha" != "$sha" ]]; then
-  [[ ! -L "$release.previous.tmp" && ! -L "$release.previous" ]] || die 'Unsafe test reserve'
+if [[ -n "${previous_sha:-}" && "$previous_sha" != "$sha" ]]; then
+  [[ ! -L "$release.previous.tmp" && ! -L "$release.previous" ]] || die 'Unsafe release reserve'
   printf '%s\n' "$previous_sha" > "$release.previous.tmp"
   mv -f "$release.previous.tmp" "$release.previous"
 fi
