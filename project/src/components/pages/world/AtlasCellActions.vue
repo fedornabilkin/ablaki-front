@@ -3,7 +3,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import type { WorldMapData, WorldQuote } from '@/entities/world/types';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { territoryOffer, childGrid, cellStatus, explorationHint } from '@/entities/world/cellSurvey';
-import { requiredExplorerLevel, quotedCellPrice } from '@/entities/world/mapSelection';
+import { requiredExplorerLevel } from '@/entities/world/mapSelection';
 import { creditAmount, formatExactCredits } from '@/entities/world/credits';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import { loadExplorer, previewProfession, previewMapCells, worldError, type MapCellInput } from '@/services/api/world';
@@ -28,7 +28,7 @@ const canEnter = computed(() => !!next.value);
 const purchase = shallowRef<{ quote: WorldQuote; input: MapCellInput; price: string; charge: string }>();
 const offer = computed(() => target.value && territoryOffer(props.map, path.value, target.value));
 const incomplete = computed(() => (offer.value?.known ?? 25) < 25);
-const displayed = computed(() => purchase.value?.price ?? offer.value?.price ?? (target.value && quotedCellPrice(props.map, target.value)));
+const displayed = computed(() => purchase.value?.price ?? offer.value?.price);
 const submitted = ref(false);
 const busy = computed(() => submitted.value || props.disabled || professionPending.value || !!progress.value || props.command.busy.value || !!props.command.pending.value);
 const explorer = shallowRef<Awaited<ReturnType<typeof loadExplorer>>>();
@@ -127,11 +127,11 @@ async function pay(input: MapCellInput, quote: WorldQuote, turn: number) {
   }
 }
 const action = computed(() => {
-  if (!props.map.exploration?.allowed) return;
+  if (!props.map.can_expand || !props.map.exploration?.allowed) return;
   if (state.value === 'closed' && !hint.value) return {
     label: elixir.value ? 'Исследовать · 1 эликсир' : 'Исследовать', icon: 'search', run: () => request('explore'),
   };
-  if (state.value === 'discovered' && !incomplete.value) return {
+  if (state.value === 'discovered' && level.value !== 7 && !incomplete.value) return {
     label: !displayed.value || (personal.value && !purchase.value) ? 'Уточнить стоимость' : 'Приобрести за ' + formatExactCredits(displayed.value) + ' Cr',
     icon: 'coins', run: () => request('buy'),
   };
@@ -161,7 +161,7 @@ defineExpose({ action, busy, progress, canEnter });
       template(v-else)
         p(v-if="explorer") Выберите профессию, чтобы получать опыт за исследования и открывать дальние клетки без эликсира.
         button(type="button" :disabled="busy" @click="profession") {{ explorer ? 'Стать исследователем' : 'Профессия «Исследователь»' }}
-  template(v-else-if="state === 'discovered'")
+  template(v-else-if="state === 'discovered' && level !== 7 && map.can_expand && map.exploration?.allowed")
     p(v-if="incomplete") Исследовано {{ offer?.known }} из 25. Приблизьте участок для покупки по одной клетке или исследуйте все для покупки целиком.
     p(v-else-if="offer?.known === 25") Все клетки исследованы. Покупка откроет весь оставшийся участок.
     p(v-if="level === 6") Внутри откроются 25 клеток без доплаты.

@@ -20,7 +20,7 @@ const next = { x: 2, y: 0 };
 function fixture(): WorldMapData {
   return { node_id: 17, pricing: { single_prices: [{ ring: 2, price: '3.0000' }] } as WorldMapData['pricing'], cells: [{ ...point, state: 'open' }], items: [], can_expand: true, exploration: {
     level: 2, max_level_per_node: 3, allowed: true, reason: '', elixir_quantity: 0,
-    survey: parseCellSurvey({ level: 5, maps: [{ ...point, grid: '0000000000222000000000000', below: [] }],
+    survey: parseCellSurvey({ level: 5, maps: [{ ...point, grid: '0000000000222000000000000', below: [], offer: { known: 3, remaining: '66.0000', parts: Array(25).fill('3.0000') } }],
       blocked: [{ ...next, reason: 'Исследуйте средний ряд. Готово 3 из 5.' }] }),
   } };
 }
@@ -160,6 +160,7 @@ it('checks explorer progress on demand, leaving enrolment and level-up as separa
 
 it('stops at a changed price and ignores duplicate taps on the accepted quote', async () => {
   const v = view(next);
+  delete v.map.value.exploration!.survey; // Pre-survey map with a server ring price.
   v.map.value.cells = [{ ...next, state: 'discovered' }];
   await flushView();
   const input = { cells: [next], use_elixir: false, top_up: false };
