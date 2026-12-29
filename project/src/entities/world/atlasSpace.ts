@@ -24,13 +24,28 @@ export interface AtlasLevel {
 }
 export interface CameraFrame { view: View; zoom: number; pivot?: MapPoint; track: boolean }
 export interface Address { depth: number; x: number; y: number }
+// The country template may start off-centre to keep the regional distances.
+// Centre only its rendered block. API coordinates, bounds and actions stay local.
+export function atlasGrid(node: WorldNode, bounds = node.map) {
+  if (!bounds || !node.map || bounds.x !== node.map.x || bounds.y !== node.map.y ||
+    bounds.width !== node.map.width || bounds.height !== node.map.height) return false;
+  return standard(bounds) || (node.type === 'COUNTRY' && bounds.width === 5 && bounds.height === 5 &&
+    [bounds.x, bounds.y].every(n => Number.isInteger(n) && n >= -4 && n <= 0));
+}
+
+function originShift(node: WorldNode) {
+  const b = node.map;
+  return node.type === 'COUNTRY' && b ? { x: b.x + 2, y: b.y + 2 } : { x: 0, y: 0 };
+}
+
 // Logical atlas coordinates, independent of the physical distance and travel API.
 // Every parent cell is a 5 × 5 block whose centre is at 5 * parent.
 export function address(path: WorldNode[]): Address {
   let x = 0, y = 0;
   for (let i = 1; i < path.length; ++i) {
-    x = x * 5 + path[i].coordinates.x * 5;
-    y = y * 5 + path[i].coordinates.y * 5;
+    const shift = originShift(path[i - 1]);
+    x = (x + path[i].coordinates.x - shift.x) * 5;
+    y = (y + path[i].coordinates.y - shift.y) * 5;
   }
   return { depth: path.length - 1, x, y };
 }
@@ -41,7 +56,9 @@ export function levelBounds(root: WorldNode, depth: number): MapBounds {
 }
 
 export function placeTile(tile: AtlasTile) {
-  const { x, y } = address(tile.page.navigation!.breadcrumbs);
+  const centre = address(tile.page.navigation!.breadcrumbs);
+  const shift = originShift(tile.node);
+  const x = centre.x - shift.x, y = centre.y - shift.y;
   return { ...tile, offset: { x, y }, bounds: { ...tile.bounds, x: x + tile.bounds.x, y: y + tile.bounds.y } };
 }
 
@@ -64,7 +81,7 @@ export function atPivot(view: View, pivot = { x: .5, y: .5 }) {
 export function atlasSpace(path: WorldNode[]): AtlasSpace | undefined {
   const root = path[0], entry = path.length - 1;
   if (root?.type !== 'WORLD' || !root.map || entry > 9 || path.some((n, i) => i > 0 &&
-    (n.parent_id !== path[i - 1].id || n.root_id !== root.id || !standard(n.map)
+    (n.parent_id !== path[i - 1].id || n.root_id !== root.id || !atlasGrid(n)
       || !withinMap(n.coordinates, path[i - 1].map!) || !single(n)))) return;
   // World → country → region → settlement → campsite → building → interior.
   const last = Math.max(entry, 6);
@@ -129,7 +146,7 @@ export function childAt(parent: AtlasTile, target: Address) {
   const hits = parent.map.items.filter(n => n.status !== 'archived' && occupiesCell(n, { x, y }));
   if (hits.length !== 1) return;
   const child = hits[0];
-  if (child.parent_id !== parent.node.id || child.root_id !== parent.node.root_id || !standard(child.map)
+  if (child.parent_id !== parent.node.id || child.root_id !== parent.node.root_id || !atlasGrid(child)
     || !single(child) || !accessible(child) || child.status !== 'active') return;
   if (parent.map.equipment_cells?.some(p => p.x === x && p.y === y)) return;
   return child;

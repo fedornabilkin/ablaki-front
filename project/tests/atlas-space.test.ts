@@ -292,12 +292,14 @@ describe('zoom from a mixed world to a campsite', () => {
   const legacy = [root, area, town, node(14, 'PLOT', town.id, 1)];
   const children = [country, area];
 
-  it.each([home, legacy].map(path => ({ path, first: path[1].type })))('waits for each map via $first and reuses it on return', ({ path }) => {
+  const shifted = [root, { ...country, map: { ...map, x: -4, y: 0 } },
+    { ...region, coordinates: { x: -4, y: 4 } }, city, west];
+  it.each([home, legacy, shifted].map(path => ({ path, first: path[1].type + '/' + path[1].map!.x })))('waits for each map via $first and reuses it on return', ({ path }) => {
     const pending = new Map<number, (page?: WorldScreen) => void>();
     const focus = vi.fn();
     const read = vi.fn((id: number, done: (page?: WorldScreen) => void) => pending.set(id, done));
     const camera = useAtlasSpace(read, focus);
-    camera.start(tile([root], children));
+    camera.start(tile([root], path === shifted ? [shifted[1], area] : children));
     const end = address(path);
     const view = viewAt({ x: end.x / 5 ** end.depth, y: end.y / 5 ** end.depth });
     const pivot = { x: .5, y: .5 };
@@ -578,5 +580,37 @@ describe('navigation from real parent maps', () => {
     nextCamera.camera.reset();
     nextCamera.reply(next.id, tile([...branch, next]).page);
     expect(nextCamera.camera.levels.value).toEqual([]);
+  });
+});
+
+describe('country maps with a common shifted origin', () => {
+  it('joins neighbours and preserves every server cell in a round trip', () => {
+    for (let x = -4; x <= 0; x++) for (let y = -4; y <= 0; y++) {
+      const first = { ...country, map: { ...map, x, y } };
+      const second = { ...first, id: 82, coordinates: { x: 0, y: 1 } };
+      const start = [root, first];
+      const next = placeTile(tile([root, second]));
+      expect(atlasSpace(start)).toBeDefined();
+      const slots = placeTile(tile(start));
+      expect(childAt(placeTile(tile([root], [first])), address(start))).toBe(first);
+      expect(sharedEdge(slots, next)).toHaveLength(2);
+      for (let i = 0; i < 25; ++i) {
+        const p = { x: x + i % 5, y: y + Math.floor(i / 5) };
+        const item = { ...region, coordinates: p };
+        const tileA = placeTile(tile(start, [item]));
+        const where = scenePoint(tileA, p);
+        const child = address([...start, item]);
+        expect(childAt(tileA, child)).toBe(item);
+        expect(above(child)).toEqual(address(start));
+        expect(localPoint(tileA, where)).toEqual(p);
+        expect(drawAtlas([tileA], levelBounds(root, 1)).items[0].coordinates).toEqual(where);
+        expect({ x: child.x / 5, y: child.y / 5 }).toEqual(where);
+        expect(tileAt([tileA, next], where)?.node.id).toBe(first.id);
+      }
+    }
+  });
+  it('keeps invalid grids and shifted non-country maps outside the continuous layer', () => {
+    for (const x of [-5, -2.5, 1]) expect(atlasSpace([root, { ...country, map: { ...map, x } }])).toBeUndefined();
+    expect(atlasSpace([root, country, { ...region, map: { ...map, x: 0 } }])).toBeUndefined();
   });
 });

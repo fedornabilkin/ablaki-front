@@ -2,11 +2,11 @@ import { computed, shallowRef } from 'vue';
 import type { WorldNode, WorldScreen } from '@/entities/world/types';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { withinMap } from '@/entities/world/mapSelection';
-import { atlasTile, campsite, drawAtlas, standard, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import { atlasTile, campsite, drawAtlas, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { surveyTile } from '@/entities/world/cellSurvey';
 import { accessible } from '@/entities/world/mapZoom';
 import {
-  above, address, addressKey, atlasSpace, atPivot, blend, childAt, layerView, levelBounds, placeTile, tileAddress, visibleBlocks,
+  above, address, addressKey, atlasGrid, atlasSpace, atPivot, blend, childAt, layerView, levelBounds, placeTile, tileAddress, visibleBlocks,
   type Address, type AtlasLevel, type AtlasSpace, type CameraFrame,
 } from '@/entities/world/atlasSpace';
 
@@ -88,7 +88,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     reset();
     const path = tile.page.navigation!.breadcrumbs;
     const world = atlasSpace(path);
-    if (!world || path.at(-1)?.id !== tile.node.id || (world.entry && !standard(tile.bounds))) return tile;
+    if (!world || path.at(-1)?.id !== tile.node.id || (world.entry && !atlasGrid(tile.node, tile.bounds))) return tile;
     space.value = world;
     depth.value = world.entry;
     anchor = tile.node.id;
@@ -238,7 +238,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
         const tile = page && atlasTile(page);
         const path = page?.navigation?.breadcrumbs;
         if (tile && accessible(tile.node) && path && path.at(-1)?.id === node.id && tile.node.id === node.id && tile.node.root_id === world.root.id
-          && tile.node.type === node.type && (path.length === 1 || standard(tile.bounds))
+          && tile.node.type === node.type && (path.length === 1 || atlasGrid(tile.node, tile.bounds))
           && tile.node.parent_id === node.parent_id && tile.node.status === node.status
           && path[0].id === world.root.id && atlasSpace(path) && addressKey(address(path)) === key) {
           pages.set(key, placeTile(tile));
