@@ -20,6 +20,15 @@ export const tabLabels: Record<NodeTab, string> = {
   map: 'Карта', workshop: 'Вещи и крафт', finance: 'Бюджет',
 };
 
+/** An explicit finance decision wins over storage and administration. Old cards only carried storage. */
+export function canViewBudget(node: WorldNode): boolean {
+  if (node.has_finances === false || node.owner?.has_finances === false
+    || node.owned_by_me === false || node.owner?.owned_by_me === false) return false;
+  const finance = node.actions?.find(action => action.code === 'finance');
+  if (finance) return finance.allowed && node.owned_by_me === true;
+  return node.owned_by_me ?? node.permissions?.storage ?? false;
+}
+
 export function nodeFeatures(node: WorldNode, capabilities: WorldCapabilities | null): NodeFeatureSet {
   const active = node.status === 'active';
   const extensions = new Set(node.extensions ?? []);
@@ -29,7 +38,7 @@ export function nodeFeatures(node: WorldNode, capabilities: WorldCapabilities | 
     manufacturing: active && Boolean(capabilities?.storage_v2) && (storage || extensions.has('public_workspace')),
     nights: active && storage && extensions.has('nights'),
     housing: active && storage && extensions.has('housing'),
-    finance: node.has_finances !== false && node.permissions.storage,
+    finance: canViewBudget(node),
     cultivation: active && Boolean(capabilities?.storage_v2) && extensions.has('cultivation'),
   };
 }

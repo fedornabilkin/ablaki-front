@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canViewBudget } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
 import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
@@ -617,7 +618,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
         header.toolbar
           .facts
             template(v-if="!gap && owner")
-              .budget(v-if="node.has_finances !== false && node.permissions?.storage && (node.permissions.manage || node.permissions.administer)")
+              .budget(v-if="canViewBudget(node)")
                 world-hero-finances(:node="node" :owner="owner" :session="session" :revision="node.revision")
               button.occupants(v-if="count !== undefined" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" @click="people = true")
                 font-awesome-icon(icon="users" aria-hidden="true")

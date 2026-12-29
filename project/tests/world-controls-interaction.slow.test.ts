@@ -1693,6 +1693,28 @@ describe('settlement reserve follow-up controls', () => {
     expect(link.props.to).toEqual({ path: '/world/nodes/4', query: { region: 'north' }, hash: '#finance' });
     expect(viewText(link)).toContain('0'); expect(viewText(link)).not.toContain('Бюджет');
   });
+  it('drops the budget link and late balance on finance denial without needing a new revision', async () => {
+    const allowed = ref(true);
+    let resolve!: (response: unknown) => void;
+    mocks.nodeEconomy.mockResolvedValueOnce({ balances: { available: '9.0000' } })
+      .mockImplementationOnce(() => new Promise(done => { resolve = done; }))
+      .mockResolvedValueOnce({ balances: null, can_invest: true });
+    const revision = ref(1);
+    const view = mount(WorldHeroFinances, () => ({ node: { ...node, has_finances: true,
+      permissions: { storage: false, administer: false, manage: false },
+      actions: [{ code: 'finance', allowed: allowed.value, reasons: [] }] },
+      session: 1, revision: revision.value, owner: 1 }));
+    await flushView();
+    expect(viewText(view.root)).toContain('9');
+    revision.value++; await flushView();
+    allowed.value = false; await flushView();
+    resolve({ balances: { available: '99.0000' } }); await flushView();
+    expect(findView(view.root, n => n.tag === 'a')).toBeFalsy();
+    expect(mocks.nodeEconomy).toHaveBeenCalledTimes(2);
+    allowed.value = true; await flushView();
+    expect(findView(view.root, n => n.tag === 'a')).toBeFalsy();
+    expect(mocks.nodeEconomy).toHaveBeenCalledTimes(3);
+  });
   it('tops up from the right panel with an editable default purpose', async () => {
     mocks.nodeEconomy.mockResolvedValue({ unified: true, balances: { available: '2.0000', reserved: '0.0000' }, can_invest: true, can_grant: false, wallet_ready: true });
     mocks.runner.submitTransfer.mockResolvedValue({ changed_node_ids: [4] });
