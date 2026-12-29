@@ -131,6 +131,38 @@ describe('continuous settlement coordinates', () => {
 });
 
 describe('atlas reads', () => {
+  it('does not repeat a denied preload on the next gesture, but permits an explicit read', async () => {
+    const fetch = vi.fn(async () => screen(home)).mockRejectedValueOnce({ response: { status: 403 } });
+    const reads = atlasScreens(fetch);
+    const preload = () => new Promise<WorldScreen | undefined>(resolve => reads.preload(home.id, resolve));
+    await expect(preload()).resolves.toBeUndefined();
+    reads.preload(home.id);
+    await expect(preload()).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await expect(reads.read(home.id)).resolves.toEqual(screen(home));
+    await expect(preload()).resolves.toEqual(screen(home));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('expires denied preloads and ignores a late denial after invalidation', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const denied = { response: { status: 403 } };
+      const late = Promise.withResolvers<WorldScreen>();
+      const fetch = vi.fn(async () => screen(home)).mockRejectedValueOnce(denied).mockReturnValueOnce(late.promise);
+      const reads = atlasScreens(fetch);
+      const preload = () => new Promise<WorldScreen | undefined>(resolve => reads.preload(home.id, resolve));
+      await expect(preload()).resolves.toBeUndefined();
+      clock.mockReturnValue(16000);
+      const stale = preload();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      reads.invalidate(home.id);
+      await expect(preload()).resolves.toEqual(screen(home));
+      late.reject(denied);
+      await expect(stale).resolves.toBeUndefined();
+      await expect(preload()).resolves.toEqual(screen(home));
+      expect(fetch).toHaveBeenCalledTimes(3);
+    } finally { clock.mockRestore(); }
+  });
   it('limits background work to two, shares pending requests and skips queued work on navigation', async () => {
     const fetch = vi.fn(async (id: number) => screen(camp(id, 0, 0)));
     const reads = atlasScreens(fetch);
