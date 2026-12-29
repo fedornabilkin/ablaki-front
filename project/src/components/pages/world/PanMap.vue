@@ -273,7 +273,34 @@ function beginRange(e: PointerEvent) {
   selection = { start, rect, additive: e.ctrlKey || e.metaKey };
   if (!e.shiftKey) emit('preview', start, start);
 }
+// The toolbar overlays the map but is a sibling of the pointer surface.
+// A touch in each must not become either a drag or a button activation.
+let toolTouch: number | undefined;
+function cancelMixedTouch() {
+  cancelRange();
+  points.clear();
+  pinch = undefined;
+  pinchTarget = undefined;
+  blockClick = true;
+  if (dragging.value) {
+    dragging.value = false;
+    redraw();
+  }
+}
+function toolStart(e: PointerEvent) {
+  if (e.isPrimary) {
+    blockClick = false;
+    if (e.pointerType === 'touch') {
+      toolTouch = e.pointerId;
+      (e.target as Element).setPointerCapture(e.pointerId);
+    }
+  } else if (e.pointerType === 'touch' && points.size) cancelMixedTouch();
+}
+function toolEnd(e: PointerEvent) {
+  if (toolTouch === e.pointerId) toolTouch = undefined;
+}
 function start(e: PointerEvent) {
+  if (e.pointerType === 'touch' && !e.isPrimary && toolTouch !== undefined) return cancelMixedTouch();
   if (e.button !== 0 || points.size >= 2 || points.has(e.pointerId)) return;
   if (points.size ? e.pointerType !== 'touch' : !e.isPrimary) return;
   stopZoom();
@@ -335,12 +362,12 @@ function end(e: PointerEvent) {
 function preventFling(e: TouchEvent) {
   if (dragging.value && e.cancelable) e.preventDefault();
 }
+// Both contacts can produce a click. A new pointerdown enables taps again.
 function click(e: MouseEvent) {
   if (blockClick && e.detail !== 0) {
     e.preventDefault();
     e.stopPropagation();
   }
-  blockClick = false;
 }
 function keys(e: KeyboardEvent) {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -365,7 +392,7 @@ function keys(e: KeyboardEvent) {
   .map-plane(ref="plane" :style="planeStyle")
     slot(:view="layer.bounds" :scale="layer.scale")
   world-rim(v-if="space" ref="rim")
-.map-tools
+.map-tools(@pointerdown="toolStart" @pointerup="toolEnd" @pointercancel="toolEnd" @lostpointercapture="toolEnd" @click.capture="click")
   slot(name="navigation")
   .zoom(role="group" aria-label="Масштаб карты")
     button.sq(type="button" aria-label="Отдалить карту" title="Отдалить (−)" :disabled="displayedZoom <= minZoom" @click="stepZoom(-step)") −
