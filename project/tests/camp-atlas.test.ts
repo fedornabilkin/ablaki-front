@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { atlasBounds, atlasTile, boundaryLink, drawAtlas, localPoint, neighbours, scenePoint, sharedEdge, tileAt } from '../src/entities/world/campAtlas';
+import { campSigns, hasCentre, atlasBounds, atlasTile, boundaryLink, drawAtlas, localPoint, neighbours, scenePoint, sharedEdge, tileAt } from '../src/entities/world/campAtlas';
 import { buildMapScene, plotAt, plotCenter, plotPaths, plotState } from '../src/entities/world/mapScene';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 import { atlasScreens } from '../src/services/atlasScreens';
@@ -201,4 +201,27 @@ describe('atlas reads', () => {
       expect(fetch).toHaveBeenCalledTimes(4);
     } finally { clock.mockRestore(); }
   });
+});
+
+it.each([[1,0],[-1,0],[0,1],[0,-1]])('paints one public camp sign at the midpoint %i/%i', (x,y) => {
+  const campB = camp(82, home.coordinates.x + x, y);
+  const next = atlasTile(screen(campB), first, campB)!;
+  expect(campSigns([first, next, first])).toEqual([{ x:x*2.5, y:y*2.5, angle:x ? 1 : -1 }]);
+  expect(campSigns([first])).toEqual([]);
+  expect(campSigns([next, first])).toEqual(campSigns([first,next]));
+  next.node.actions = [{ code:'open', allowed:false }] as WorldNode['actions'];
+  expect(campSigns([first, next])).toEqual([]);
+});
+
+it('uses the original object for the centre and respects existing occupants and equipment', () => {
+  const house = { ...camp(28, 1, 0), type: 'BUILDING' as const, parent_id: home.id };
+  const page = screen(house);
+  page.navigation!.breadcrumbs = [city, home, house];
+  const tile = atlasTile(page)!;
+  expect(hasCentre(tile)).toBe(true);
+  tile.map.items.push({ ...house, id: 33, coordinates: { x: 0, y: 0 } });
+  expect(hasCentre(tile)).toBe(false);
+  tile.map.items = [];
+  tile.map.equipment_cells = [{ x:0, y:0 }] as typeof tile.map.equipment_cells;
+  expect(hasCentre(tile)).toBe(false);
 });
