@@ -286,6 +286,67 @@ describe('continuous camera', () => {
   });
 });
 
+describe('zoom from a mixed world to a campsite', () => {
+  const area = node(12, 'REGION', root.id, 1, -1);
+  const town = node(13, 'SETTLEMENT', area.id, -1, 1);
+  const legacy = [root, area, town, node(14, 'PLOT', town.id, 1)];
+  const children = [country, area];
+
+  it.each([home, legacy].map(path => ({ path, first: path[1].type })))('waits for each map via $first and reuses it on return', ({ path }) => {
+    const pending = new Map<number, (page?: WorldScreen) => void>();
+    const focus = vi.fn();
+    const read = vi.fn((id: number, done: (page?: WorldScreen) => void) => pending.set(id, done));
+    const camera = useAtlasSpace(read, focus);
+    camera.start(tile([root], children));
+    const end = address(path);
+    const view = viewAt({ x: end.x / 5 ** end.depth, y: end.y / 5 ** end.depth });
+    const pivot = { x: .5, y: .5 };
+    const zoomTo = (zoom: number) => {
+      camera.viewport({ view: zoomView(view, view, zoom, pivot, pivot, camera.space.value!.limit), zoom, track: true, pivot });
+    };
+    const check = (depth: number) => {
+      expect(camera.depth.value).toBe(depth);
+      expect(focus.mock.lastCall?.[0]?.node.id).toBe(path[depth].id);
+    };
+    for (let i = 1; i < path.length; i++) {
+      const scale = 5 ** i;
+      zoomTo(scale);
+      check(i - 1);
+      expect(blend(camera.space.value!, scale).mix).toBe(0);
+      // A small reversal while the request is pending still points at the same child.
+      zoomTo(scale * .9);
+      check(i - 1);
+      pending.get(path[i].id)!(tile(path.slice(0, i + 1), path.slice(i + 1, i + 2)).page);
+      check(i);
+    }
+    for (let i = end.depth - 1; i >= 0; i--) { zoomTo(5 ** i); check(i); }
+    for (let i = 1; i <= end.depth; i++) { zoomTo(5 ** i); check(i); }
+    const calls = read.mock.calls.map(([id]) => id);
+    expect(calls.filter(id => path.some(n => n.id === id))).toEqual(path.slice(1).map(n => n.id));
+    expect(new Set(calls).size).toBe(calls.length);
+  });
+
+  it.each([0, 1, 2])('does not enter or request an empty or locked area at depth %i', depth => {
+    const path = home.slice(0, depth + 1);
+    const locked = { ...home[depth + 1], actions: [{ code: 'open', allowed: false, reasons: [] }] };
+    const read = vi.fn(), focus = vi.fn();
+    const camera = useAtlasSpace(read, focus);
+    camera.start(tile(path, [locked]));
+    const offset = address(path);
+    for (const point of [locked.coordinates, { x: 2, y: -2 }]) {
+      const view = viewAt({ x: offset.x + point.x, y: offset.y + point.y });
+      const pivot = { x: .5, y: .5 };
+      for (const zoom of [2, 5, 3, 1]) {
+        camera.viewport({ view: zoomView(view, view, zoom, pivot, pivot, camera.space.value!.limit), zoom, track: true, pivot });
+        expect(camera.depth.value).toBe(depth);
+        expect(blend(camera.space.value!, zoom).mix).toBe(0);
+        expect(focus.mock.lastCall?.[0]?.node.id).toBe(path[depth].id);
+      }
+    }
+    expect(read.mock.calls.map(([id]) => id)).not.toContain(locked.id);
+  });
+});
+
 describe('zooming from the city into a campsite', () => {
   const path = [...branch, city];
   const camp = { ...west, details: { plot_kind: 'campsite' } };

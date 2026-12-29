@@ -12,6 +12,10 @@ import {
 const retainedMaps = 36;
 type Preload = (id: number, done: (page?: WorldScreen) => void) => void;
 
+function isOverview(node?: WorldNode) {
+  return node?.type === 'WORLD' || node?.type === 'COUNTRY' || node?.type === 'REGION' || node?.type === 'SETTLEMENT';
+}
+
 // Index pages by their position, not their order of arrival. A visible address
 // is resolved one ancestor at a time, using only IDs returned by the reader's API.
 export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => void, selectedTile?: () => AtlasTile | undefined) {
@@ -124,11 +128,11 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     const top = requested.mix > 0 ? requested.high : requested.low;
     let waiting: Address | undefined;
     if (top <= depth.value) depthLimit.value = undefined;
-    else if (frame.track && frame.pivot && (zoomingIn || pages.get(addressKey(aim(depth.value)))?.node.type === 'SETTLEMENT')) {
+    else if (frame.track && frame.pivot && (zoomingIn || isOverview(pages.get(addressKey(aim(depth.value)))?.node))) {
       let limit: number | undefined;
       for (let d = depth.value; d < top; d++) {
         const parent = pages.get(addressKey(aim(d)));
-        if (!parent || (parent.node.type !== 'SETTLEMENT' && parent.node.type !== 'BUILDING' && !campsite(parent.node))) continue;
+        if (!parent || (!isOverview(parent.node) && parent.node.type !== 'BUILDING' && !campsite(parent.node))) continue;
         const target = aim(d + 1);
         const child = childAt(parent, target);
         if (child && pages.get(addressKey(target))?.node.id === child.id) continue;
