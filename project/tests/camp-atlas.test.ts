@@ -218,6 +218,15 @@ it('uses the original object for the centre and respects existing occupants and 
   const page = screen(house);
   page.navigation!.breadcrumbs = [city, home, house];
   const tile = atlasTile(page)!;
+  expect(hasCentre(tile)).toBe(true); // Legacy API
+  tile.map.centre_node_id = null;
+  expect(hasCentre(tile)).toBe(false);
+  tile.map.centre_node_id = 33;
+  expect(hasCentre(tile)).toBe(false);
+  tile.map.centre_node_id = house.id;
+  tile.map.cells = [{ x: 0, y: 0, state: 'discovered' }];
+  expect(hasCentre(tile)).toBe(false);
+  tile.map.cells[0].state = 'open';
   expect(hasCentre(tile)).toBe(true);
   tile.map.items.push({ ...house, id: 33, coordinates: { x: 0, y: 0 } });
   expect(hasCentre(tile)).toBe(false);

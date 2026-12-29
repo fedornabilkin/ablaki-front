@@ -201,7 +201,9 @@ function parseFocusMap(row: Record<string, unknown>, node: WorldTreeNode): World
       return { ring: integer(item.ring, 1, 1000000), price: creditAmount(item.price) };
     }, 1000),
   }), paid_cells: integer(p.paid_cells), base_price: creditAmount(p.base_price), next_price: creditAmount(p.next_price), ...(p.curve === 'rings' ? { curve: 'rings' as const } : {}), ...(p.outer_ring_multiplier === undefined ? {} : {outer_ring_multiplier: integer(p.outer_ring_multiplier, 1, 100)}), bulk_minimum: integer(p.bulk_minimum, 1, 100), discount_bps: integer(p.discount_bps, 0, 10000), max_quantity: integer(p.max_quantity, 1, 100), currency: 'Cr' as const }; })();
-  const details = { ...(row.terrain === undefined ? {} : { terrain: parseTerrain(row.terrain) }), exploration, pricing, can_expand: boolean(row.can_expand),
+  const centre = row.centre_node_id === undefined ? {} : { centre_node_id: nullableId(row.centre_node_id) };
+  if (centre.centre_node_id != null && centre.centre_node_id !== node.id) invalid();
+  const details = { ...centre, ...(row.terrain === undefined ? {} : { terrain: parseTerrain(row.terrain) }), exploration, pricing, can_expand: boolean(row.can_expand),
     ...(row.equipment_cells === undefined ? {} : { equipment_cells: list(row.equipment_cells, value => {
       const cell = record(value), point = { x: integer(cell.x, -1000000, 1000000), y: integer(cell.y, -1000000, 1000000) };
       if (cell.item_id === undefined) return point;

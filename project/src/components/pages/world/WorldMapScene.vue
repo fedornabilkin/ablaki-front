@@ -136,7 +136,8 @@ const slope = Math.atan(rowHeight / spacing) * 180 / Math.PI;
 const centres = computed(() => !painted.value || !props.grid ? [] : (props.board?.tiles ?? []).flatMap(t => {
   if (!hasCentre(t)) return [];
   const sprite = objectArt(t.node, buildingStage(t.node));
-  return [{ node: t.node, sprite, point: t.offset }];
+  const selected = props.selection?.some(p => p.x === t.offset.x && p.y === t.offset.y);
+  return [{ node: t.node, sprite, point: t.offset, selected }];
 }));
 const streets = computed(() => {
   const board = props.board;
@@ -440,6 +441,9 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g.sprite-label(v-for="{ key, x, y, label, labelWidth, active, node } in captions" :key="key" :class="{ active: active || focused === node.id }" :transform="'translate(' + x + ' ' + y + ') scale(' + 1 / scale + ')'")
       rect(:x="-labelWidth / 2" y="-8" :width="labelWidth" height="19" rx="4")
       text(y="6" text-anchor="middle" :style="{ font }") {{ label }}
+  g.centre-caption(v-for="c in centres" :key="'title-'+c.node.id" :transform="position(c.point)" pointer-events="none" aria-hidden="true")
+    g.sprite-label(v-if="c.selected || scale >= .48" :class="{ active: c.selected }" :transform="'translate(0 -105) scale(' + 1 / scale + ')'")
+      text.label(text-anchor="middle" :style="{ font }") {{ caption(c.node.label, '') }}
   path.focus-outline(v-if="focusedSprite" :transform="'translate(' + focusedSprite.x + ' ' + focusedSprite.y + ')'" :d="'M0 0' + diamond" pointer-events="none" aria-hidden="true")
   g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
