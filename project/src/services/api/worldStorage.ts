@@ -84,14 +84,18 @@ export async function loadStorageContents(storage: number): Promise<StorageView>
   return { ...first, items };
 }
 export async function previewTransfer(input: TransferInput) { return parseWorldQuote((await apiClient.post(url('storage/transfer-preview'), input)).data); }
+export type PlacementGroup = 'equipment' | 'furnishing' | 'nature';
+function placementGroup(value: unknown): PlacementGroup | null {
+  return value === 'equipment' || value === 'furnishing' || value === 'nature' ? value : null;
+}
 export async function loadPlacementOptions(node: number, cell?: { x: number; y: number } | null) {
   const r = record((await readApi(url(`nodes/${id(node)}/placement-options`), cell ? { params: cell } : undefined)).data);
   if (r.node_id !== node) invalid();
   return list(r.items, value => {
     const i = record(value), p = i.input === null ? null : record(i.input);
-    if (typeof i.available !== 'boolean' || i.available !== (p !== null)) invalid();
+    if (typeof i.available !== 'boolean' || i.available !== (p !== null) || (p && i.requires_crafting === true)) invalid();
     const input: TransferInput | null = p ? { inventory_id: id(p.inventory_id), source_storage_id: id(p.source_storage_id), destination_storage_id: id(p.destination_storage_id), position: id(p.position), quantity: integer(p.quantity, 1, 1), instance_id: nullable(p.instance_id) } : null;
-    return { id: id(i.id), name: text(i.name, 120), description: i.description == null ? '' : text(i.description, 5000), icon: text(i.icon, 64), quantity: integer(i.quantity, i.requires_crafting === true ? 0 : 1), available: i.available, input, unavailable_reason: i.unavailable_reason === undefined ? '' : text(i.unavailable_reason, 1000), requires_crafting: i.requires_crafting === true };
+    return { placement_group: placementGroup(i.placement_group), id: id(i.id), name: text(i.name, 120), description: i.description == null ? '' : text(i.description, 5000), icon: text(i.icon, 64), quantity: integer(i.quantity, i.requires_crafting === true ? 0 : 1), available: i.available, input, unavailable_reason: i.unavailable_reason === undefined ? '' : text(i.unavailable_reason, 1000), requires_crafting: i.requires_crafting === true };
   }, 10000);
 }
 export async function previewChestRepair(storage: number, container: number) {

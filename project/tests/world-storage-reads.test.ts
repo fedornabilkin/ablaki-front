@@ -107,3 +107,31 @@ it('preserves placement filters, hides unavailable actions and accepts an empty 
   respond({ items: [], recovery_storage_id: null, writable: true, _meta: { totalCount: 0, perPage: 50, currentPage: 1, pageCount: 0 } });
   expect((await loadRecovery(1)).total).toBe(0);
 });
+
+it('keeps the placement group through an icon change and separates catalogue and inventory ids', async () => {
+  const stack = { id: 21, name: 'Верстак', icon: 'industry', placement_group: 'equipment', quantity: 1, available: true,
+    input: { inventory_id: 21, source_storage_id: 2, destination_storage_id: 6, position: 8, quantity: 1, instance_id: null } };
+  const anvil = { id: 21, name: 'Наковальня', icon: 'bed', placement_group: 'equipment', quantity: 0, requires_crafting: true, available: false, input: null };
+  for (const icon of ['industry', 'bed']) {
+    respond({ node_id: 4, items: [stack, { ...anvil, icon }] });
+    const [owned, missing] = await loadPlacementOptions(4);
+    expect(owned.input?.inventory_id).toBe(21);
+    expect(missing).toMatchObject({ icon, placement_group: 'equipment', available: false, input: null });
+  }
+  respond({ node_id: 4, items: [stack, { ...stack, name: anvil.name, icon: 'bed', id: 32001, input: { ...stack.input, inventory_id: 32001 } }] });
+  const [bench, received] = await loadPlacementOptions(4);
+  expect(bench.input?.inventory_id).toBe(21);
+  expect(received).toMatchObject({ placement_group: 'equipment', input: { inventory_id: 32001 } });
+  respond({ node_id: 4, items: [{ ...anvil, placement_group: 'future', available: true, input: stack.input }] });
+  await expect(loadPlacementOptions(4)).rejects.toThrow();
+  expect(transport.apiClient.post).not.toHaveBeenCalled();
+});
+
+it('uses only recognised groups and never infers placement rights from a filter', async () => {
+  const base = { name: 'Предмет', icon: 'industry', quantity: 0, requires_crafting: true, available: false, input: null };
+  respond({ node_id: 4, items: [{ ...base, id: 1 }, ...['future', 'furnishing', 'nature', 'equipment'].map((placement_group, i) => ({ ...base, id: i + 2, placement_group }))] });
+  const options = await loadPlacementOptions(4);
+  expect(options.map(item => item.placement_group)).toEqual([null, null, 'furnishing', 'nature', 'equipment']);
+  expect(options.every(item => !item.available && !item.input)).toBe(true);
+  expect(transport.apiClient.post).not.toHaveBeenCalled();
+});

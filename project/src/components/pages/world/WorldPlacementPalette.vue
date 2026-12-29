@@ -8,24 +8,23 @@ import type { WorldNode, WorldMapData } from '@/entities/world/types';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { selectedFreeCell } from '@/entities/world/placement';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
-import { loadPlacementOptions, previewTransfer } from '@/services/api/worldStorage';
+import { loadPlacementOptions, previewTransfer, type PlacementGroup } from '@/services/api/worldStorage';
 import { worldError } from '@/services/api/world';
 import { useCampsiteCraft } from '@/hooks/useCampsiteCraft';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldHelpHint from './WorldHelpHint.vue';
-interface Tile { key: string; name: string; description: string; icon: string; quantity: number; price: string; availability: string; available: boolean; craft?: boolean; execute: () => Promise<void> }
+interface Tile { group: PlacementGroup | null; key: string; name: string; description: string; icon: string; quantity: number; price: string; availability: string; available: boolean; craft?: boolean; execute: () => Promise<void> }
 const props = defineProps<{ node: WorldNode; map: WorldMapData | null; selection: MapPoint[]; session: number; revision: number; writable: boolean; command: WorldCommandRunner }>();
 const tiles = shallowRef<Tile[]>([]), error = ref(''), loading = ref(false), working = ref(false);
 const search = ref(''), group = ref('all'), readyOnly = ref(false), selectedKey = ref<string | null>(null);
-const selectedTile = computed(() => tiles.value.find(tile => tile.key === selectedKey.value));
 const groups = [
   { value: 'all', label: 'Все', icon: 'cubes' },
   { value: 'equipment', label: 'Оборудование', icon: 'industry' },
   { value: 'furnishing', label: 'Обстановка', icon: 'bed' },
   { value: 'nature', label: 'Растения', icon: 'seedling' },
 ];
-const groupFor = (tile: Tile) => ['industry', 'hammer', 'flask', 'toolbox'].includes(tile.icon) ? 'equipment' : ['seedling', 'leaf', 'tree'].includes(tile.icon) ? 'nature' : 'furnishing';
-const filteredTiles = computed(() => tiles.value.filter(tile => tile.name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()) && (group.value === 'all' || groupFor(tile) === group.value) && (!readyOnly.value || tile.available)));
+const filteredTiles = computed(() => tiles.value.filter(tile => tile.name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()) && (group.value === 'all' || tile.group === group.value) && (!readyOnly.value || tile.available)));
+const selectedTile = computed(() => filteredTiles.value.find(tile => tile.key === selectedKey.value));
 let generation = 0, disposed = false;
 const cell = computed(() => selectedFreeCell(props.selection, props.map));
 const craftHref = useCampsiteCraft(computed(() => props.session));
@@ -37,7 +36,7 @@ async function load() {
   const valid = () => !disposed && current === generation;
   const canSubmit = () => valid() && props.writable;
   const loaders: Promise<void>[] = [loadPlacementOptions(node.id, cell.value).then(items => {
-    for (const item of items) result.push({ key: `${item.requires_crafting ? 'furnishing' : 'item'}:${item.id}`, name: item.name, description: item.description, icon: item.icon, quantity: item.quantity, price: '', craft: item.requires_crafting, available: item.available, availability: item.unavailable_reason || (!node.owned_by_me ? 'Требуются права владельца' : node.status !== 'active' ? 'Сначала завершите строительство' : item.requires_crafting ? 'Сначала изготовьте предмет' : item.available ? `В наличии: ${item.quantity}` : 'Нет подходящего свободного места'), execute: async () => {
+    for (const item of items) result.push({ group: item.placement_group, key: `${item.requires_crafting ? 'catalogue' : 'inventory'}:${item.id}`, name: item.name, description: item.description, icon: item.icon, quantity: item.quantity, price: '', craft: item.requires_crafting, available: item.available, availability: item.unavailable_reason || (!node.owned_by_me ? 'Требуются права владельца' : node.status !== 'active' ? 'Сначала завершите строительство' : item.requires_crafting ? 'Сначала изготовьте предмет' : item.available ? `В наличии: ${item.quantity}` : 'Нет подходящего свободного места'), execute: async () => {
       if (!item.input) return; const quote = await previewTransfer(item.input);
       if (canSubmit()) await props.command.submit('/storage/transfer', { ...item.input }, quote);
     } });
