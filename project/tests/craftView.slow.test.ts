@@ -28,6 +28,21 @@ async function detail(value: CraftState) {
   return renderToString(app);
 }
 describe('craft view with server state', () => {
+  it('offers distinct bag layouts with the same artwork and no change of inventory', async () => {
+    const inventory = { ...state, items: state.items.map(i => ({ ...i, code: 'classic-log' })) };
+    for (const demoLayout of [1, 2, 3] as const) {
+      const app = createSSRApp(CraftInventory, {state: inventory, blocked: false, demoLayout});
+      app.component('font-awesome-icon', FontAwesomeIcon);
+      setupSsrStyles(app);
+      const html = await renderToString(app);
+      expect(html).toContain('art-materials');
+      expect(html).toContain('Бревно: 4 шт.');
+      expect(html.includes('Категории вещей')).toBe(demoLayout === 2);
+      expect(html.includes('Описание предмета и сундук')).toBe(demoLayout === 3);
+      expect(html.match(/role="listitem"/g)).toHaveLength(1);
+    }
+    expect(inventory.inventory_slots).toEqual([{id: 10, item_id: 1, quantity: 4}]);
+  });
   it('renders separate real stacks and all empty cells without per-item delete buttons', async () => {
     const inventory = {...state, inventory: [{item_id: 1, quantity: 104}], inventory_slots: [{id: 10, item_id: 1, quantity: 100}, {id: 11, item_id: 1, quantity: 4}], slots_used: 2};
     const app = createSSRApp(CraftInventory, {state: inventory, blocked: false});

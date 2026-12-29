@@ -1,3 +1,4 @@
+import { demoPath, layouts, screens } from './entities/world/demoScreens';
 import type { RouteRecordRaw } from 'vue-router';
 import { legacyCraftLocation, workspaceSections } from './entities/world/workspaceNavigation';
 const gameLobby = () => import('./components/pages/games/GameLobby.vue');
@@ -52,6 +53,12 @@ export const routes: RouteRecordRaw[] = [
   { path: '/world', component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
   { path: '/world/camp', component: () => import('./components/pages/world/WorldAtlas.vue'), meta: { requiresAuth: true, hideBreadcrumbs: true } },
   { path: '/world/atlas/:id/:country?', component: () => import('./components/pages/world/WorldAtlas.vue'), meta: { requiresAuth: true, hideBreadcrumbs: true } },
+  ...screens.flatMap(screen => layouts.map(layout => ({
+    path: demoPath(screen.id, layout.id),
+    component: () => import('./components/pages/demo/DemoPage.vue'),
+    props: { page: screen.id, layout: layout.id },
+    meta: { requiresAuth: true, hideBreadcrumbs: true, workspaceSection: screen.id === 'backpack' ? 'inventory' : undefined },
+  }))),
   { path: '/world/character', component: () => import('./components/pages/world/WorldCharacterPage.vue'), meta: { requiresAuth: true } },
   { path: '/world/nodes/:id', children: casinoRoutes, component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
     { path: '/world/storage/:id', component: () => import('./components/pages/world/WorldStoragePage.vue'), meta: { requiresAuth: true } },

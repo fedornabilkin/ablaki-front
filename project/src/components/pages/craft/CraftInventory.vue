@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemArt from '@/components/ItemArt.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme, worldModalTheme } from '@/entities/world/theme';
@@ -10,10 +11,22 @@ import { insideRect, INVENTORY_CELLS, slotPurchaseCost } from '@/entities/craft/
 import CraftSlotGrid from './CraftSlotGrid.vue';
 import WorldStorageExpansion from '../world/WorldStorageExpansion.vue';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
-const props = defineProps<{state: CraftState; blocked: boolean; slotCommand?: WorldCommandRunner; session?: number; slotRevision?: number; slotWritable?: boolean}>();
+import type { DemoLayout } from '@/entities/world/demoScreens';
+const props = defineProps<{demoLayout?: DemoLayout; state: CraftState; blocked: boolean; slotCommand?: WorldCommandRunner; session?: number; slotRevision?: number; slotWritable?: boolean}>();
 const emit = defineEmits<{command: [action: 'use' | 'merge', id: number, quantity: number, slotId: number, targetSlotId?: number]; submit: [input: CraftInput]}>();
 const items = computed(() => new Map(props.state.items.map(i => [i.id, i])));
+const category = ref(0);
+const groups = computed(() => props.state.categories.flatMap(group => {
+  const sample = props.state.inventory_slots.find(slot => items.value.get(slot.item_id)?.category_id === group.id);
+  return sample ? [{ ...group, image: items.value.get(sample.item_id)?.code }] : [];
+}));
+watch(groups, list => { if (!list.some(g => g.id === category.value)) category.value = 0; });
 const active = computed(() => props.state.active_slots ?? 20);
+const query = ref(''), showEmpty = ref(false);
+const filter = computed(() => query.value.trim().toLocaleLowerCase());
+const shown = computed(() => Math.min(INVENTORY_CELLS, Math.max(active.value,
+  ...props.state.inventory_slots.map((s, i) => s.position ?? i + 1))));
+const match = computed(() => props.state.inventory_slots.some(s => (!category.value || items.value.get(s.item_id)?.category_id === category.value) && items.value.get(s.item_id)?.name.toLocaleLowerCase().includes(filter.value)));
 const permanent = computed(() => props.state.permanent_slots ?? 20);
 const allSlots = computed(() => [...props.state.inventory_slots, ...(props.state.containers ?? []).flatMap(c => c.slots)]);
 const overflow = computed(() => props.state.inventory_slots.filter((s, index) => (s.position ?? index + 1) > INVENTORY_CELLS));
@@ -26,6 +39,15 @@ function repairChest() {
   if (!props.blocked && current?.repair && !current.repair.reasons.length && slot) emit('submit', {action: 'repair', id: slot.item_id, slot_id: slot.id, quantity: 1});
 }
 const useQuantity = ref<number | null>(1), moveQuantity = ref<number | null>(1);
+watch(() => props.demoLayout, layout => {
+  category.value = 0;
+  if (layout !== 3 || selectedId.value) return;
+  const first = props.state.inventory_slots[0];
+  if (!first) return;
+  selectedId.value = first.id;
+  moveQuantity.value = Math.min(first.quantity, 10000);
+  if (items.value.get(first.item_id)?.storage_kind === 'chest') chestId.value = first.id;
+}, { immediate:true });
 const showBuy = ref(false), buyQuantity = ref<number | null>(1), quotedBase = ref(0), quotedPermanent = ref(20), quotedLinear = ref(false);
 const quotedPrice = computed(() => slotPurchaseCost(quotedPermanent.value, 1, quotedBase.value, quotedLinear.value));
 const quotedTotal = computed(() => slotPurchaseCost(quotedPermanent.value, Number(buyQuantity.value), quotedBase.value, quotedLinear.value));
@@ -95,21 +117,43 @@ watch(() => props.blocked, blocked => { if (blocked) cancel(); });
 watch(() => props.state, cancel);
 </script>
 <template lang="pug">
-.craft-inventory
+.craft-inventory(:class="demoLayout ? ['bag', 'bag-' + demoLayout] : []")
   .inventory-scroll
-    .inventory-status
+    .bag-controls(v-if="demoLayout")
+      .bag-usage
+        strong Постоянных · {{ permanent }}
+        progress(:max="Math.max(active, 1)" :value="state.slots_used" aria-label="Заполнение рюкзака")
+      button.demo-tool(v-if="permanent < 50" type="button" aria-label="Открыть слоты" title="Открыть слоты" :disabled="blocked" @click="requestBuy")
+        font-awesome-icon(icon="plus")
+      label.bag-search
+        font-awesome-icon(icon="search" aria-hidden="true")
+        input(v-model="query" type="search" aria-label="Поиск в рюкзаке" placeholder="Найти вещь" maxlength="100")
+      button.demo-tool(type="button" :aria-pressed="showEmpty" title="Свободные слоты" aria-label="Свободные слоты" @click="showEmpty = !showEmpty; query = ''; category = 0")
+        font-awesome-icon(icon="cubes")
+    .inventory-status(v-else)
       span Активно {{ active }} / 50 · постоянно {{ permanent }}
       n-button(:theme-overrides="worldActionButtonTheme" v-if="permanent < 50" size="small" :disabled="blocked" @click="requestBuy") Открыть слоты
-    p.muted Ненужные вещи можно оставить на общественной свалке в Северограде.
+    p.muted(v-if="!demoLayout") Ненужные вещи можно оставить на общественной свалке в Северограде.
     p.muted(v-if="state.slots_expire_at") Временные слоты до {{ new Date(state.slots_expire_at * 1000).toLocaleString('ru-RU') }}
-    craft-slot-grid(:slots="state.inventory_slots" :count="50" :active="active" :items="items" :selected="selected" :blocked="blocked" :target="overSlot?.container === 0 ? overSlot.position : undefined" :dragging="drag?.moving ? drag.slotId : undefined" label="Инвентарь" @element="(position, element) => slotElement(0, position, element)" @choose="select" @down="down" @move="move" @up="up" @cancel="cancel" @destination="position => destination(0, position)" @unlock="requestBuy")
+    p.muted(v-if="demoLayout && !match && (!showEmpty || filter)") {{ filter || category ? 'Ничего не найдено' : 'Рюкзак пуст' }}
+    .compartments(:class="{ grouped: demoLayout === 2 }")
+      nav.bag-groups(v-if="demoLayout === 2" aria-label="Категории вещей")
+        button(type="button" :aria-pressed="!category" @click="category = 0")
+          font-awesome-icon(icon="cubes")
+          | Все
+        button(v-for="group in groups" :key="group.id" type="button" :aria-pressed="category === group.id" @click="category = group.id; showEmpty = false")
+          item-art(:code="group.image")
+          | {{ group.name }}
+      craft-slot-grid(:category-id="category" :slots="state.inventory_slots" :count="demoLayout ? shown : 50" :filter="demoLayout ? filter : ''" :swipe="!!demoLayout" :filled-only="!!demoLayout && !showEmpty" :active="active" :items="items" :selected="selected" :blocked="blocked" :target="overSlot?.container === 0 ? overSlot.position : undefined" :dragging="drag?.moving ? drag.slotId : undefined" label="Инвентарь" @element="(position, element) => slotElement(0, position, element)" @choose="select" @down="down" @move="move" @up="up" @cancel="cancel" @destination="position => destination(0, position)" @unlock="requestBuy")
     .overflow-items(v-if="overflow.length")
       p Предметы сверх 50 слотов сохранены. Они займут освободившиеся активные слоты.
       button.slot-item(v-for="slot in overflow" :key="slot.id" type="button" :aria-label="items.get(slot.item_id)?.name + ': ' + slot.quantity + ' шт.'" :class="{matching: selected && selected.id !== slot.id && selected.item_id === slot.item_id}" :disabled="blocked" @pointerdown="down($event, slot)" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="cancel" @click="select($event, slot)") {{ items.get(slot.item_id)?.name }} × {{ slot.quantity }}
   aside.inventory-details(v-if="selected || chest" aria-label="Описание предмета и сундук")
     section.selected-item(v-if="selected" aria-label="Описание предмета")
+      button.demo-tool.dismiss(v-if="demoLayout" type="button" aria-label="Закрыть предмет" @click="selectedId = null; chestId = null")
+        font-awesome-icon(icon="times")
       .item-meta
-        font-awesome-icon(:icon="items.get(selected.item_id)?.icon || 'cube'")
+        item-art(:code="items.get(selected.item_id)?.code" :icon="items.get(selected.item_id)?.icon")
         small {{ rarities[items.get(selected.item_id)?.rarity || 'common'] }}
         strong {{ items.get(selected.item_id)?.name }} · {{ selected.quantity }} шт.
       p {{ items.get(selected.item_id)?.description }}
@@ -128,7 +172,7 @@ watch(() => props.state, cancel);
           font-awesome-icon(icon="shield-halved" aria-hidden="true")
           span.durability-label Прочность
           |  {{ chest.durability }} / {{ chest.max_durability }}
-      craft-slot-grid.chest-grid(:slots="chest.slots" :count="chest.capacity" :active="chest.capacity" :items="items" :selected="selected" :blocked="blocked" :target="overSlot?.container === chest.id ? overSlot.position : undefined" :dragging="drag?.moving ? drag.slotId : undefined" label="Содержимое сундука" @element="(position, element) => slotElement(chest.id, position, element)" @choose="select" @down="down" @move="move" @up="up" @cancel="cancel" @destination="position => destination(chest.id, position)")
+      craft-slot-grid.chest-grid(:swipe="!!demoLayout" :slots="chest.slots" :count="chest.capacity" :active="chest.capacity" :items="items" :selected="selected" :blocked="blocked" :target="overSlot?.container === chest.id ? overSlot.position : undefined" :dragging="drag?.moving ? drag.slotId : undefined" label="Содержимое сундука" @element="(position, element) => slotElement(chest.id, position, element)" @choose="select" @down="down" @move="move" @up="up" @cancel="cancel" @destination="position => destination(chest.id, position)")
       p(v-if="chest.durability === 0") Сундук изношен. Содержимое можно забрать.
       p.mobile-transfer-hint Выберите предмет слева, затем свободный слот сундука — или перетащите его.
       details.repair-details(v-if="repair && repair.restore > 0")
@@ -176,4 +220,49 @@ watch(() => props.state, cancel);
   .mobile-transfer-hint { display: block; }.chest-panel .mobile-transfer-hint { font-size: .8125rem; }
   .use-item { flex-direction: column; }.inventory-status { font-size: .75rem; }
 }
+</style>
+<style scoped>
+.bag { min-width:0; gap:.6rem; }
+.bag-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.5rem; align-items:center; margin-bottom:.55rem; }
+.bag-usage,.bag-search { display:flex; align-items:center; gap:.65rem; padding:.6rem .8rem; background:var(--card); border:1px solid var(--thin); border-radius:.8rem; height:44px; }
+.bag-usage strong { flex:none; font-size:.88rem; font-variant-numeric:tabular-nums; }
+.bag-usage progress { min-width:0; width:100%; accent-color:var(--ink); height:.5rem; }
+.bag-search svg { color:var(--muted); }
+.bag-search input { font:inherit; font-size:1rem; border:0; background:none; color:inherit; width:100%; min-width:0; }
+.bag-controls [aria-pressed=true] { border-color:var(--ink); background:var(--wash); }
+.bag .inventory-scroll :deep(.inventory-grid),.bag :deep(.inventory-grid) { display:grid; grid-template-columns:repeat(auto-fill,minmax(5rem,1fr)); gap:.4rem; max-height:40svh; overflow:auto; padding:2px; scrollbar-width:thin; }
+.bag :deep(.inventory-cell) { min-height:48px; min-width:0; border-radius:.8rem; }
+.bag :deep(.slot-item),.bag :deep(.empty-slot) { min-height:48px; padding:.6rem; touch-action:pan-y; background:var(--card); border:1px solid var(--thin); border-radius:.8rem; cursor:pointer; }
+.bag :deep(.empty-slot) { background:none; border-style:dashed; }
+.bag :deep(.slot-item.selected) { background:var(--wash); box-shadow:inset 0 0 0 1px var(--ink); border-color:var(--ink); }
+.bag :deep(.item-cell-name) { font-size:.76rem; line-height:1.28; }
+.bag :deep(.item-cell-top svg) { color:var(--ink); font-size:1.35rem; }
+.bag :deep(.item-cell-top strong) { font-size:.75rem; overflow-wrap:anywhere; }
+.bag .inventory-details { gap:.6rem; }
+.bag-1 :deep(.slot-item:not(.selected)) { background:linear-gradient(145deg,#322821,#1e1d1b 65%); }
+.bag-1 :deep(.inventory-cell) { min-height:4.85rem; }
+.bag-1 :deep(.item-cell-name), .bag-3 :deep(.item-cell-name) { hyphens:auto; }
+.bag-2 .inventory-scroll :deep(.slot-item) { touch-action:pan-y; }
+.bag .selected-item,.bag .chest-panel { padding:.85rem; background:var(--card); border-radius:1rem; position:relative; }
+.bag .item-meta { padding-right:2.5rem; min-height:30px; }
+.bag .item-meta svg { color:var(--ink); }
+.bag .dismiss { position:absolute; right:.4rem; top:.4rem; }
+.bag .use-item { flex-flow:row wrap; }
+.bag .use-item > * { flex:1 1 7rem; min-height:42px; }
+.bag .item-meta { display:grid; justify-items:center; text-align:center; padding:0 2.2rem; }
+.bag .item-meta small { order:1; }
+.compartments.grouped { display:grid; grid-template-columns:min(7.5rem,32%) minmax(0,1fr); gap:.45rem; align-items:start; }
+.bag-groups { display:grid; grid-auto-rows:max-content; gap:.35rem; max-height:41svh; overflow:auto; scrollbar-width:thin; }
+.bag-groups button { display:grid; align-content:center; justify-items:center; padding:.3rem; min-height:48px; gap:.15rem; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; hyphens:auto; font-size:.72rem; color:inherit; border:1px solid var(--thin); background:var(--card); border-radius:.65rem; cursor:pointer; --art-size:1.85rem; }
+.bag-groups [aria-pressed=true] { color:var(--ink); background:var(--wash); border-color:var(--edge); }
+.bag-2 .inventory-scroll :deep(.inventory-grid) { max-height:41svh; grid-template-columns:repeat(auto-fill,minmax(min(100%,4.6rem),1fr)); }
+.bag-3 .inventory-details { order:-1; --art-size:5rem; }
+.bag-3 .inventory-scroll :deep(.inventory-grid) { display:flex; max-height:none; gap:.5rem; scroll-snap-type:x proximity; }
+.bag-3 .inventory-scroll :deep(.inventory-cell) { flex:0 0 6.2rem; scroll-snap-align:start; min-height:6rem; }
+.bag-3 .inventory-scroll :deep(.slot-item) { touch-action:pan-x pan-y; }
+.bag-3 .inventory-scroll :deep(.item-cell-top svg) { font-size:1.65rem; }
+.bag-3 .selected-item { background:linear-gradient(140deg,var(--wash),var(--card) 90%); padding:1.1rem; }
+
+.bag-3 .item-meta svg { font-size:2rem; }
+@media(min-width:851px) { .bag:not(:has(.inventory-details)),.bag.bag-3 { grid-template-columns:minmax(0,1fr); } }
 </style>
