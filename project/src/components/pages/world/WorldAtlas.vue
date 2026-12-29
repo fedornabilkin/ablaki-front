@@ -363,10 +363,23 @@ const title = computed(() => {
   return campsite(n) && !/стоянк/iu.test(n.label) ? 'Стоянка «' + n.label + '»' : n.label;
 });
 const mapTitle = computed(() => {
-  const name = ['мира', 'страны', 'региона', 'города', 'стоянки', 'мини-складов', 'внутреннего уровня'][level.value];
-  if (!gap.value && node.value && level.value >= 4 && !campsite(node.value))
-    return 'Карта · ' + kind(node.value);
-  return name ? 'Карта ' + name : 'Карта объекта';
+  const n = node.value;
+  if (!n || gap.value) return 'Карта местности';
+  switch (n.type) {
+    case 'WORLD': return 'Карта мира';
+    case 'COUNTRY': return 'Карта страны';
+    case 'REGION': return 'Карта региона';
+    case 'SETTLEMENT':
+      if (n.details.settlement_kind === 'city') return 'Карта города';
+      if (n.details.settlement_kind === 'village') return 'Карта деревни';
+      return 'Карта поселения';
+    case 'PLOT':
+      if (campsite(n)) return 'Карта стоянки';
+      if (n.details.plot_kind === 'garden') return 'Карта огорода';
+      if (n.details.plot_kind === 'square') return 'Карта площади';
+      return 'Карта участка';
+    default: return 'Карта · ' + nodeLabels[n.type];
+  }
 });
 const plural = new Intl.PluralRules('ru');
 function players(count: number) {

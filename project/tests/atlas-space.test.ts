@@ -33,6 +33,44 @@ function viewAt({ x, y }: { x: number; y: number }) {
   return { x: center.x - 600, y: center.y - 400, width: 1200, height: 800 };
 }
 
+describe('atlas coordinates with and without a country', () => {
+  const area = node(12, 'REGION', root.id, -1, 1);
+  const town = node(13, 'SETTLEMENT', area.id, 1, -2);
+  const camp = node(14, 'PLOT', town.id, -2, 1);
+  const house = node(15, 'BUILDING', camp.id, 1, 2);
+  const room = node(16, 'ROOM', house.id, 0, -1);
+  const branch = [area, town, camp, house, room];
+
+  it.each([[0, 0], [-1, 1], [2, -2]])('keeps the local grid when a country is inserted at (%i, %i)', (x, y) => {
+    const parent = node(17, 'COUNTRY', root.id, x, y);
+    for (let i = 0; i < branch.length; ++i) {
+      const before = [root, ...branch.slice(0, i + 1)];
+      const after = [root, parent, { ...area, parent_id: parent.id }, ...branch.slice(1, i + 1)];
+      const old = placeTile(tile(before)), current = placeTile(tile(after));
+      expect(current.node.id).toBe(old.node.id);
+      expect(atlasSpace(after)?.entry).toBe(atlasSpace(before)!.entry + 1);
+      expect(above(address(after))).toEqual(address(after.slice(0, -1)));
+      // These are grid cells on the screen. Metres come from the server.
+      const stride = [25, 125, 625, 3125, 15625][i];
+      const layer = buildMapScene([], [], levelBounds(root, after.length - 1), atlasOrigin).grid;
+      for (const local of [{ x: -2, y: 2 }, { x: 0, y: 0 }, { x: 2, y: -2 }]) {
+        const a = scenePoint(old, local), b = scenePoint(current, local);
+        expect(b).toEqual({ x: a.x + x * stride, y: a.y + y * stride });
+        expect(localPoint(current, plotAt(layer, plotCenter(layer, b))!)).toEqual(local);
+      }
+    }
+  });
+
+  it('keeps a shifted rectangular room local on either path', () => {
+    const interior = { ...room, map: { x: 7, y: -9, width: 2, height: 3 } };
+    for (const path of [[root, area], [root, country, { ...area, parent_id: country.id }]]) {
+      const trail = [...path, town, camp, house, interior];
+      expect(atlasSpace(trail)).toBeUndefined();
+      expect(atlasBounds(tile(trail))).toEqual(interior.map);
+    }
+  });
+});
+
 describe('neighbouring camps in world coordinates', () => {
   const path = [...branch, city];
   const camp = (id: number, x: number, y: number) => ({
