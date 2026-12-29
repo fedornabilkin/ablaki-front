@@ -1,10 +1,8 @@
+import { buildingFact } from '@/entities/world/activityRegistry';
 import { watch, type Ref } from 'vue';
 import type { Activity } from '@/services/api/worldActivity';
 import type { AtlasTile } from '@/entities/world/campAtlas';
 import { accessible } from '@/entities/world/mapZoom';
-
-const buildingEvents = new Set(['world.construction.started', 'world.construction.finished',
-  'world.repair.started', 'world.building.repaired']);
 
 export function useAtlasUpdates(
   current: () => AtlasTile | undefined, visible: (id: number) => boolean, editing: Ref<boolean>,
@@ -45,7 +43,7 @@ export function useAtlasUpdates(
       const tile = current();
       if (stopped || node !== id || !tile || !accessible(tile.node)) return;
       for (const event of events) {
-        if (event.world_id !== tile.node.root_id || !event.node_id || !buildingEvents.has(event.type)) continue;
+        if (event.world_id !== tile.node.root_id || !event.node_id || buildingFact(event)?.refresh !== 'visible-object') continue;
         const target = event.node_id === node ? tile.node : tile.map.items.find(n => n.id === event.node_id && n.parent_id === node);
         if (target && accessible(target) && (target.id === node || visible(target.id))) pending.add(target.id);
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { panelSignal } from '../src/components/pages/world/atlasWork';
-import { civicCell, civicPlace, furnishing } from '../src/entities/world/civicArt';
+import { civicCell, civicPlace, civicTile, furnishing } from '../src/entities/world/civicArt';
 import { parseWorldNode } from '../src/services/api/world';
 import type { Build } from '../src/services/api/simpleWorld';
 import type { AtlasTile } from '../src/entities/world/campAtlas';
@@ -76,4 +76,43 @@ describe('civic scenery', () => {
       expect(panelSignal({ ...build, status: 'completed' }, true).until).toBe(Date.now());
     } finally { vi.useRealTimers(); }
   });
+});
+
+it('shares a read-only public service across zoom without hiding an occupied or inaccessible plot', () => {
+  const t = tile('square');
+  t.offset = { x: 5, y: -5 };
+  t.map.bounds = { x: -2, y: -2, width: 5, height: 5 };
+  t.map.items = [];
+  const offset = { x: 20, y: -20 };
+  const closer = civicTile(t, offset)!;
+  expect(closer.map.can_expand).toBe(false);
+  expect(closer.node).toBe(t.node);
+  expect(civicCell(civicPlace(closer)!, offset)!.decor?.action).toBe('forum');
+  expect(civicTile(closer, offset)).toBeUndefined();
+  const coordinates = { x: -1, y: 1 };
+  t.map.equipment_cells = [coordinates];
+  expect(civicTile(t, offset)).toBeUndefined();
+  t.map.equipment_cells = [];
+  t.map.items = [{ ...t.node, id: 99, coordinates, parent_id: 8 }];
+  expect(civicTile(t, offset)).toBeUndefined();
+  t.map.items = [];
+  t.node.actions = [{ code: 'open', allowed: false, reasons: [] }];
+  expect(civicTile(t, offset)).toBeUndefined();
+});
+
+it('shows a service only when the server enables it and preserves a real bench', () => {
+  const t = tile('market');
+  t.page.navigation!.breadcrumbs[0].type = 'PLOT';
+  expect(civicPlace(t)).toBeUndefined();
+  const centre = { x: 5, y: -5 };
+  t.node.extensions = ['market'];
+  expect(civicCell(civicPlace(t)!, centre)!.decor?.action).toBe('market');
+  t.node.details = { building_kind: 'field-kitchen' };
+  const seat = { ...centre, x: 6 };
+  t.node.extensions = ['kitchen'];
+  expect(civicCell(civicPlace(t)!, seat)!.decor?.action).toBe('kitchen');
+  t.node.extensions = ['public_workspace'];
+  expect(civicCell(civicPlace(t)!, seat)!.decor?.action).toBe('workshop');
+  t.map.equipment_cells = [{ x: -1, y: 0, map_art: 'classic-bench' }];
+  expect(civicCell(civicPlace(t)!, seat)!.decor).toBeUndefined();
 });

@@ -455,3 +455,23 @@ it('uses the budget action independently of storage and nesting and honours expl
   expect(nodeFeatures({ ...node('ROOM'), owned_by_me: false }, capabilities).finance).toBe(false);
   expect(nodeFeatures(node('ROOM'), capabilities).finance).toBe(true);
 });
+
+it('limits attention to the current map and accepts legacy responses without progress', () => {
+  const page = nestedScreen();
+  const target = page.world.children[0];
+  const old = parseWorldScreen(page, 10);
+  expect(old.map!.attention).toBeUndefined();
+  expect(old.map!.items[0].details.work_progress).toBeUndefined();
+  Object.assign(target.map!, { attention: [
+    { id: 10, own: [], below: true },
+    { id: 20, own: ['full', 'future'], below: false },
+  ] });
+  target.children[0].details.work_progress = 37;
+  const { map } = parseWorldScreen(page, 10);
+  expect(map!.attention).toEqual([{ id: 10, own: [], below: true }, { id: 20, own: ['full'], below: false }]);
+  expect(map!.items[0].details.work_progress).toBe(37);
+  Object.assign(target.map!, { attention: [{ id: 11, own: ['sold'], below: false }] });
+  expect(parseWorldScreen(page, 10).map!.attention).toEqual([]);
+  target.children[0].details.work_progress = 101;
+  expect(() => parseWorldScreen(page, 10)).toThrow();
+});

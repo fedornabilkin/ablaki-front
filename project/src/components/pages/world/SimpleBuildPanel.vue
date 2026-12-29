@@ -65,6 +65,17 @@ let completionAttempt = 0;
 let nextHeartbeatAt = 0;
 const visible = usePageVisibility(), foreground = computed(() => visible.value && props.active !== false);
 watch([() => props.node.id, () => props.owner, () => props.session], () => { observedBuildId = null; dismissResult(); }, { flush: 'sync' });
+// Share the displayed whole percentage. Updating the label must never renew a worker lease.
+watch(() => {
+  const b = project.value;
+  return props.embedded && foreground.value && b?.status === 'building' && b.required_seconds > 0
+    ? Math.min(100, Math.floor(100 * seconds.value / b.required_seconds)) : undefined;
+}, progress => {
+  const reading = atlasWork?.value;
+  if (atlasWork && reading && reading.id === project.value?.node_id && progress !== undefined && reading.progress !== progress) {
+    atlasWork.value = { ...reading, progress };
+  }
+});
 watch([foreground, () => props.showResult], ([active, selected]) => { if (!active || !selected) { observedBuildId = null; dismissResult(); } }, { flush: 'sync' });
 const animation = setInterval(() => {
   elapsed.value = (performance.now() - receivedAt) / 1000;

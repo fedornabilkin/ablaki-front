@@ -6,8 +6,10 @@ import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted, onSco
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
 import { useLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
-import { civicCell, civicPlace, furnishing, noticeBoardArt } from '@/entities/world/civicArt';
-import { useWorkTools } from './atlasWork';
+import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
+import { atlasWorkKey, useWorkTools } from './atlasWork';
+import courtyard from '@/assets/world/objects/courtyard.webp';
+import { describeAttention, workPercent } from '@/entities/world/mapSignals';
 import civic from '@/assets/world/objects/civic.webp';
 import realms from '@/assets/world/objects/realms.webp';
 import buildings from '@/assets/world/objects/buildings.webp';
@@ -36,7 +38,7 @@ const offset = computed(() => ({ x: view.value.x - frame.value.x, y: view.value.
 const paths = computed(() => props.grid && plotPaths(props.grid, view.value, offset.value));
 // The historic node page still uses the original icon-only board.
 const painted = computed(() => props.overview && !!props.board);
-const sheets = { civic, realms, buildings, resources, frames, worn, woodland };
+const sheets = { civic, courtyard, realms, buildings, resources, frames, worn, woodland };
 const loaded = ref<Partial<Record<Sheet | 'grass', boolean>>>({});
 const surface = ref<HTMLCanvasElement>();
 const fallback = ref(typeof Image === 'undefined');
@@ -154,7 +156,7 @@ const streets = computed(() => {
     const path = 'M' + x + ' ' + y + diamond;
     if (scene.paved) stones += path;
     if (place.kind === 'dump') earth += path;
-    if (scene.decor && props.scale >= .14 && !board.occupied(cell) && !board.equipment(cell)) {
+    if (scene.decor && (place.parcel || props.scale >= .14) && !board.occupied(cell) && !board.equipment(cell)) {
       propsOnMap.push({ ...scene.decor, cell, x: x + scene.decor.dx, y: y + scene.decor.dy, key: cell.x + ',' + cell.y });
     }
   }
@@ -210,6 +212,13 @@ const markerView = computed(() => {
 // A busy neighbour entering the camera must not resize the houses of a small camp.
 const smallCamps = computed(() => new Set(props.board?.tiles
   ?.filter(t => t.node.type === 'PLOT' && objectKind(t.node) === 'camp' && t.map.items.length <= 5).map(t => t.node.id)));
+const panel = inject(atlasWorkKey, undefined);
+function progressFor(node: Parameters<typeof workPercent>[0]) {
+  const live = panel?.value;
+  return live?.id === node.id && Date.now() - live.received < 60000 ? live.progress : workPercent(node);
+}
+const signals = computed(() => new Map(props.board?.tiles?.flatMap(t =>
+  (t.map.attention ?? []).map(a => [a.id, describeAttention(a)] as const))));
 const visible = computed(() => visibleMarkers(props.markers, markerView.value).map(marker => {
   const index = marker.nodes.findIndex(n => n.id === props.selected);
   const board = props.board;
@@ -227,18 +236,20 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const schematic = painted.value && board?.tiles?.some(t => t.node.id === node.parent_id && campsite(t.node));
   const dense = !sparse && props.markers.size > 4;
   // Reserve room for the roofs of the next row on tightly built maps.
-  const labelScale = painted.value && dense ? .96 : dense ? .6 : .32;
-  const overviewLabel = props.overview && (active || props.scale >= labelScale);
+  const labelScale = painted.value && dense ? .96 : dense ? .6 : sparse || props.depth === 5 ? .22 : .32;
+  const alert = signals.value.get(node.id);
+  const progress = progressFor(node);
+  const overviewLabel = props.overview && (active || props.scale >= labelScale ||
+    (alert || progress !== undefined) && props.scale >= .2);
   const show = props.overview ? overviewLabel || focused.value === node.id
     : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
   const label = show ? caption(node.label, suffix) : null;
-  const labelWidth = label && sprite ? Math.ceil(metrics?.measureText(label).width ?? label.length * 7) + 14 : 0;
   const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
     key: marker.x + ':' + marker.y, x, y, node, coordinates, kind, active, target, details, here,
     icon: sceneIcon(node, kind),
-    name: node.label + suffix + (stage ? ' · ' + stage.label : '') + (details ? ' · ' + details.description : ''),
-    label, labelWidth, sprite, stage, sparse, schematic,
+    name: node.label + suffix + (stage ? ' · ' + stage.label : '') + (details ? ' · ' + details.description : '') + (alert ? ' · ' + alert : '') + (progress === undefined ? '' : ' · ' + progress + '%'),
+    label, alert, progress, sprite, stage, sparse, schematic,
   };
 }));
 const focusedSprite = computed(() => {
@@ -247,18 +258,47 @@ const focusedSprite = computed(() => {
   return marker?.sprite && loaded.value[marker.sprite.sheet] ? marker : undefined;
 });
 // Draw text after all roofs, keeping the hit targets and tab order intact.
+function plaque(key: string, x: number, y: number, label: string, active = false, alert = '', progress?: number) {
+  const width = Math.ceil(metrics?.measureText(label).width ?? label.length * 7) + 16 + (alert ? 17 : 0);
+  return { key, x, y, label, active, alert, progress, width };
+}
 const captions = computed(() => {
-  const markers = visible.value;
-  return markers.flatMap(m => {
-    if (!m.label || !m.sprite || !loaded.value[m.sprite.sheet]) return [];
-    let y = m.y - (m.schematic ? 65 : m.sparse ? 116 : 92);
-    // Keep a foreground label off the roof of the building behind it.
-    if (m.sparse && markers.some(b => b.x === m.x && b.y === m.y - 2 * rowHeight)) {
-      if (!m.active && markers.some(b => b.x === m.x && b.y === m.y + 2 * rowHeight)) return [];
-      y = m.y + 47 + 10 / props.scale;
+  const labels = [];
+  for (const m of visible.value) {
+    if (!m.label) continue;
+    const rise = (!m.sprite ? 53 : m.schematic ? 54 : m.sparse ? 106 : 84) + (m.progress !== undefined ? 14 : 9) / props.scale;
+    labels.push(plaque(m.key, m.x, m.y - rise, m.label, m.active || focused.value === m.node.id, m.alert, m.progress));
+  }
+  for (const c of centres.value) {
+    const alert = signals.value.get(c.node.id), progress = progressFor(c.node);
+    if (!c.selected && props.scale < .22 && !alert && progress === undefined) continue;
+    const pos = plotCenter(props.grid!, c.point);
+    labels.push(plaque('centre-' + c.node.id, pos.x - offset.value.x, pos.y - offset.value.y - 115,
+      caption(c.node.label, ''), c.selected, alert, progress));
+  }
+  for (const a of annotations.value) {
+    if (a.icon && a.label && props.scale >= (a.sprite ? .23 : .45)) {
+      labels.push(plaque('item-' + a.key, a.x, a.y - (a.sprite ? 83 : 32), caption(a.label, '')));
     }
-    return [{ ...m, y }];
-  });
+  }
+  for (const d of streets.value?.propsOnMap ?? []) {
+    if (d.action && (d.sprite.sheet === 'courtyard' || d.action === 'forum' && props.scale >= .22)) labels.push(plaque('place-' + d.key, d.x, d.y - d.size * .67 - 9 / props.scale, service[d.action].label));
+  }
+  // A narrow viewport can put several names on the same roof. Lift the
+  // farther caption while keeping the closer one just above its own object.
+  if (labels.length <= 32) {
+    labels.sort((a, b) => b.y - a.y);
+    for (let i = 1; i < labels.length; ++i) {
+      const current = labels[i];
+      if (current.key.startsWith('place-')) continue; // label shares the service hit area
+      for (let j = 0; j < i; ++j) {
+        const near = labels[j];
+        if (Math.abs(current.x - near.x) * props.scale >= (current.width + near.width) / 2 + 3) continue;
+        if (Math.abs(current.y - near.y) * props.scale < 26) current.y = near.y - 29 / props.scale;
+      }
+    }
+  }
+  return labels;
 });
 const tools = useWorkTools(() => !painted.value ? [] : [
   ...visible.value.map(m => ({ node: m.node, transform: 'translate(' + m.x + ' ' + m.y + ')' })),
@@ -268,7 +308,8 @@ const usedSheets = computed(() => {
   const used = new Set<Sheet>();
   for (const { sprite } of visible.value) if (sprite) used.add(sprite.sheet);
   for (const { sprite } of centres.value) if (sprite) used.add(sprite.sheet);
-  if (streets.value?.propsOnMap.length || annotations.value.some(a => a.sprite)) used.add('civic');
+  for (const prop of streets.value?.propsOnMap ?? []) used.add(prop.sprite.sheet);
+  if (annotations.value.some(a => a.sprite)) used.add('civic');
   if (terrain.value?.dressing.length) used.add('woodland');
   return [...used];
 });
@@ -375,20 +416,17 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     path.selected(v-if="selectedPath" :class="{ candidate: !!placement }" :d="selectedPath")
     polygon.selection-outline(v-if="selectedFootprint" :points="polygon(selectedFootprint.footprint || [])" pointer-events="none" aria-hidden="true")
     path.selection-outline(v-else-if="painted && selectedPath && !placement" :d="selectedPath" pointer-events="none" aria-hidden="true")
-  g.civic(v-if="streets && loaded.civic" pointer-events="none")
+  g.civic(v-if="streets" pointer-events="none")
     g(v-for="d in streets.propsOnMap" :key="d.key" :data-art="d.index" :transform="'translate(' + d.x + ' ' + d.y + ')'")
       ellipse(aria-hidden="true" :rx="d.size * .37" :ry="d.size * .15" cy="10" fill="#291b1238")
-      svg(aria-hidden="true" :x="-d.size / 2" :y="-d.size * (d.index >= 12 ? .55 : .70)" :width="d.size" :height="d.size" :viewBox="d.sprite.box" :transform="d.flip ? 'scale(-1 1)' : undefined" overflow="hidden")
-        use(:href="'#' + prefix + 'civic'")
-      g.sprite-label(aria-hidden="true" v-if="d.index === noticeBoardArt && scale >= .22" :transform="'translate(0 -88) scale(' + Math.min(3.2, 1 / scale) + ')'")
-        rect(x="-31" y="-11" width="62" height="20" rx="5")
-        text(y="4" text-anchor="middle" :style="{ font }") Форум
-      g.forum-pin(v-if="d.index === noticeBoardArt" role="button" tabindex="0" aria-label="Доска объявлений · Форум"
+      svg(v-if="loaded[d.sprite.sheet]" aria-hidden="true" :x="-d.size / 2" :y="-d.size * (d.index >= 12 ? .55 : .70)" :width="d.size" :height="d.size" :viewBox="d.sprite.box" :transform="d.flip ? 'scale(-1 1)' : undefined" overflow="hidden")
+        use(:href="'#' + prefix + d.sprite.sheet")
+      g.forum-pin(v-if="d.action" role="button" tabindex="0" :aria-label="service[d.action].title + ' · ' + service[d.action].label"
         @click.stop="emit('plot', d.cell, mapPick($event))"
         @keydown.enter.prevent.stop="emit('plot', d.cell, mapPick($event))"
         @keydown.space.prevent.stop="emit('plot', d.cell, mapPick($event))")
         rect(x="-50" y="-80" width="100" height="102" rx="8")
-        rect(v-if="scale >= .22" x="-31" y="-11" width="62" height="20" rx="5" :transform="'translate(0 -88) scale(' + Math.min(3.2, 1 / scale) + ')'")
+        rect(v-if="d.sprite.sheet === 'courtyard' || d.action === 'forum' && scale >= .22" x="-43" y="-11" width="86" height="22" rx="5" :transform="'translate(0 ' + (-d.size * .67 - 9 / scale) + ') scale(' + 1 / scale + ')'")
   g.signs(v-if="signs.length" pointer-events="none" aria-hidden="true")
     g(v-for="s in signs" :key="s.x + '/' + s.y" :transform="position(s) + ' rotate(' + (s.angle * slope) + ') scale(' + badgeScale + ')'")
       path(d="M-21 0L-10 -9V-4H10V-9L21 0L10 9V4H-10V9Z" fill="#ffda91" stroke="#382718" stroke-width="2" stroke-linejoin="round")
@@ -419,7 +457,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       svg.furnishing(v-if="a.sprite && loaded.civic" x="-60" y="-83" width="120" height="120" :viewBox="a.sprite.box" overflow="hidden")
         use(:href="'#' + prefix + 'civic'")
       font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
-      text.label(v-if="a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
+      text.label(v-if="!painted && a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
   g.work-tools(v-for="t in tools" :key="'work-'+t.id" :data-work-id="t.id" :transform="t.transform + ' translate(0 -9) scale(' + badgeScale + ')'" pointer-events="none" aria-hidden="true")
     circle(r="17" fill="#211915e6" stroke="#ffc275" stroke-width="1.3")
     g.strike
@@ -442,14 +480,17 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
         font-awesome-icon(icon="users" x="4" y="-5" width="12" height="10" aria-hidden="true")
         text(x="18" y="4") {{ details.count }}
       text.coordinates(v-if="scale >= 1.2" :y="sprite ? 65 : 54" text-anchor="middle") {{ coordinates.x }}, {{ coordinates.y }}
-    text.label(v-if="label && (!sprite || !loaded[sprite.sheet])" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
+    text.label(v-if="!painted && label && (!sprite || !loaded[sprite.sheet])" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
   g(v-if="painted" aria-hidden="true" pointer-events="none")
-    g.sprite-label(v-for="{ key, x, y, label, labelWidth, active, node } in captions" :key="key" :class="{ active: active || focused === node.id }" :transform="'translate(' + x + ' ' + y + ') scale(' + 1 / scale + ')'")
-      rect(:x="-labelWidth / 2" y="-8" :width="labelWidth" height="19" rx="4")
-      text(y="6" text-anchor="middle" :style="{ font }") {{ label }}
-  g.centre-caption(v-for="c in centres" :key="'title-'+c.node.id" :transform="position(c.point)" pointer-events="none" aria-hidden="true")
-    g.sprite-label(v-if="c.selected || scale >= .48" :class="{ active: c.selected }" :transform="'translate(0 -105) scale(' + 1 / scale + ')'")
-      text.label(text-anchor="middle" :style="{ font }") {{ caption(c.node.label, '') }}
+    g.sprite-label(v-for="c in captions" :key="c.key" :class="{ active: c.active }" :transform="'translate(' + c.x + ' ' + c.y + ') scale(' + 1 / scale + ')'")
+      rect.plate(:x="-c.width / 2" y="-11" :width="c.width" :height="c.progress === undefined ? 22 : 27" rx="5")
+      text(y="4" :x="c.alert ? -8 : 0" text-anchor="middle" :style="{ font }") {{ c.label }}
+      g.attention(v-if="c.alert" :transform="'translate(' + (c.width / 2 - 11) + ' 0)'")
+        circle(r="7" fill="#ffae37")
+        text(y="4" text-anchor="middle" font-weight="900" font-size="12" fill="#1c1102") !
+      g.work-bar(v-if="c.progress !== undefined" :data-progress="c.progress")
+        rect(:x="5 - c.width / 2" y="9" :width="c.width - 10" height="4" rx="2" fill="#49433a")
+        rect(:x="5 - c.width / 2" y="9" :width="(c.width - 10) * c.progress / 100" height="4" rx="2" fill="#ff9016")
   path.focus-outline(v-if="focusedSprite" :transform="'translate(' + focusedSprite.x + ' ' + focusedSprite.y + ')'" :d="'M0 0' + diamond" pointer-events="none" aria-hidden="true")
   g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
@@ -469,10 +510,10 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .plots .meadow { pointer-events: none; stroke: #e8ba5899; stroke-width: 1; }
 .forum-pin { cursor: pointer; pointer-events: all; fill: transparent; outline: none; }
 .forum-pin:focus-visible rect { stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.sprite-label rect { fill: #101210ef; stroke: #c6caad50; }
-.sprite-label text { fill: #fff9ee; }
-.sprite-label.active rect { stroke: var(--primary); }
-.sprite-label.active text { fill: #ffb264; }
+.sprite-label .plate { fill: #070808f5; stroke: #ffffff70; }
+.sprite-label > text { fill: #fff; }
+.sprite-label.active .plate { stroke: var(--primary); stroke-width: 1.5; }
+
 .landmark.active .sprite-hit, .landmark:focus-visible .sprite-hit { stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .landmark:focus-visible .sprite-hit { stroke: white; }
 @media (hover: hover) { .landmark:hover .sprite-hit { fill: #ffcc591f; } }

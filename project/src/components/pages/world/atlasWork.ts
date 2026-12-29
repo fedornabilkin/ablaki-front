@@ -3,7 +3,7 @@ import type { Build } from '@/services/api/simpleWorld';
 import type { WorldNode } from '@/entities/world/types';
 import { projectedBuildSeconds } from '@/entities/world/buildProgress';
 
-export type WorkSignal = { id: number; repair: boolean; until: number; received: number };
+export type WorkSignal = { id: number; repair: boolean; until: number; received: number; progress?: number };
 export const atlasWorkKey: InjectionKey<ShallowRef<WorkSignal | undefined>> = Symbol('atlasWork');
 
 // A successful panel receipt can arrive before the next map snapshot.
@@ -17,7 +17,9 @@ export function panelSignal(build: Build, justStarted = false): WorkSignal {
   const remaining = build.required_seconds - projectedBuildSeconds(build, 0);
   const ttl = build.status === 'building' ? Math.max(0, Math.min(60, seconds, remaining)) : 0;
   const received = Date.now();
-  return { id: build.node_id, repair: build.job_kind === 'repair', until: received + 1000 * ttl, received };
+  const progress = build.status === 'building' && build.required_seconds > 0
+    ? Math.min(100, Math.floor(100 * projectedBuildSeconds(build, 0) / build.required_seconds)) : undefined;
+  return { id: build.node_id, progress, repair: build.job_kind === 'repair', until: received + 1000 * ttl, received };
 }
 
 // One expiry timer per visible scene, no polling or renewal on pan.

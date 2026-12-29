@@ -209,7 +209,16 @@ function markerVisible(id: number) {
   const view = layerView(pan.value.currentView(), currentFactor.value);
   return visibleMarkers(scene.value.markers, view).some(m => m.nodes.some(n => n.id === id));
 }
+function controlPoint(point: MapPoint) {
+  const camera = pan.value;
+  if (!camera || !scene.value.grid) return;
+  const view = camera.currentView(), scale = camera.currentScale();
+  const p = inLayer(plotCenter(scene.value.grid, point), 1 / currentFactor.value);
+  return { x: (p.x - view.x) * scale, y: (p.y - view.y) * scale,
+    half: rowHeight * scale / currentFactor.value, width: view.width * scale, height: view.height * scale };
+}
 defineExpose({
+  controlPoint,
   locate, zoomCell, frameAt, markerVisible, readCamera,
   toolStart: (e: PointerEvent) => pan.value?.toolStart(e),
   toolEnd: (e: PointerEvent) => pan.value?.toolEnd(e),

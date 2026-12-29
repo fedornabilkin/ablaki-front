@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
-import { civicCell, civicPlace, noticeBoardArt } from '@/entities/world/civicArt';
+import { describeAttention } from '@/entities/world/mapSignals';
+import { civicCell, civicPlace, service } from '@/entities/world/civicArt';
 import { canViewBudget } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
@@ -34,6 +35,8 @@ const WorldPlacementPalette = defineAsyncComponent(() => import('./WorldPlacemen
 const WorldGardenPanel = defineAsyncComponent(() => import('./WorldGardenPanel.vue'));
 const WorldRepairPanel = defineAsyncComponent(() => import('./WorldRepairPanel.vue'));
 
+const WorldMarketPanel = defineAsyncComponent(() => import('./WorldMarketPanel.vue'));
+const WorldKitchenPanel = defineAsyncComponent(() => import('./WorldKitchenPanel.vue'));
 const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
@@ -169,11 +172,17 @@ const same = (a: MapPoint, b: MapPoint) => a.x === b.x && a.y === b.y;
 const equipment = (p: MapPoint) => sceneMap.value?.equipment_cells?.find(item => same(item, p));
 const hits = (p: MapPoint) => sceneMap.value?.items.filter(n => n.status !== 'archived' && occupiesCell(n, p)) ?? [];
 const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
-const forumSelected = computed(() => {
+const civicSelected = computed(() => {
   const tile = pickedTile.value, point = selection.value[0];
-  if (!tile || tile !== active.value || !point || selected.value || occupied(point)) return false;
+  if (!tile || (tile.survey?.source ?? tile) !== active.value || !point || selected.value || isCentre.value) return;
   const place = civicPlace(tile);
-  return !!place && civicCell(place, point)?.decor?.index === noticeBoardArt;
+  if (place?.bench && place.kind === 'workshop' && same(place.bench, localPoint(tile, point))) return 'workshop';
+  return place && !occupied(point) ? civicCell(place, point)?.decor?.action : undefined;
+});
+const forumSelected = computed(() => civicSelected.value === 'forum');
+const attention = computed(() => {
+  const id = isCentre.value ? node.value?.id : focus.value?.id;
+  return describeAttention(map.value?.attention?.find(a => a.id === id));
 });
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => pickedTile.value?.map.cells.find(c => cell.value && same(c, cell.value))?.state);
@@ -193,7 +202,7 @@ watch(sceneMap, (next, before) => {
 const writable = computed(() => !!owner.value && !gap.value && !loading.value && !!screen.value?.capabilities?.world_write &&
   node.value?.owned_by_me && node.value.status === 'active' && accessible(node.value));
 const capabilities = computed(() => cellCapabilities({
-  node: node.value, map: map.value, point: cell.value, writable: !!writable.value,
+  node: node.value, map: map.value, point: cell.value, writable: !!writable.value && !subdivision.value?.civic,
   storage: !!screen.value?.capabilities?.storage_v2, centre: isCentre.value, virtual: !!subdivision.value,
   selected: !!selected.value, occupiedByNode: !!selection.value[0] && hits(selection.value[0]).length > 0,
   equipment: !!item.value, open: state.value === 'open',
@@ -302,6 +311,7 @@ const canSettle = computed(() => !!owner.value && screen.value?.capabilities?.wo
   node.value?.type === 'SETTLEMENT' && node.value.status === 'active' && node.value.visibility === 'public' &&
   cell.value && !occupied(selection.value[0]) && state.value !== 'discovered' && !screen.value.camps?.some(c => c.mine));
 const description = computed(() => {
+  if (subdivision.value?.civic) return node.value?.label;
   if (state.value === 'discovered') return 'Исследовано · нужно приобрести';
   if (node.value?.type === 'WORLD') {
     const items = map.value?.items;
@@ -464,7 +474,27 @@ function address(id: number, camera?: string) {
   else delete query.camera;
   return { path: '/world/atlas/' + id, query, hash: route.hash };
 }
+const dock = ref<HTMLElement>();
+// Follow the same projected cell as the diamond, including fractional zoom.
+// The top row can lack headroom. There the controls go below the cell.
+function positionDock() {
+  const el = dock.value, point = selection.value[0];
+  if (!el || !point) return;
+  const p = board.value?.controlPoint?.(point);
+  if (!p) return;
+  const half = el.offsetWidth / 2, h = el.offsetHeight;
+  const x = Math.max(4 + half, Math.min(p.width - 4 - half, p.x));
+  const gap = Math.min(68, p.half) + 6;
+  const above = p.y - gap - h - (selected.value || isCentre.value || civicSelected.value ? 28 : 0);
+  const ceiling = x - half < 102 || x + half > p.width - 56 ? 44 : 4;
+  const floor = p.height - h - (x + half > p.width - 151 ? 54 : 6);
+  const y = Math.max(ceiling, Math.min(floor, above >= ceiling ? above : p.y + gap));
+  el.style.visibility = p.x < 0 || p.x > p.width || p.y < 0 || p.y > p.height ? 'hidden' : 'visible';
+  el.style.transform = 'translate3d(' + Math.round(x - half) + 'px,' + Math.round(y) + 'px,0)';
+}
+watch([board, dock, () => selection.value[0], () => controls.value.length, selected, civicSelected], positionDock, { flush: 'post' });
 function rememberCamera() {
+  positionDock();
   clearTimeout(pendingAddress);
   if (navigating || loading.value || !node.value || error.value || requestedEdge || transition) return;
   pendingAddress = setTimeout(async () => {
@@ -691,7 +721,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             span.long Уровень
             span.short Ур.
             |  {{ level + 1 }}
-          .dock(v-if="cell" role="group" aria-label="Действия на карте"
+          .dock(v-if="cell" ref="dock" role="group" aria-label="Действия на карте"
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
             button(v-for="control in controls" :key="control.code" type="button" :class="{ 'clear-cell': control.code === 'clear' }"
@@ -737,7 +767,8 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .kicker
             font-awesome-icon(:icon="forumSelected ? 'comments' : build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
-          h2 {{ forumSelected ? 'Доска объявлений' : isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
+          h2 {{ civicSelected ? item?.name || service[civicSelected].title : isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
+          p.alert-note(v-if="attention") {{ attention }}
           p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell && subdivision") Выберите клетку на карте.
@@ -745,7 +776,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           p(v-if="isCentre") Центр объекта · {{ kind(node) }}
           p(v-else-if="ring === 1") Двор · место для декора
           p(v-else-if="ring === 2") Внешний край участка
-          p.land-info(v-if="resource && !forumSelected") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
+          p.land-info(v-if="resource && !civicSelected") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
           p(v-if="notice" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
           button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="command.retry") Проверить предыдущую операцию
@@ -779,6 +810,10 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
               font-awesome-icon(icon="map")
               span Вернуться к карте
+          template(v-if="civicSelected && owner && !gap")
+            world-market-panel(v-if="civicSelected === 'market'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :is-here="here(node)" :session="session" @changed="load(true)")
+            world-kitchen-panel(v-if="civicSelected === 'kitchen'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :session="session" @changed="load(true)")
+            router-link(v-if="civicSelected === 'workshop' && screen.capabilities.storage_v2" :to="'/world/workspace/' + node.id") Открыть мастерскую
           atlas-forum(v-if="forumSelected" :key="node.id + ':' + session")
           router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") {{ forumSelected ? 'Все темы форума' : 'Доска объявлений · Форум' }}
           button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
@@ -830,8 +865,9 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(19rem,31%); gap: 1rem; align-items: start; }
 .canvas, .card, .chronicle, .objects, .drawer { min-width: 0; background: var(--bg-surface); border: 1px solid #ffffff26; border-radius: .75rem; }
 .canvas, .viewport, aside { position: relative; }
-.dock { position: absolute; left: 4px; bottom: 4px; z-index: 2; display: grid; gap: 3px; }
+.dock { position: absolute; left: 0; top: 0; z-index: 2; display: flex; gap: 3px; padding: 3px; background: #080909cf; border-radius: 10px; visibility: hidden; }
 .dock button { width: 44px; min-height: 44px; padding: 0; justify-content: center; background: #101214ed; color: #ffac45; border: 1px solid #ffffff52; box-shadow: 0 1px 6px #0006; touch-action: manipulation; }
+.card .alert-note { color: #ffc574; }
 .dock .clear-cell { color: white; }
 .dock button[aria-expanded=true] { color: #15110c; background: var(--primary); }
 .dock button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
