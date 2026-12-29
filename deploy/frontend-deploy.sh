@@ -271,10 +271,11 @@ if images:
             size = len(res.read()) if kind == "js" else int(res.headers.get("Content-Length", 0))
             local = pathlib.Path(root, path.lstrip("/") if kind != "html" else "index.html").stat().st_size
             age = re.search(r"max-age=(\d+)", cache)
-            print("TEST_HTTP %s bytes=%d file=%d gzip=%d vary=%d immutable=%d max_age=%d no_store=%d" %
+            print("TEST_HTTP %s bytes=%d file=%d gzip=%d vary=%d immutable=%d max_age=%d no_store=%d webp_type=%d validator=%d revalidate=%d" %
                   (kind, size, local, res.headers.get("Content-Encoding") == "gzip",
                    "accept-encoding" in res.headers.get("Vary", "").lower(), "immutable" in cache,
-                   int(age[1]) if age else 0, "no-store" in cache))
+                   int(age[1]) if age else -1, "no-store" in cache, res.headers.get_content_type() == "image/webp",
+                   "ETag" in res.headers or "Last-Modified" in res.headers, "no-cache" in cache or "must-revalidate" in cache))
     try:
         measure("html", "/")
         measure("js", entry)
