@@ -6,6 +6,7 @@ import { loadWorldScreen, worldError } from '@/services/api/world';
 import { atlasTile, boundaryLink, campsite, localPoint, scenePoint, sharedEdge, shareSide, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { useLandscapeLoader, landscapeKey } from './paintLandscape';
 import { useAtlas } from './useAtlas';
+import { useAtlasUpdates } from './useAtlasUpdates';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
 import { faLocationDot } from '@fortawesome/free-solid-svg-icons';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
@@ -97,18 +98,24 @@ function scrollMapIntoView(force = false) {
     }
   });
 }
-async function closeBuild() {
+function accessLost(id: number) {
+  if (loading.value || node.value?.id !== id) return;
+  anchor.value = null;
+  reset();
+  clear();
+  error.value = 'Доступ к карте изменился. Откройте её заново.';
+}
+const { reconcile, committed } = useAtlasUpdates(
+  () => !loading.value && !gap.value && owner.value ? active.value : undefined,
+  id => selected.value?.id === id || !!board.value?.markerVisible(id),
+  buildOpen, (tile, changes, valid) => refreshTile(tile, changes, valid, () => accessLost(tile.node.id)),
+);
+function closeBuild() {
   buildOpen.value = false;
   const tile = active.value, target = focus.value;
   if (!buildChanged.value || !tile || !target) return;
   buildChanged.value = false;
-  // Replace only the changed map. A normal load would reframe the camera.
-  const previous = selected.value;
-  const updated = await refreshTile(tile, target.id, () => focus.value === target && !buildOpen.value);
-  if (updated && previous) {
-    const child = updated.map.items.find(n => n.id === previous.id && n.status !== 'archived');
-    if (child) select(child);
-  }
+  committed(target.id);
 }
 const cell = computed(() => active.value && selection.value[0] && localPoint(active.value, selection.value[0]));
 const same = (a: MapPoint, b: MapPoint) => a.x === b.x && a.y === b.y;
@@ -172,6 +179,17 @@ watch([active, gap, tiles, geography], () => {
   const saved = mark.value;
   if (!saved) return;
   const loaded = space.value ? geography.value : tiles.value;
+  // Only an in-place replacement reuses this offset. Do not carry a card across
+  // routes, sessions or levels, even if the same node is later loaded again.
+  if (!loaded.includes(saved.tile)) {
+    const tile = loaded.find(t => t.node.id === saved.tile.node.id && t.offset === saved.tile.offset);
+    if (tile) {
+      const object = tile.map.items.find(n => n.id === saved.object?.id && n.parent_id === tile.node.id);
+      if (saved.object && (!object || !accessible(object))) clear();
+      else mark.value = { tile, object, points: object ? [scenePoint(tile, object.coordinates)] : saved.points };
+      return;
+    }
+  }
   const remember = saved.object && (campsite(saved.tile.node) || campsite(saved.object));
   if (remember ? !loaded.includes(saved.tile) : !localMark.value || !tiles.value.includes(saved.tile)) clear();
 }, { flush: 'sync' });
@@ -196,7 +214,7 @@ const adjoining = computed(() => {
 const chosen = ref<number>();
 const neighbour = computed(() => adjoining.value.find(t => t.node.id === chosen.value) ?? adjoining.value[0]);
 const boundary = computed(() => active.value && neighbour.value && sharedEdge(active.value, neighbour.value));
-watch(active, () => { chosen.value = undefined; }, { flush: 'sync' });
+watch(() => node.value?.id, () => { chosen.value = undefined; }, { flush: 'sync' });
 function showBoundary(a: AtlasTile, b: AtlasTile) {
   chosen.value = b.node.id;
   clear();
@@ -467,7 +485,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           router-link.atlas-action.primary(v-if="!previewing && !canManageBuild && canOpen" :to="'/world/nodes/' + (selected ?? node).id") {{ actionLabel }}
             font-awesome-icon(icon="arrow-right" aria-hidden="true")
           button(v-if="selected && canOpen" @click="open(selected)") Приблизить
-        atlas-chronicle(v-if="owner && !gap" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)")
+        atlas-chronicle(v-if="owner && !gap && accessible(node)" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
     app-dialog(v-if="buildOpen && focus && canManageBuild" :show="true" icon="hammer" :title="focus.label" @update:show="!$event && closeBuild()")
       world-build-panel(:key="focus.id" embedded :node-id="focus.id" :revision="focus.revision" :session="auth.state.auth.revision" :owner="owner" @changed="buildChanged = true")
         p Здесь сейчас нет доступной стройки.

@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { atlasBounds, atlasLayer, atlasTile, boundaryLink, campsite, drawAtlas, neighbours, type AtlasTile } from '@/entities/world/campAtlas';
-import { zoomTarget } from '@/entities/world/mapZoom';
+import { accessible, zoomTarget } from '@/entities/world/mapZoom';
 import { atlasScreens } from '@/services/atlasScreens';
 import { loadWorldScreen } from '@/services/api/world';
 import type { WorldScreen } from '@/entities/world/types';
@@ -82,8 +82,10 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
       });
     }
   }
-  watch(active, tile => {
+  watch(active, (tile, previous) => {
     if (!tile) return;
+    // Replacing the active snapshot does not signal a new navigation intent.
+    if (previous && tile.offset === previous.offset) { status.value = ''; return; }
     neighbourInfo.value = status.value = '';
     otherPair.value = undefined;
     searching.value = false;
@@ -133,24 +135,34 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
       extend();
     });
   }
-  async function refreshTile(tile: AtlasTile, changed: number, current: () => boolean) {
+  async function refreshTile(tile: AtlasTile, changed: Set<number>, current: () => boolean, denied: () => void) {
     const turn = generation;
     const valid = () => turn === generation && active.value === tile && current();
     screens.invalidate(tile.node.id);
-    screens.invalidate(changed);
+    for (const id of changed) screens.invalidate(id);
     try {
       const fresh = atlasTile(await loadWorldScreen(tile.node.id, false, true));
       if (!valid()) return;
       if (!fresh || fresh.node.id !== tile.node.id || fresh.node.root_id !== tile.node.root_id ||
         fresh.node.parent_id !== tile.node.parent_id || fresh.bounds.width !== tile.bounds.width ||
         fresh.bounds.height !== tile.bounds.height) throw new Error('invalid-world-response');
+      if (!accessible(fresh.node)) { denied(); return; }
+      const children = new Map(fresh.map.items.map(n => [n.id, n]));
+      for (const child of tile.map.items) {
+        const now = children.get(child.id);
+        if (!now || !accessible(now) || now.revision !== child.revision || now.status !== child.status) changed.add(child.id);
+      }
+      for (const id of changed) screens.invalidate(id);
       const next = { ...fresh, offset: tile.offset, bounds: tile.bounds };
       if (camera.space.value) camera.replace(tile, next, changed);
       local.value = local.value.map(t => t === tile ? next : t);
       active.value = next;
       return next;
-    } catch {
-      if (valid()) status.value = 'Не удалось обновить данные после работ. Обновите карту.';
+    } catch (cause) {
+      if (!valid()) return;
+      const code = (cause as { response?: { status?: number } })?.response?.status;
+      if (code === 401 || code === 403 || code === 404) denied();
+      else status.value = 'Не удалось обновить данные карты. Обновите карту.';
     }
   }
   return { tiles, active, geography: camera.loaded, depth: camera.depth, bounds, sceneMap, gap, context: camera.context, hold: camera.hold, space: camera.space, levels: camera.levels, viewport: camera.viewport,

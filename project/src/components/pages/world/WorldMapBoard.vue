@@ -34,11 +34,11 @@ export interface BoardProps {
 }
 </script>
 <script setup lang="ts">
-import { atlasOrigin, blend, inLayer, type AtlasSpace, type AtlasLevel, type CameraFrame } from '@/entities/world/atlasSpace';
+import { atlasOrigin, blend, inLayer, layerView, type AtlasSpace, type AtlasLevel, type CameraFrame } from '@/entities/world/atlasSpace';
 import { campsite, localPoint, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
 import { zoomTarget } from '@/entities/world/mapZoom';
 import { computed, onScopeDispose, ref, watch } from 'vue';
-import { plotAt, plotCenter, plotOutline, plotState, buildMapScene, rowHeight, spacing } from '@/entities/world/mapScene';
+import { plotAt, plotCenter, plotOutline, plotState, buildMapScene, rowHeight, spacing, visibleMarkers } from '@/entities/world/mapScene';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
 import type { MapBounds, PlacedWorldItem, WorldMapData, WorldNode } from '@/entities/world/types';
 import type { MapPick } from '@/entities/world/mapSelection';
@@ -183,7 +183,12 @@ function recenter() {
   if (tile) props.focusTile?.(tile.node.id);
   pan.value?.center();
 }
-defineExpose({ locate, frameAt });
+function markerVisible(id: number) {
+  if (!pan.value) return false;
+  const view = layerView(pan.value.currentView(), currentFactor.value);
+  return visibleMarkers(scene.value.markers, view).some(m => m.nodes.some(n => n.id === id));
+}
+defineExpose({ locate, frameAt, markerVisible });
 function marker(id: number, mode: MapPick) {
   const node = props.map.items.find(n => n.id === id);
   if (node) props.selectMarker(node, mode);

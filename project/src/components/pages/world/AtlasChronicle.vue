@@ -1,13 +1,50 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { activityHistory, type Activity } from '@/services/api/worldActivity';
+import { subscribeSocket } from '@/services/worldSocket';
+import { activityHistory, parseActivityPage, type Activity } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
 const props = defineProps<{ nodeId: number; world: boolean; session: number }>();
-const emit = defineEmits<{ returnToMap: [] }>();
+const emit = defineEmits<{
+  returnToMap: [];
+  reconcile: [node: number, changes: Activity[], recovered: boolean];
+  revoked: [node: number];
+}>();
 const panel = ref<HTMLElement>();
 const entries = ref<Activity[]>([]);
 const next = ref<string | null>(null);
 let request: AbortController;
+let unsubscribe = () => {};
+let settle: ReturnType<typeof setTimeout> | undefined;
+function stop() {
+  clearTimeout(settle);
+  unsubscribe();
+  unsubscribe = () => {};
+}
+// The activity cursor is for replay, independent of the older-page cursor.
+// Facts only invalidate the map. They are never a source of rights or building state.
+function listen(after: number, signal: AbortSignal) {
+  const node = props.nodeId;
+  let disconnected = false;
+  unsubscribe = subscribeSocket(props.world ? 'world' : 'object', () => ({ node, after }), raw => {
+    if (signal.aborted || node !== props.nodeId) return;
+    const page = parseActivityPage(raw);
+    const changes = page.items.filter(event => event.cursor > after);
+    const recovered = disconnected || page.reset;
+    disconnected = false;
+    after = Math.max(after, page.cursor);
+    if (recovered || changes.length) emit('reconcile', node, changes, recovered);
+    if (page.reset) retry.value++;
+  }, revoked => {
+    if (signal.aborted || node !== props.nodeId) return;
+    if (!revoked) { disconnected = true; return; }
+    request.abort();
+    stop();
+    clear();
+    failed.value = true;
+    pending.value = false;
+    emit('revoked', node);
+  });
+}
 const expanded = ref(false), failed = ref(false), pending = ref(true), retry = ref(0);
 const format = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const icon = (type: string) => /build|construction|repair/.test(type) ? 'hammer' : /money|budget|credit|sale/.test(type) ? 'coins'
@@ -30,10 +67,13 @@ async function load(cursor?: string) {
     for (const event of page.items) events.set(event.id, event);
     entries.value = [...events.values()].sort((a, b) => b.cursor - a.cursor);
     next.value = page.next_cursor;
+    // Brief stops during a drag should not churn subscriptions on the shared socket.
+    // Replay from the original HTTP cursor covers this extra settling time.
+    if (!cursor) settle = setTimeout(() => listen(page.cursor, signal), 500);
   } catch (error) {
     if (signal.aborted) return;
     const status = (error as { response?: { status?: number } })?.response?.status;
-    if (status === 401 || status === 403 || status === 404) clear();
+    if (status === 401 || status === 403 || status === 404) { clear(); stop(); }
     failed.value = true;
   } finally {
     if (!signal.aborted) pending.value = false;
@@ -60,7 +100,7 @@ watch(() => [props.nodeId, props.world, props.session, retry.value], (_, __, cle
   pending.value = true;
   // Wait for the camera to settle, and forget the previous object's private history immediately.
   const timer = setTimeout(() => void load(), 250);
-  cleanup(() => { clearTimeout(timer); request.abort(); });
+  cleanup(() => { clearTimeout(timer); request.abort(); stop(); });
 }, { immediate: true });
 </script>
 <template lang="pug">

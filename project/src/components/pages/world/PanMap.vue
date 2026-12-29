@@ -176,7 +176,7 @@ function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }) {
   zoom = 1;
   resize({ point, pivot });
 }
-defineExpose({ center, frameAt, locate });
+defineExpose({ center, frameAt, locate, currentView: () => ({ ...view }) });
 
 function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {
   return { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
