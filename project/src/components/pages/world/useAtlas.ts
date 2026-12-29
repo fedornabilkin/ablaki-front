@@ -8,14 +8,14 @@ import { useAtlasSpace } from './useAtlasSpace';
 
 const pool = () => atlasScreens(id => loadWorldScreen(id, false, true));
 
-export function useAtlas() {
+export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
   let screens = pool();
   const local = shallowRef<AtlasTile[]>([]);
   const gap = ref(false);
   const camera = useAtlasSpace((id, done) => screens.preload(id, done), tile => {
     gap.value = !tile;
     if (tile) active.value = tile;
-  });
+  }, selectedTile);
   const tiles = computed(() => camera.current.value?.tiles ?? local.value);
   const active = shallowRef<AtlasTile>();
   const bounds = computed(() => camera.current.value?.bounds ?? (local.value.length ? atlasBounds(local.value[0]) : undefined));
@@ -89,8 +89,8 @@ export function useAtlas() {
     searching.value = false;
     if (container?.map?.node_id !== tile.node.parent_id) warmParent(tile);
     else extend();
-    // At the city/camp crossover the pivot, not the centre, determines what to warm.
-    if (camera.space.value && (tile.node.type === 'SETTLEMENT' || camera.space.value.campSide === 'camp')) return;
+    // In continuous space only user intent (hover, selection or zoom) warms an interior.
+    if (camera.space.value) return;
     const child = zoomTarget(tile.node, tile.map, 1.8, 1, { x: 0, y: 0 });
     if (child && !camera.cached(child)) screens.preload(child);
   }, { flush: 'post' });

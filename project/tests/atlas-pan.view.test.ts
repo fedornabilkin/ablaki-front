@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import WorldAtlas from '../src/components/pages/world/WorldAtlas.vue';
 import AtlasPlacement from '../src/components/pages/world/AtlasPlacement.vue';
 import { rowHeight, spacing } from '../src/entities/world/mapScene';
@@ -23,7 +23,7 @@ vi.mock('../src/components/pages/world/WorldMapBoard.vue', async () => {
   const { h } = await import('vue');
   return { default: {
     inheritAttrs: false,
-    props: ['viewport', 'selection', 'selectedNode', 'selectMarker', 'clearSelection', 'choose', 'map'],
+    props: ['viewport', 'geography', 'selection', 'selectedNode', 'selectMarker', 'clearSelection', 'choose', 'map'],
     methods: { frameAt() {} },
     render(this: any) { return h('div', { class: 'probe', ...this.$props }); },
   } };
@@ -49,9 +49,10 @@ function screen(node: WorldNode, items: WorldNode[]): WorldScreen {
     map: { bounds, node_id: node.id, items, cells: [{ x: 1, y: 0, state: 'open' }] },
   } as WorldScreen;
 }
-async function mount(allowed = true, writable = true) {
+async function mount(allowed = true, writable = true, pages?: Map<number, WorldScreen>) {
   mocks.auth = reactive({ state: { auth: { revision: 1 } }, getters: { 'auth/user': { id: 12 } } });
   mocks.read.mockImplementation(async (id: number) => {
+    if (pages?.has(id)) return pages.get(id);
     if (id === 8) {
       const page = screen({ ...home, actions: [{ code: 'build', allowed, reasons: [] }] }, [shop]);
       page.capabilities!.world_write = writable;
@@ -171,4 +172,58 @@ it.each([[false, true], [true, false]])('does not infer building access from own
   await flushView();
   expect(mocks.templates).not.toHaveBeenCalled();
   app.unmount();
+});
+
+it('retains a selected neighbour across cache pressure without opening interiors along the way', async () => {
+  const pages = new Map<number, WorldScreen>();
+  const region = path[2];
+  const cities = [city, make(20, 'SETTLEMENT', region.id, 'Второй', 1), make(21, 'SETTLEMENT', region.id, 'Третий', 2)];
+  function add(route: WorldNode[], children: WorldNode[]) {
+    const node = route.at(-1)!;
+    pages.set(node.id, { ...screen(node, children), navigation: { node, breadcrumbs: route } } as WorldScreen);
+  }
+  add(path.slice(0, 3), cities);
+  const marker = make(901, 'BUILDING', other.id, 'Соседская мастерская');
+  const denied = 102;
+  let id = 100;
+  for (const town of cities) {
+    const route = [...path.slice(0, 3), town], plots: WorldNode[] = [];
+    for (let x = -2; x <= 2; x++) for (let y = -1; y <= 1; y++) {
+      const plot = town === city && !y && x === 0 ? home : town === city && !y && x === 1 ? other
+        : { ...make(id++, 'PLOT', town.id, 'Участок'), coordinates: { x, y } };
+      if (plot.id === denied) plot.actions = [{ code: 'open', allowed: false, reasons: [] }];
+      const object = plot === other ? marker : make(1000 + plot.id, 'BUILDING', plot.id, 'Склад');
+      plots.push(plot);
+      add([...route, plot], [object]);
+    }
+    add(route, plots);
+  }
+  const { app, board, pan, root } = await mount(true, true, pages);
+  onTestFinished(() => app.unmount());
+  async function visit(x: number) {
+    await pan(x * 5);
+    for (let i = 0; i < 6; i++) await flushView();
+    const ids = board().geography.map((t: { node: WorldNode }) => t.node.id);
+    expect(ids.length).toBeLessThanOrEqual(36);
+    expect(new Set(ids).size).toBe(ids.length);
+    return ids;
+  }
+  await visit(1);
+  board().selectMarker(marker);
+  const first = await visit(1);
+  for (let x = 2; x <= 12; x++) await visit(x);
+  const far = await visit(12);
+  expect(far).toContain(home.id);
+  expect(far).toContain(other.id);
+  expect(first.some((id: number) => !far.includes(id))).toBe(true);
+  expect(viewText(root)).not.toMatch(/Соседская мастерская|Бюджет/);
+  const turn = mocks.read.mock.calls.length;
+  await visit(11);
+  expect(mocks.read.mock.calls.length).toBe(turn);
+  for (let x = 10; x >= 1; x--) await visit(x);
+  expect(viewText(root)).toContain(marker.label);
+  const reads = mocks.read.mock.calls.map(([id]) => id);
+  expect(reads).not.toContain(denied);
+  expect(reads.filter(id => id >= 1000)).toEqual([]);
+  expect(reads.filter(id => id === other.id)).toHaveLength(1);
 });

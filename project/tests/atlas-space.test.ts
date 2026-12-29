@@ -103,6 +103,17 @@ describe('continuous camera', () => {
     expect(tileAddress({ x: a.x + 2.49, y: a.y }, 4)).toEqual(a);
     expect(tileAddress({ x: a.x + 2.5, y: a.y }, 4)).toEqual(b);
   });
+  it('looks ahead only in the pan direction and keeps every intersecting block behind', () => {
+    const view = { x: -4 * spacing, y: -4 * rowHeight, width: 9 * spacing, height: 9 * rowHeight };
+    const blocks = (x: number) => visibleBlocks(space, view, 4, { x, y: 0 }).map(a => [a.x, a.y]);
+    for (const direction of [-1, 1]) {
+      const ahead = blocks(direction);
+      expect(ahead).toContainEqual([5 * direction, 5]);
+      expect(ahead).not.toContainEqual([-5 * direction, 5]);
+      expect(ahead).toContainEqual([-5 * direction, 0]);
+      expect(ahead).toContainEqual([0, 0]);
+    }
+  });
   it('clips all layers at the world rim without allocating a global grid', () => {
     expect(bounds).toEqual({ x: -1562, y: -1562, width: 3125, height: 3125 });
     const rim = space.limit(viewAt({ x: 100000, y: -100000 }));
@@ -275,6 +286,41 @@ describe('navigation from real parent maps', () => {
     reply(region.id, tile(branch, [city, next]).page);
     return { pending, focus, camera, reply };
   }
+  it('only fills a freed request slot from the latest window after a rapid reversal', () => {
+    const path = [...branch, city];
+    const camps = [-2, -1, 0, 1, 2].map(x => node(30 + x, 'PLOT', city.id, x));
+    const pending = new Map<number, (page?: WorldScreen) => void>();
+    const ids: number[] = [];
+    const camera = useAtlasSpace((id, done) => {
+      expect(pending.has(id)).toBe(false);
+      pending.set(id, done);
+      expect(pending.size).toBeLessThanOrEqual(2);
+      ids.push(id);
+    }, vi.fn());
+    const pan = (x: number) => {
+      const origin = address([...path, camps[x + 2]]);
+      const view = { x: (origin.x + origin.y) * spacing, y: (origin.x - origin.y) * rowHeight,
+        width: spacing, height: rowHeight };
+      camera.viewport({ view, zoom: 1, track: true });
+    };
+    const reply = (id: number, page: WorldScreen) => {
+      const done = pending.get(id)!;
+      pending.delete(id);
+      done(page);
+    };
+    camera.start(tile([...path, camps[2]]));
+    pan(1);
+    reply(city.id, tile(path, camps).page);
+    for (const x of [1, 2, 1, -1, -2]) pan(x);
+    expect(ids).toEqual([city.id, 31, 32]);
+    reply(32, tile([...path, camps[4]]).page);
+    expect(ids).toEqual([city.id, 31, 32, 28]);
+    reply(28, tile([...path, camps[0]]).page);
+    reply(31, tile([...path, camps[3]]).page);
+    pan(-2);
+    expect(camera.busy.value).toBe(false);
+    expect(ids).toHaveLength(4);
+  });
   it('streams through the common ancestor and into a different city without a page change', () => {
     const { pending, focus, camera, reply } = load();
     expect([...pending.keys()]).toEqual([next.id]);

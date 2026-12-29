@@ -22,7 +22,12 @@ const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
 const route = useRoute(), router = useRouter(), auth = useStore();
-const { tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport, neighbourInfo, status, searching, otherPair, prepare, show, reset, read, refreshTile } = useAtlas();
+// Only the original, still loaded tile can supply details and actions to the card.
+const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode }>();
+const {
+  tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport,
+  neighbourInfo, status, searching, otherPair, prepare, show, reset, read, refreshTile,
+} = useAtlas(() => mark.value?.object ? mark.value.tile : undefined);
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
@@ -37,8 +42,6 @@ watch([active, gap], () => {
   if (box && box.top < 0) minimum.value = Math.ceil(window.innerHeight - box.top);
 });
 const board = ref<InstanceType<typeof WorldMapBoard>>();
-// Only the original, still loaded tile can supply details and actions to the card.
-const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode }>();
 // A child and its parent can have the same coordinates. Never project the
 // cached selection onto a different level or use its actions there.
 const sceneMark = computed(() => {
