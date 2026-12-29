@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import WorldAtlas from '../src/components/pages/world/WorldAtlas.vue';
+import AtlasCellActions from '../src/components/pages/world/AtlasCellActions.vue';
 import AtlasPlacement from '../src/components/pages/world/AtlasPlacement.vue';
 import { rowHeight, spacing } from '../src/entities/world/mapScene';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
@@ -35,6 +36,7 @@ vi.mock('../src/components/pages/world/WorldMapBoard.vue', async () => {
   } };
 });
 clientView(WorldAtlas, 'components/pages/world/WorldAtlas.vue');
+clientView(AtlasCellActions, 'components/pages/world/AtlasCellActions.vue');
 clientView(AtlasPlacement, 'components/pages/world/AtlasPlacement.vue');
 afterEach(() => vi.resetAllMocks());
 
@@ -395,4 +397,28 @@ it.each([
   await flushView();
   expect(viewText(root)).toContain(title);
   expect(board().selectedNode).toBeUndefined();
+});
+
+it('keeps placement and zoom in the dock and reaches both survey levels without duplicate controls', async () => {
+  const page = screen(home, []);
+  Object.assign(page.map!, { can_expand: true, exploration: { allowed: true, level: 2,
+    survey: { level: 5, maps: [{ x: 1, y: 0, grid: '0000000000222000000000000', below: [] }], blocked: [] } } });
+  const { root, app, board } = await mount(true, true, new Map([[home.id, page]]));
+  board().choose({ x: 1, y: 0 });
+  const dock = () => findView(root, n => n.props.class === 'dock')!;
+  const button = (label: string) => findView(dock(), n => n.props['aria-label'] === label);
+  await vi.waitFor(() => expect(button('Приблизить участок')).toBeDefined());
+  expect(button('Разместить объект')).toBeDefined();
+  expect(button('Разместить предмет')).toBeDefined();
+  expect(viewText(root)).not.toMatch(/Клетки внутри|Разместить объект|Разместить предмет/);
+  button('Приблизить участок')!.props.onClick();
+  await flushView();
+  expect(viewText(root)).toContain('Уровень 6');
+  expect(button('Разместить объект')).toBeUndefined();
+  findView(root, n => n.props['aria-label']?.startsWith('(0, 0)'))!.props.onClick();
+  await flushView();
+  expect(viewText(root)).toContain('Уровень 7');
+  expect(board().selection).toEqual([{ x: 1, y: 0 }]);
+  expect(mocks.templates).not.toHaveBeenCalled();
+  app.unmount();
 });

@@ -1,25 +1,37 @@
-import { reactive } from 'vue';
+import { h, reactive, type SetupContext } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
+import WorldHelpHint from '../src/components/pages/world/WorldHelpHint.vue';
 import AtlasPlacement from '../src/components/pages/world/AtlasPlacement.vue';
 
+vi.mock('naive-ui', () => ({
+  NPopover: { setup: (_: unknown, { slots }: SetupContext) => () => h('div', [slots.trigger?.(), slots.default?.()]) },
+}));
 const read = vi.hoisted(() => vi.fn());
 vi.mock('../src/services/api/simpleWorld', () => ({ templates: read }));
+clientView(WorldHelpHint, 'components/pages/world/WorldHelpHint.vue');
 clientView(AtlasPlacement, 'components/pages/world/AtlasPlacement.vue');
-const shed = { id: 1, name: 'Склад', available: true, compatible: true };
+const shed = { id: 1, name: 'Склад', kind: 'CHEST', build_seconds: 90, economy: { price_cr: '2.1250' }, available: true, compatible: true };
 afterEach(() => { vi.resetAllMocks(); });
 
 it('previews only eligible templates, moving the preview without navigation or a command', async () => {
   read.mockResolvedValue([shed, { ...shed, id: 2, name: 'Шалаш' },
-    { ...shed, id: 3, name: 'Скрыто', compatible: false }, { ...shed, id: 4, name: 'Закрыто', available: false },
+    { ...shed, id: 3, name: 'Скрыто', compatible: false }, { ...shed, id: 4, name: 'Огород', available: false, unavailable_reason: 'Не хватает досок' },
     { id: 5, name: 'Неизвестно', compatible: true }]);
   const preview = vi.fn();
   const state = reactive({ point: { x: -1, y: 0 } });
   const { root, app } = mountView(AtlasPlacement, () => ({ ...state, nodeId: 7, onPreview: preview }));
   await flushView();
   const link = () => findView(root, n => n.tag === 'a')?.props.to;
-  const button = (name: string) => findView(root, n => n.tag === 'button' && viewText(n) === name)!;
-  expect(viewText(root)).not.toMatch(/Скрыто|Закрыто|Неизвестно/);
+  const button = (name: string) => findView(root, n => n.tag === 'button' && viewText(n).includes(name) && n.props.class?.includes('build-tile'))!;
+  expect(viewText(root)).not.toMatch(/Скрыто|Неизвестно|Место · 1 клетка|Занято/);
+  expect(viewText(button('Склад'))).toMatch(/2.125.*Доступно/);
+  expect(findView(button('Склад'), n => n.props.icon === 'box')).toBeDefined();
+  expect(button('Огород').props.disabled).toBe(true);
+  expect(button('Огород').props.title).toBe('Не хватает досок');
+  expect(viewText(button('Огород'))).toContain('Недоступно');
+  button('Огород').props.onClick();
+  expect(preview).not.toHaveBeenCalled();
   expect(link()).toBeUndefined();
   button('Склад').props.onClick();
   await flushView();

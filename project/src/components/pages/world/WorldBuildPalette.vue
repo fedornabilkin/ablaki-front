@@ -3,7 +3,7 @@ import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldCatalogFilters from './WorldCatalogFilters.vue';
 import WorldCatalogGrid from './WorldCatalogGrid.vue';
 
-import WorldCredits from '@/components/pages/world/WorldCredits.vue';
+import WorldBuildTile from './WorldBuildTile.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { NAlert, NButton, NSkeleton } from 'naive-ui';
@@ -17,7 +17,6 @@ import { templates, build, type Template, type Build } from '@/services/api/simp
 import { worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { useCampsiteCraft } from '@/hooks/useCampsiteCraft';
-import { formatDuration } from '@/entities/world/duration';
 const props = defineProps<{ preset?: Template; node: WorldNode; map: WorldMapData | null; selection: MapPoint[]; owner: number; session: number; revision: number; writable: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
 const choices = ref<Template[]>([]), project = ref<Build | null>(null), open = ref(false), error = ref(''), loading = ref(false), name = ref('');
@@ -47,7 +46,6 @@ watch(() => [props.node.id, props.session, props.revision], async () => {
   finally { if (current === generation) loading.value = false; }
 }, { immediate: true });
 watch([() => props.node.id, () => props.session], () => { placed.value = null; choices.value = []; open.value = false; project.value = null; chosen.value = null; position.value = null; search.value = ''; group.value = 'all'; readyOnly.value = false; }, { flush: 'sync' });
-function icon(item: Template) { return ({ PLOT: 'seedling', BED: 'seedling', CHEST: 'box', PLACE: 'cube', ROOM: 'house' } as Record<string, string>)[item.kind ?? ''] ?? 'house'; }
 function reason(item: Template) { return item.compatible === false ? item.unavailable_reason : !props.node.owned_by_me ? 'Требуются права владельца.' : props.node.status !== 'active' ? 'Сначала завершите строительство.' : !cell.value ? 'Выберите одну свободную открытую ячейку.' : item.unavailable_reason || 'Ресурсы и оборудование доступны.'; }
 function accept(result: Record<string, unknown> | undefined) {
   if (!result?.build) return;
@@ -91,30 +89,11 @@ section.build-palette(aria-label="Каталог построек")
     world-catalog-grid.build-tiles(label="Постройки" v-if="loading && !choices.length" role="status" aria-label="Загрузка плиток")
       n-skeleton(v-for="index in 6" :key="index" height="120px" :sharp="false")
     world-catalog-grid.build-tiles(label="Постройки" v-else)
-      .build-tile-wrap.catalog-tile-wrap(v-for="item in filteredChoices" :key="item.id")
-        .tile-information
-          world-help-hint(:label="`Описание: ${item.name}`" symbol="i")
-            p {{ item.description || item.name }}
-            p {{ reason(item) }}
-            p {{ item.material_summary || 'Материалы не нужны' }}
-            p(v-if="item.builder_elixir_used") Время с учётом одного эликсира из рюкзака.
-            p Трудоёмкость: {{ formatDuration(item.build_seconds) }} реального времени работы. Владелец работает бесплатно; помощникам выделяется отдельный бюджет.
-        button.build-tile.catalog-tile(type="button" :class="{ unavailable: item.compatible === false, shortage: item.compatible !== false && item.available !== true, ready: item.available === true && node.owned_by_me && writable && node.status === 'active' }" :disabled="blocked || !cell || item.available !== true" :title="reason(item)" @click="choose(item)")
-          font-awesome-icon(:icon="icon(item)" aria-hidden="true")
-          strong {{ item.name }}
-          .build-costs
-            world-credits(v-if="item.economy" :value="item.economy.price_cr" cost)
-            span.build-duration
-              font-awesome-icon(icon="clock" aria-hidden="true")
-              |  {{ formatDuration(item.build_seconds) }}
-            span(v-if="item.builder_elixir_used" title="Будет израсходован один эликсир") 🧪 ×1
+      world-build-tile(v-for="item in filteredChoices" :key="item.id" :item="item" :reason="reason(item)" :disabled="blocked || !cell" :ready="item.available === true && node.owned_by_me && writable && node.status === 'active'" @choose="choose(item)")
     p.palette-empty(v-if="!loading && !filteredChoices.length") По этим фильтрам построек нет.
   build-settings-modal(:inline="!!preset" v-model:show="open" :project="project" :name="name" :owner="owner" :session="session" :draft="draft" :budget-error="budgetError" :creating="runner.busy.value" :creation-error="runner.error.value" :creation-pending="!!runner.pending.value" @refresh-budget="refreshBudget" @create="create" @saved="emit('changed')")
 </template>
 <style scoped>
 .build-palette { display: grid; gap: .75rem; min-width: 0; }
-.tile-information { position: absolute; right: .1rem; top: .1rem; z-index: 1; }
-.build-costs { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .6rem; color: var(--text-muted); font-size: .75rem; }
-.build-duration svg { margin-right: .2rem; }
 .palette-empty { margin: 0; color: var(--text-muted); font-size: .8125rem; }
 </style>

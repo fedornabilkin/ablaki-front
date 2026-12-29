@@ -27,19 +27,22 @@ const line = computed(() => {
   const count = (step: number) => [-2, -1, 0, 1, 2].filter(i => grid.value?.[12 + i * step] !== '0').length;
   return 'Ряд ' + count(1) + '/5 · Столбец ' + count(5) + '/5';
 });
-const error = ref(''), waiting = ref(false), personal = ref(false);
+const error = ref(''), professionPending = ref(false), personal = ref(false);
+const progress = ref('');
+const canEnter = computed(() => !path.value.length && !!next.value);
 const purchase = shallowRef<{ quote: WorldQuote; input: MapCellInput; price: string; charge: string }>();
 const displayed = computed(() => purchase.value?.price ?? (target.value && quotedCellPrice(props.map, target.value)));
 const submitted = ref(false);
-const busy = computed(() => submitted.value || props.disabled || waiting.value || props.command.busy.value || !!props.command.pending.value);
+const busy = computed(() => submitted.value || props.disabled || professionPending.value || !!progress.value || props.command.busy.value || !!props.command.pending.value);
 const explorer = shallowRef<Awaited<ReturnType<typeof loadExplorer>>>();
 let epoch = 0;
 function reset() {
   epoch++;
   submitted.value = false;
+  progress.value = '';
   explorer.value = undefined;
   purchase.value = undefined;
-  waiting.value = false;
+  professionPending.value = false;
   error.value = '';
 }
 function enter() {
@@ -47,6 +50,12 @@ function enter() {
   path.value = [...path.value, target.value];
   picked.value = undefined;
   emit('inside', true);
+}
+function pick(p: MapPoint) {
+  if (busy.value) return;
+  picked.value = p;
+  // A purchased square with a deeper survey has no further action at this level.
+  if (next.value) enter();
 }
 function back() {
   if (busy.value) return;
@@ -71,7 +80,7 @@ onScopeDispose(reset);
 async function profession() {
   if (busy.value || state.value !== 'closed' || !props.map.exploration?.allowed) return;
   const current = ++epoch, track = explorer.value;
-  waiting.value = true; error.value = '';
+  professionPending.value = true; error.value = '';
   try {
     if (!track) {
       const result = await loadExplorer();
@@ -87,21 +96,23 @@ async function profession() {
     if (result && current === epoch) explorer.value = undefined;
   } catch (cause) {
     if (current === epoch) error.value = worldError(cause);
-  } finally { if (current === epoch) waiting.value = false; }
+  } finally { if (current === epoch) professionPending.value = false; }
 }
 async function request(action: 'explore' | 'buy', quoteOnly = false) {
   const p = target.value;
   if (!p || !props.map.exploration?.allowed || !props.map.can_expand || busy.value || hint.value || state.value !== (action === 'buy' ? 'discovered' : 'closed')) return;
   const shown = displayed.value;
-  if (action === 'buy' && purchase.value && !quoteOnly) {
-    const { input, quote } = purchase.value;
-    return pay(input, quote, ++epoch);
-  }
   const id = props.map.node_id, current = ++epoch;
-  const input: MapCellInput = { cells: [{ x: p.x, y: p.y }], top_up: action === 'buy' && personal.value,
-    use_elixir: action === 'explore' && !!elixir.value, ...(path.value.length ? { path: path.value } : {}) };
-  waiting.value = true; error.value = '';
+  error.value = '';
+  progress.value = action === 'explore' ? 'Исследуем клетку…'
+    : quoteOnly || !shown || (personal.value && !purchase.value) ? 'Уточняем стоимость…' : 'Покупаем клетку…';
   try {
+    if (action === 'buy' && purchase.value && !quoteOnly) {
+      await pay(purchase.value.input, purchase.value.quote, current);
+      return;
+    }
+    const input: MapCellInput = { cells: [{ x: p.x, y: p.y }], top_up: action === 'buy' && personal.value,
+      use_elixir: action === 'explore' && !!elixir.value, ...(path.value.length ? { path: path.value } : {}) };
     const quote = await previewMapCells(id, action, input);
     if (current !== epoch || props.disabled) return;
     const terms = quote.terms;
@@ -128,7 +139,9 @@ async function request(action: 'explore' | 'buy', quoteOnly = false) {
     }
   } catch (cause) {
     if (current === epoch) error.value = worldError(cause);
-  } finally { if (current === epoch) waiting.value = false; }
+  } finally {
+    if (current === epoch) progress.value = '';
+  }
 }
 async function pay(input: MapCellInput, quote: WorldQuote, turn: number) {
   submitted.value = true;
@@ -136,8 +149,9 @@ async function pay(input: MapCellInput, quote: WorldQuote, turn: number) {
   try {
     const response = await props.command.submit('/nodes/' + props.map.node_id + '/map-buy', { ...input }, quote);
     if (!response && turn === epoch) submitted.value = false;
-  } finally {
-    if (turn === epoch && !props.command.busy.value && !props.command.pending.value) waiting.value = false;
+  } catch (cause) {
+    if (turn === epoch) submitted.value = false;
+    throw cause;
   }
 }
 const action = computed(() => {
@@ -150,11 +164,11 @@ const action = computed(() => {
     icon: 'coins', run: () => request('buy'),
   };
 });
-defineExpose({ action, busy });
+defineExpose({ action, busy, progress, canEnter, enter });
 </script>
 
 <template lang="pug">
-.survey
+.survey(v-if="grid || state === 'closed' || state === 'discovered'")
   template(v-if="grid")
     .row
       button.back(type="button" :disabled="busy" @click="back") ← Назад
@@ -162,7 +176,7 @@ defineExpose({ action, busy });
     p(v-if="level === 6") {{ line }}
     p(v-else) Все 25 клеток исследованы. Покупайте только нужные.
     .grid(role="group" :aria-label="'Клетки уровня ' + level")
-      button(v-for="(p,i) in positions" :key="i" type="button" :disabled="busy" :data-state="grid[i]" :class="{ centre: i === 12 }" :aria-pressed="picked?.x === p.x && picked?.y === p.y" :aria-label="coords(p) + ' · ' + labels[cellStatus(map,path,p)]" @click="picked = p")
+      button(v-for="(p,i) in positions" :key="i" type="button" :disabled="busy" :data-state="grid[i]" :class="{ centre: i === 12 }" :aria-pressed="picked?.x === p.x && picked?.y === p.y" :aria-label="coords(p) + ' · ' + labels[cellStatus(map,path,p)] + (level === 6 && grid[i] === '2' ? ' · Приблизить участок' : '')" @click="pick(p)")
         small(v-if="grid[i] === '1' && quotedCellPrice(map,p)") {{ formatExactCredits(quotedCellPrice(map,p) || '0') }}
         font-awesome-icon(v-else :icon="grid[i] === '2' ? 'check' : grid[i] === '1' ? 'coins' : 'compass'" aria-hidden="true")
     p(v-if="level === 6") Для прохода нужен целый ряд или столбец через центр. Достаточно исследования, без покупки.
@@ -171,8 +185,8 @@ defineExpose({ action, busy });
     p(v-if="hint") {{ hint }}
     template(v-else)
       p(v-if="level === 5") Внутри откроются три клетки от края до центра.
-      button.primary(v-if="!docked || path.length" type="button" :disabled="busy" @click="request('explore')")
-        font-awesome-icon(icon="compass")
+      button.primary(v-if="!docked || path.length" type="button" :disabled="busy" :aria-busy="!!progress" @click="request('explore')")
+        font-awesome-icon(:icon="progress ? 'spinner' : 'compass'" :spin="!!progress" aria-hidden="true")
         | {{ elixir ? 'Исследовать · 1 эликсир' : 'Исследовать' }}
     template(v-if="map.exploration?.allowed && (map.exploration.level < 2 || elixir)")
       p(v-if="explorer === null") Профессия пока недоступна.
@@ -187,19 +201,17 @@ defineExpose({ action, busy });
     p(v-if="level === 6") Покупка откроет для осмотра все 25 клеток внутри.
     p(v-if="displayed") Стоимость {{ formatExactCredits(displayed) }} Cr
       span(v-if="purchase && personal")  · С личного баланса {{ formatExactCredits(purchase.charge) }} Cr
-    button.primary(v-if="!docked || path.length" type="button" :disabled="busy" @click="request('buy')")
-      font-awesome-icon(icon="coins")
+    button.primary(v-if="!docked || path.length" type="button" :disabled="busy" :aria-busy="!!progress" @click="request('buy')")
+      font-awesome-icon(:icon="progress ? 'spinner' : 'coins'" :spin="!!progress" aria-hidden="true")
       | {{ !displayed || (personal && !purchase) ? 'Уточнить стоимость' : 'Приобрести' }}
     label
       input(type="checkbox" v-model="personal" :disabled="busy")
       | Доплатить с личного баланса при нехватке бюджета
   p(v-if="error" role="alert") {{ error }}
-  p(v-if="docked && action" class="action-help")
+  p.action-help(v-if="progress" role="status") {{ progress }}
+  p.action-help(v-else-if="docked && action")
     font-awesome-icon(:icon="action.icon" aria-hidden="true")
     |  {{ action.label }} — кнопка слева на карте
-  button(v-if="next"  type="button" :disabled="busy" @click="enter")
-    font-awesome-icon(icon="cubes")
-    | Клетки внутри · уровень {{ level + 1 }}
 </template>
 <style scoped>
 .survey { display: grid; gap: .6rem; min-width: 0; }
