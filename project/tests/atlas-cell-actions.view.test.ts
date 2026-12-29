@@ -239,3 +239,17 @@ it('rejects malformed or negative share amounts', () => {
   data.maps[0].offer.parts.length=2;
   expect(()=>parseCellSurvey(data)).toThrow();
 });
+
+it('points to the floating action by the cell without duplicating purchase in the card', async () => {
+  const map = fixture();
+  map.cells[0].state = 'discovered';
+  map.exploration!.survey!.maps[0].offer!.known = 25;
+  const command = { busy: ref(false), pending: ref(null), submit: vi.fn() };
+  const { root, app } = mountView(AtlasCellActions, () => ({ docked: true, command, path: [], map, point, disabled: false }));
+  try {
+    await flushView();
+    expect(viewText(root)).toContain('кнопка рядом с выбранной клеткой');
+    expect(findView(root, n => n.tag === 'button' && viewText(n).includes('Приобрести'))).toBeFalsy();
+    expect(command.submit).not.toHaveBeenCalled();
+  } finally { app.unmount(); }
+});

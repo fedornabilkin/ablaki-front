@@ -178,7 +178,7 @@ defineExpose({ action, busy, progress, canEnter });
   p.action-help(v-if="progress" role="status") {{ progress }}
   p.action-help(v-else-if="docked && action")
     font-awesome-icon(:icon="action.icon" aria-hidden="true")
-    |  {{ action.label }} — кнопка слева на карте
+    |  {{ action.label }} — кнопка рядом с выбранной клеткой
 </template>
 <style scoped>
 .survey { display: grid; gap: .6rem; min-width: 0; }
