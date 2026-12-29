@@ -483,7 +483,7 @@ it('paints only the atlas, preserves the fallback for failed loads and keeps dec
   app.unmount();
 });
 
-it('marks a surveyed empty plot for purchase only in the atlas', async () => {
+it('keeps the purchase hint without drawing a coin in the atlas', async () => {
   const bounds = { x: 0, y: 0, width: 2, height: 1 };
   const scene = buildMapScene([], [{ x: 0, y: 0, state: 'discovered' }, { x: 1, y: 0, state: 'open' }], bounds);
   const board = { node: camp, map: { items: [] }, occupied: () => false, equipment: () => undefined, cellPrice: () => '10' };
@@ -495,7 +495,8 @@ it('marks a surveyed empty plot for purchase only in the atlas', async () => {
   expect(coin()).toBeUndefined();
   mode.overview = true;
   await flushView();
-  expect(coin()?.props['aria-label']).toBe('Исследовано · нужно приобрести');
+  expect(coin()).toBeUndefined();
+  expect(findView(root, n => n.props['aria-label'] === 'К покупке')).toBeDefined();
   app.unmount();
 });
 

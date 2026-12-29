@@ -16,7 +16,7 @@ import meadow from '@/assets/world/terrain/meadow.webp';
 import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
 import { landscapeLayer } from '@/entities/world/landscape';
-import { localPoint, tileAt } from '@/entities/world/campAtlas';
+import { campSigns, hasCentre, campsite, localPoint, tileAt } from '@/entities/world/campAtlas';
 import { mapPick, withinMap, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, objectKind, plotAt, plotOutline, plotCenter, plotPaths, rowHeight, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
@@ -124,6 +124,17 @@ const borders = computed(() => {
     points: polygon(plotOutline(b, { x: b.x + b.width - 1, y: b.y + b.height - 1 })),
   }));
 });
+function position(point: MapPoint) {
+  const c = plotCenter(props.grid!, point);
+  return 'translate(' + (c.x - offset.value.x) + ' ' + (c.y - offset.value.y) + ')';
+}
+const signs = computed(() => painted.value && props.grid ? campSigns(props.board?.tiles ?? []) : []);
+const slope = Math.atan(rowHeight / spacing) * 180 / Math.PI;
+const centres = computed(() => !painted.value || !props.grid ? [] : (props.board?.tiles ?? []).flatMap(t => {
+  if (!hasCentre(t)) return [];
+  const sprite = objectArt(t.node, buildingStage(t.node));
+  return [{ node: t.node, sprite, point: t.offset }];
+}));
 const annotations = computed(() => {
   const board = props.board;
   if (!board || !paths.value) return [];
@@ -134,7 +145,7 @@ const annotations = computed(() => {
     if (state === 'closed' && !explore && !item) return [];
     const free = !item && state === 'open';
     const purchase = painted.value && !item && state === 'discovered';
-    const icon = item ? item.icon || 'cube' : purchase ? 'coins' : explore ? 'search' : '';
+    const icon = item ? item.icon || 'cube' : !painted.value && explore ? 'search' : '';
     const price = !painted.value && !item && state === 'discovered' ? board.cellPrice(cell) : '';
     const hint = item ? item.name || 'Предмет' : free ? 'Свободно' : explore ? 'Можно исследовать' : 'К покупке';
     const label = item ? hint : price ? price + ' Cr' : state === 'discovered' ? hint : '';
@@ -184,6 +195,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
   const sparse = !!node.parent_id && smallCamps.value.has(node.parent_id);
+  const schematic = painted.value && board?.tiles?.some(t => t.node.id === node.parent_id && campsite(t.node));
   const dense = !sparse && props.markers.size > 4;
   // Reserve room for the roofs of the next row on tightly built maps.
   const labelScale = painted.value && dense ? .96 : dense ? .6 : .32;
@@ -197,7 +209,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
     key: marker.x + ':' + marker.y, x, y, node, coordinates, kind, active, target, details, here,
     icon: sceneIcon(node, kind),
     name: node.label + suffix + (stage ? ' · ' + stage.label : '') + (details ? ' · ' + details.description : ''),
-    label, labelWidth, sprite, stage, sparse,
+    label, labelWidth, sprite, stage, sparse, schematic,
   };
 }));
 const focusedSprite = computed(() => {
@@ -210,7 +222,7 @@ const captions = computed(() => {
   const markers = visible.value;
   return markers.flatMap(m => {
     if (!m.label || !m.sprite || !loaded.value[m.sprite.sheet]) return [];
-    let y = m.y - (m.sparse ? 116 : 92);
+    let y = m.y - (m.schematic ? 65 : m.sparse ? 116 : 92);
     // Keep a foreground label off the roof of the building behind it.
     if (m.sparse && markers.some(b => b.x === m.x && b.y === m.y - 2 * rowHeight)) {
       if (!m.active && markers.some(b => b.x === m.x && b.y === m.y + 2 * rowHeight)) return [];
@@ -222,6 +234,7 @@ const captions = computed(() => {
 const usedSheets = computed(() => {
   const used = new Set<Sheet>();
   for (const { sprite } of visible.value) if (sprite) used.add(sprite.sheet);
+  for (const { sprite } of centres.value) if (sprite) used.add(sprite.sheet);
   if (terrain.value?.dressing.length) used.add('woodland');
   return [...used];
 });
@@ -296,7 +309,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       font-awesome-icon(:icon="icon" x="-17" y="-24" width="34" height="34" aria-hidden="true")
   foreignObject(v-if="painted && art && paths" :x="frame.x" :y="frame.y" :width="view.width" :height="view.height" aria-hidden="true" pointer-events="none")
     canvas(ref="surface" xmlns="http://www.w3.org/1999/xhtml" style="width: 100%; height: 100%; display: block")
-  g.plots(v-if="paths" :class="{ landscape: painted && art }")
+  g.plots(v-if="paths" :class="{ atlas: painted, landscape: painted && art }")
     path.unknown(v-if="paths.unknown" :d="paths.unknown" aria-hidden="true")
     path.blocks(v-if="paths.blocks" :d="paths.blocks" aria-hidden="true")
     path.closed(v-if="paths.closed" :d="paths.closed")
@@ -315,14 +328,23 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     path.selected(v-if="selectedPath" :class="{ candidate: !!placement }" :d="selectedPath")
     polygon.selection-outline(v-if="selectedFootprint" :points="polygon(selectedFootprint.footprint || [])" pointer-events="none" aria-hidden="true")
     path.selection-outline(v-else-if="painted && selectedPath && !placement" :d="selectedPath" pointer-events="none" aria-hidden="true")
-  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here, sparse } in visible" :key="key"
+  g.signs(v-if="signs.length" pointer-events="none" aria-hidden="true")
+    g(v-for="s in signs" :key="s.x + '/' + s.y" :transform="position(s) + ' rotate(' + (s.angle * slope) + ') scale(' + badgeScale + ')'")
+      path(d="M-21 0L-10 -9V-4H10V-9L21 0L10 9V4H-10V9Z" fill="#ffda91" stroke="#382718" stroke-width="2" stroke-linejoin="round")
+  g.centre(v-for="c in centres" :key="'self-'+c.node.id" :transform="position(c.point)" :data-source-id="c.node.id" :aria-label="c.node.label + ' · центр объекта'" role="button" tabindex="0"
+    @keydown.enter.prevent.stop="emit('plot', c.point, mapPick($event))" @keydown.space.prevent.stop="emit('plot', c.point, mapPick($event))")
+    path(:d="'M0 0' + diamond" fill="transparent")
+    svg(v-if="c.sprite && loaded[c.sprite.sheet]" x="-90" y="-111" width="180" height="154" :viewBox="c.sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
+      use(:href="'#' + prefix + c.sprite.sheet")
+    font-awesome-icon(v-else :icon="sceneIcon(c.node, landmark(c.node))" x="-22" y="-35" width="44" height="44" color="#ffddaa" pointer-events="none")
+  g.landmark(v-for="{ key, x, y, node, coordinates, kind, icon, active, target, name, label, sprite, stage, details, here, sparse, schematic } in visible" :key="key"
     :transform="'translate(' + x + ' ' + y + ')'" :class="[kind, { active, owned: node.owned_by_me, campsite: details?.home, locked: details?.locked }]" role="button" tabindex="0"
     :data-art="sprite?.sheet" :data-stage="stage?.stage" :aria-pressed="active" :aria-label="name" :data-node-id="node.id" :data-target-id="target.id")
     title {{ name }}
     template(v-if="sprite && loaded[sprite.sheet]")
       path.sprite-hit(:d="'M0 0' + diamond" fill="transparent")
       ellipse(cx="0" cy="12" rx="60" ry="24" fill="#12150855" pointer-events="none")
-      svg.sprite(:x="sparse ? -90 : -74" :y="sparse ? -111 : -89" :width="sparse ? 180 : 148" :height="sparse ? 154 : 132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
+      svg.sprite(:transform="schematic ? 'scale(.52)' : undefined" :x="sparse ? -90 : -74" :y="sparse ? -111 : -89" :width="sparse ? 180 : 148" :height="sparse ? 154 : 132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
         use(:href="'#' + prefix + sprite.sheet")
     use(v-else :href="'#' + prefix + icon")
   g.labels(v-if="paths" pointer-events="none")
@@ -333,9 +355,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       title {{ a.title }}
       path(:d="diamond" fill="transparent")
       path.map-free(v-if="a.free && !painted" d="M-7 0H7 M0 -7V7")
-      g.purchase(v-if="a.purchase" :transform="'scale(' + badgeScale + ')'" aria-label="Исследовано · нужно приобрести")
-        font-awesome-icon(icon="coins" x="-11" y="-11" width="22" height="22")
-      font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
+      font-awesome-icon(v-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
       text.label(v-if="a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
   g.overlay(v-for="{ key, x, y, node, coordinates, stage, details, here, label, sprite } in visible" :key="'overlay-'+key"
     :transform="'translate(' + x + ' ' + y + ')'" pointer-events="none" aria-hidden="true")
@@ -364,8 +384,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
       circle(r="10")
       path(d="M-4 0l3 3 6-7")
-  polyline.shared-edge(v-if="board?.boundary" :points="polygon(board.boundary)" aria-label="Общая граница")
-  polygon.range(v-if="outline?.length" :points="polygon(outline)")
+  polyline.shared-edge(v-if="!painted && board?.boundary" :points="polygon(board.boundary)" aria-label="Общая граница")
+  polygon.range(v-if="!painted && outline?.length" :points="polygon(outline)")
 </template>
 <style scoped>
 .terrain { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -394,7 +414,10 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .landscape .open { stroke: #ffd8839c; stroke-width: .95; }
 .landscape .discovered { stroke: none; }
 .landscape .blocks { stroke: #ecd29351; stroke-width: .9; stroke-dasharray: 6 6; }
-.purchase { color: #ffcd68; }
+.plots.atlas :is(.unknown,.blocks,.edges,.closed,.open,.discovered,.meadow,.camp-border,.taken,.blocked,.footprint) { stroke: none; }
+.plots.atlas .footprint:not(.selected) { fill: transparent; }
+.centre { outline: none; cursor: pointer; }
+.centre:focus-visible path { stroke: white; stroke-width: 3; vector-effect: non-scaling-stroke; }
 .camp-border { fill: none; stroke: #edbe69b0; stroke-dasharray: 6 6; stroke-width: 1.15; pointer-events: none; vector-effect: non-scaling-stroke; }
 .landscape .selected { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .plots .selected { fill: #ff800030; stroke: var(--primary); stroke-width: 2; }
