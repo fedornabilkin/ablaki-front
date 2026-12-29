@@ -2,7 +2,7 @@ import type { WorldScreen } from '@/entities/world/types';
 
 // One atlas and one auth revision. A click can adopt a running preload or skip the queue.
 export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
-  const pages = new Map<number, { page: WorldScreen; until: number }>();
+  const pages = new Map<number, { page: WorldScreen | null; until: number }>();
   const pending = new Map<number, Promise<WorldScreen>>();
   const waiting = new Map<number, () => void>();
   let disposed = false;
@@ -22,13 +22,19 @@ export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
     if (cached) return Promise.resolve(cached);
     const active = pending.get(id);
     if (active) return active;
+    function remember(page: WorldScreen | null) {
+      if (pending.get(id) !== task || disposed) return;
+      pages.delete(id);
+      pages.set(id, { page, until: Date.now() + 15000 });
+      if (pages.size > 12) pages.delete(pages.keys().next().value!);
+    }
     const task: Promise<WorldScreen> = fetch(id).then(page => {
-      if (pending.get(id) === task && !disposed && page.navigation?.node.id === id && page.map?.bounds) {
-        pages.delete(id);
-        pages.set(id, { page, until: Date.now() + 15000 });
-        if (pages.size > 12) pages.delete(pages.keys().next().value!);
-      }
+      if (page.navigation?.node.id === id && page.map?.bounds) remember(page);
       return page;
+    }, cause => {
+      // Retain only a short-lived refusal. A direct read may recheck access immediately.
+      if (cause?.response?.status === 403) remember(null);
+      throw cause;
     }).finally(() => { if (pending.get(id) === task) pending.delete(id); pump(); });
     pending.set(id, task);
     const queued = waiting.get(id);
@@ -38,6 +44,10 @@ export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
   }
   function preload(id: number, done?: (page?: WorldScreen) => void) {
     if (disposed || (waiting.has(id) && !done)) return;
+    if (!pending.has(id) && stored(id) === null) {
+      if (done) queueMicrotask(() => done());
+      return;
+    }
     // Do not build a backlog of speculative reads while the pointer crosses markers.
     if (!done && pending.size >= 2 && waiting.size >= 4) return;
     const start = () => { void read(id).then(page => done?.(page), () => done?.()); };
