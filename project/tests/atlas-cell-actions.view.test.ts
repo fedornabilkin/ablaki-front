@@ -14,6 +14,7 @@ vi.mock('../src/services/api/world', async original => ({
 clientView(AtlasCellActions, 'components/pages/world/AtlasCellActions.vue');
 afterEach(() => vi.resetAllMocks());
 
+const validQuote = { server_time: 100, expires_at: 160, expected_revisions: { 'node:17': 1 } };
 const point = { x: 1, y: 0 };
 const centre = { x: 0, y: 0 };
 const next = { x: 2, y: 0 };
@@ -25,12 +26,12 @@ function fixture(): WorldMapData {
   } };
 }
 function view(initial = point) {
-  const map = ref(fixture()), selected = ref(initial);
+  const map = ref(fixture()), selected = ref(initial), revision = ref(1);
   const submit = vi.fn(), path = ref<typeof point[]>([]);
-  const command = { busy: ref(false), pending: ref(null), submit };
+  const command = { busy: ref(false), pending: ref<{path:string} | null>(null), submit };
   const tools = shallowRef<InstanceType<typeof AtlasCellActions>>();
   const { root, app } = mountView(AtlasCellActions, () => ({
-    ref: tools, command, path: path.value, map: map.value, point: selected.value, disabled: false,
+    ref: tools, revision: revision.value, command, path: path.value, map: map.value, point: selected.value, disabled: false,
   }));
   const click = async (label: string) => {
     const button = findView(root, n => n.tag === 'button' && (viewText(n).trim() === label ||
@@ -47,7 +48,7 @@ function view(initial = point) {
     selected.value = centre;
     await flushView();
   };
-  return { zoom, root, tools, click, text: () => viewText(root), submit, app, map, selected, path };
+  return { zoom, root, tools, click, revision, command, text: () => viewText(root), submit, app, map, selected, path };
 }
 
 it('blocks missing strips and shows the direction and count without submitting anything', async () => {
@@ -100,7 +101,7 @@ it('rejects a quote from a different branch and buys an L6 cell only on its own 
   await v.zoom();
   v.selected.value = next; await flushView();
   const input = { path: [point], cells: [next], use_elixir: false, top_up: false };
-  const preview = { terms: { ...input, price: '3.0000', personal_charge: '0.0000', action: 'buy', node_id: 17 } };
+  const preview = { ...validQuote, terms: { ...input, price: '3.0000', personal_charge: '0.0000', action: 'buy', node_id: 17 } };
   quote.mockResolvedValueOnce({ terms: { ...preview.terms, path: [centre] } }).mockResolvedValueOnce(preview);
   await v.click('Приобрести');
   expect(v.submit).not.toHaveBeenCalled();
@@ -164,7 +165,7 @@ it('stops at a changed price and ignores duplicate taps on the accepted quote', 
   v.map.value.cells = [{ ...next, state: 'discovered' }];
   await flushView();
   const input = { cells: [next], use_elixir: false, top_up: false };
-  const preview = { terms: { ...input, price: '4.0000', personal_charge: '0.0000', action: 'buy', node_id: 17 } };
+  const preview = { ...validQuote, terms: { ...input, price: '4.0000', personal_charge: '0.0000', action: 'buy', node_id: 17 } };
   quote.mockResolvedValueOnce(preview);
   await v.click('Приобрести');
   expect(v.submit).not.toHaveBeenCalled();
@@ -196,7 +197,7 @@ it.each(['explore', 'buy'] as const)('shows %s progress until the command settle
   expect(primary().props['aria-busy']).toBe(true);
   expect(spinner()?.props.spin).toBe(true);
   expect(v.text()).toContain(buy ? 'Покупаем клетку' : 'Исследуем клетку');
-  terms.resolve({ terms: { ...quote.mock.calls[0][2], node_id: 17, action,
+  terms.resolve({ ...validQuote, terms: { ...quote.mock.calls[0][2], node_id: 17, action,
     price: buy ? '3.0000' : '0.0000', personal_charge: '0.0000' } });
   await flushView();
   tap();
@@ -244,7 +245,7 @@ it('points to the floating action by the cell without duplicating purchase in th
   const map = fixture();
   map.cells[0].state = 'discovered';
   map.exploration!.survey!.maps[0].offer!.known = 25;
-  const command = { busy: ref(false), pending: ref(null), submit: vi.fn() };
+  const command = { busy: ref(false), pending: ref<{path:string} | null>(null), submit: vi.fn() };
   const { root, app } = mountView(AtlasCellActions, () => ({ docked: true, command, path: [], map, point, disabled: false }));
   try {
     await flushView();
@@ -252,4 +253,144 @@ it('points to the floating action by the cell without duplicating purchase in th
     expect(findView(root, n => n.tag === 'button' && viewText(n).includes('Приобрести'))).toBeFalsy();
     expect(command.submit).not.toHaveBeenCalled();
   } finally { app.unmount(); }
+});
+
+function sale() {
+  const map = fixture();
+  map.cells[0].state = 'discovered';
+  map.exploration!.survey!.maps[0].offer!.known = 25;
+  return map;
+}
+function personalQuote(revision = 1) {
+  return { ...validQuote, expected_revisions: { 'node:17': revision }, quote_id: 'quote-' + revision,
+    terms: { node_id:17, cells:[point], action:'buy', price:'66.0000', personal_charge:'1.5000' } };
+}
+async function optIn() {
+  const v = view();
+  v.map.value = sale();
+  await flushView();
+  findView(v.root, n => n.tag === 'input')!.props['onUpdate:modelValue'](true);
+  await flushView();
+  return v;
+}
+it('retains the payment choice across new map snapshots but requires a fresh quote and an explicit tap after a revision change', async () => {
+  const fresh = personalQuote(2);
+  quote.mockResolvedValueOnce(personalQuote()).mockResolvedValueOnce(fresh);
+  const v = await optIn();
+  try {
+    expect(v.text()).toContain('С личного баланса');
+    v.map.value = sale();
+    v.selected.value = { ...point };
+    v.path.value = [];
+    await flushView();
+    expect(v.text()).toContain('С личного баланса');
+    v.map.value = sale();
+    v.revision.value++;
+    await flushView();
+    expect(v.text()).not.toContain('С личного баланса');
+    expect(v.text()).toContain('Уточните стоимость');
+    expect(quote).toHaveBeenCalledOnce();
+    await v.click('Уточнить стоимость');
+    expect(quote.mock.calls[1][2]).toMatchObject({ top_up:true });
+    expect(v.submit).not.toHaveBeenCalled();
+    await v.click('Приобрести');
+    expect(v.submit.mock.calls).toEqual([['/nodes/17/map-buy', quote.mock.calls[1][2], fresh]]);
+  } finally { v.app.unmount(); }
+});
+
+it('expires the personal amount by server lifetime and will not submit a stale revision', async () => {
+  vi.useFakeTimers();
+  quote.mockResolvedValueOnce(personalQuote()).mockResolvedValueOnce(personalQuote(2));
+  const v = await optIn();
+  try {
+    await vi.advanceTimersByTimeAsync(60001);
+    expect(v.text()).toContain('Срок предложения истёк');
+    expect(v.text()).not.toContain('С личного баланса');
+    await v.click('Уточнить стоимость');
+    expect(v.text()).toContain('Версия карты изменилась');
+    expect(v.submit).not.toHaveBeenCalled();
+  } finally { v.app.unmount(); vi.useRealTimers(); }
+});
+
+it('discards a delayed personal preview after refresh and never silently switches to a budget purchase', async () => {
+  const late = Promise.withResolvers<unknown>();
+  quote.mockReturnValueOnce(late.promise).mockResolvedValueOnce(personalQuote(2));
+  const v = await optIn();
+  try {
+    v.map.value = sale();
+    v.revision.value++;
+    await flushView();
+    late.resolve(personalQuote());
+    await flushView();
+    expect(v.text()).not.toContain('С личного баланса');
+    await v.click('Уточнить стоимость');
+    expect(quote.mock.calls[1][2].top_up).toBe(true);
+    expect(v.submit).not.toHaveBeenCalled();
+  } finally { v.app.unmount(); }
+});
+
+it('invalidates an offer for a changed price, inaccessible cell or unverified payer account', async () => {
+  const preview = personalQuote();
+  quote.mockResolvedValueOnce({ ...preview, expected_revisions: { 'node:17':1, 'account:10':9 } }).mockResolvedValueOnce(preview);
+  const v = await optIn();
+  try {
+    v.map.value = sale();
+    await flushView();
+    expect(v.text()).not.toContain('С личного баланса');
+    await v.click('Уточнить стоимость');
+    v.map.value.exploration!.survey!.maps[0].offer!.remaining = '77.0000';
+    await flushView();
+    expect(v.text()).not.toContain('Стоимость 66');
+    expect(v.text()).toContain('Уточните стоимость');
+    v.map.value.can_expand = false;
+    await flushView();
+    expect(v.tools.value?.action).toBeUndefined();
+    expect(findView(v.root, n => n.tag === 'input')).toBeUndefined();
+    v.map.value = sale();
+    await flushView();
+    expect(v.text()).not.toContain('С личного баланса');
+    expect(quote).toHaveBeenCalledTimes(2);
+    expect(v.submit).not.toHaveBeenCalled();
+  } finally { v.app.unmount(); }
+});
+
+it('cannot reuse the physical cell token or payment source at matching coordinates in a nested map', async () => {
+  quote.mockResolvedValueOnce(personalQuote());
+  const v = await optIn();
+  try {
+    v.map.value.exploration!.survey!.maps[0].grid = '1'.repeat(25);
+    v.path.value = [point];
+    await flushView();
+    expect(v.text()).not.toContain('С личного баланса');
+    expect(v.text()).toContain('Стоимость 3 Cr');
+    const input = { top_up:false, path:[point], cells:[point], use_elixir:false };
+    quote.mockResolvedValueOnce({ ...validQuote, terms: { ...input, node_id:17, action:'buy', price:'3.0000', personal_charge:'0.0000' } });
+    await v.click('Приобрести');
+    expect(quote.mock.calls[1][2]).toEqual(input);
+    expect(v.submit.mock.calls[0][1]).toEqual(input);
+  } finally { v.app.unmount(); }
+});
+
+it('keeps an in-flight purchase locked and never replays the command after an uncertain result', async () => {
+  quote.mockResolvedValueOnce(personalQuote());
+  const v = await optIn();
+  const sent = Promise.withResolvers<undefined>();
+  v.submit.mockReturnValueOnce(sent.promise);
+  try {
+    await v.click('Приобрести');
+    v.revision.value++;
+    v.map.value = sale();
+    await flushView();
+    await v.tools.value?.action?.run();
+    expect(v.submit).toHaveBeenCalledOnce();
+    v.command.pending.value = { path:'/nodes/17/map-buy' };
+    sent.resolve(undefined);
+    await flushView();
+    v.map.value = sale();
+    await flushView();
+    expect(v.tools.value?.busy).toBe(true);
+    await v.tools.value?.action?.run();
+    expect(quote).toHaveBeenCalledOnce();
+    expect(v.submit).toHaveBeenCalledOnce();
+  } finally { v.app.unmount(); }
 });

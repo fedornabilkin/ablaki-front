@@ -782,7 +782,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="command.retry") Проверить предыдущую операцию
           p(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && (!writable || !node.permissions?.storage || node.details.plot_kind !== 'garden')") Грядка закрыта. Покупка доступна владельцу в огороде с поочерёдным открытием грядок.
           world-garden-panel(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && writable && node.permissions?.storage && node.details.plot_kind === 'garden'" :key="selected.id" existing-only :atlas-bed-id="selected.id" :node-id="node.id" :session="session" :writable="!updating" :command="command")
-          atlas-cell-actions(ref="surveyTools" docked v-if="capabilities.showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" :path="path")
+          atlas-cell-actions(ref="surveyTools" :revision="node.revision" docked v-if="capabilities.showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" :path="path")
           template(v-if="placement")
             atlas-placement(v-if="capabilities.canBuild && palette === 'object'" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
               template(#default="choice")
