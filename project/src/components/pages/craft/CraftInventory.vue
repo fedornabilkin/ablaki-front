@@ -225,9 +225,9 @@ watch(() => props.state, cancel);
 .bag-search svg { color:var(--muted); }
 .bag-search input { font:inherit; font-size:1rem; border:0; background:none; color:inherit; width:100%; min-width:0; }
 .bag-controls [aria-pressed=true] { border-color:var(--ink); background:var(--wash); }
-.bag .inventory-scroll :deep(.inventory-grid),.bag :deep(.inventory-grid) { display:grid; grid-template-columns:repeat(auto-fill,minmax(5rem,1fr)); gap:.4rem; max-height:40svh; overflow:auto; padding:2px; scrollbar-width:thin; }
+.bag .inventory-scroll :deep(.inventory-grid),.bag :deep(.inventory-grid) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,5.55rem),1fr)); gap:.4rem; max-height:40svh; overflow:auto; padding:2px; scrollbar-width:thin; }
 .bag :deep(.inventory-cell) { min-height:48px; min-width:0; border-radius:.8rem; }
-.bag :deep(.slot-item),.bag :deep(.empty-slot) { min-height:48px; padding:.6rem; touch-action:pan-y; background:var(--card); border:1px solid var(--thin); border-radius:.8rem; cursor:pointer; }
+.bag :deep(.slot-item),.bag :deep(.empty-slot) { min-height:48px; padding:.55rem .27rem; touch-action:pan-y; background:var(--card); border:1px solid var(--thin); border-radius:.8rem; cursor:pointer; }
 .bag :deep(.empty-slot) { background:none; border-style:dashed; }
 .bag :deep(.slot-item.selected) { background:var(--wash); box-shadow:inset 0 0 0 1px var(--ink); border-color:var(--ink); }
 .bag :deep(.item-cell-name) { font-size:.76rem; line-height:1.28; }
@@ -250,10 +250,10 @@ watch(() => props.state, cancel);
 .bag-groups { display:grid; grid-auto-rows:max-content; gap:.35rem; max-height:41svh; overflow:auto; scrollbar-width:thin; }
 .bag-groups button { display:grid; align-content:center; justify-items:center; padding:.3rem; min-height:48px; gap:.15rem; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; hyphens:auto; font-size:.72rem; color:inherit; border:1px solid var(--thin); background:var(--card); border-radius:.65rem; cursor:pointer; --art-size:1.85rem; }
 .bag-groups [aria-pressed=true] { color:var(--ink); background:var(--wash); border-color:var(--edge); }
-.bag-2 .inventory-scroll :deep(.inventory-grid) { max-height:41svh; grid-template-columns:repeat(auto-fill,minmax(min(100%,4.6rem),1fr)); }
+.bag-2 .inventory-scroll :deep(.inventory-grid) { max-height:41svh; grid-template-columns:repeat(auto-fill,minmax(min(100%,5.35rem),1fr)); }
 .bag-3 .inventory-details { order:-1; --art-size:5rem; }
 .bag-3 .inventory-scroll :deep(.inventory-grid) { display:flex; max-height:none; gap:.5rem; scroll-snap-type:x proximity; }
-.bag-3 .inventory-scroll :deep(.inventory-cell) { flex:0 0 6.2rem; scroll-snap-align:start; min-height:6rem; }
+.bag-3 .inventory-scroll :deep(.inventory-cell) { flex:0 0 6.65rem; scroll-snap-align:start; min-height:6rem; }
 .bag-3 .inventory-scroll :deep(.slot-item) { touch-action:pan-x pan-y; }
 .bag-3 .inventory-scroll :deep(.item-cell-top svg) { font-size:1.65rem; }
 .bag-3 .selected-item { background:linear-gradient(140deg,var(--wash),var(--card) 90%); padding:1.1rem; }
