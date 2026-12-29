@@ -529,3 +529,30 @@ it('separates occupied and unavailable plots on the active atlas tile only while
   expect(path('blocked')).toBeUndefined();
   app.unmount();
 });
+
+it.each([
+  [0, ['biomes', 'realms']], [1, ['biomes', 'realms']], [2, ['biomes', 'realms']],
+  [3, ['biomes', 'forest-edge']], [4, ['biomes', 'forest-edge']], [5, ['biomes', 'forest-edge']],
+  [6, ['biomes']],
+] as const)('decodes only the background sheets for atlas depth %i and keeps controls on failure', async (depth, expected) => {
+  const reads: string[] = [];
+  vi.stubGlobal('Image', class {
+    src = '';
+    async decode() {
+      reads.push(this.src.split('/').at(-1)!.split('.')[0]);
+      throw new Error('offline');
+    }
+  });
+  const bounds = { x: 0, y: 0, width: 5, height: 5 };
+  const scene = buildMapScene([camp], [], bounds);
+  const board = { node: camp, map: { items: [camp] }, occupied: () => true, equipment: () => undefined };
+  const { root, app } = mountView(WorldMapScene, () => ({
+    overview: true, depth, board, markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area }, scale: .3,
+  }));
+  await flushView();
+  const marker = findView(root, n => n.props['data-node-id'] === camp.id);
+  app.unmount();
+  expect(reads).toEqual(expected);
+  expect(marker?.props.role).toBe('button');
+  expect(marker?.props.tabindex).toBeDefined();
+});

@@ -1,3 +1,4 @@
+import type { InjectionKey } from 'vue';
 import { edgeShift, foliage, inheritedGround, landscapeCell, type LandCell } from '@/entities/world/landscape';
 import { plotCenter, rowHeight, spacing, type PlotGrid, type View } from '@/entities/world/mapScene';
 import type { BoardProps } from './WorldMapBoard.vue';
@@ -121,17 +122,35 @@ function painter(image: HTMLImageElement) {
   return patch;
 }
 
-async function assets() {
-  const [tile, sky, plants] = await Promise.all([ground, realms, woods].map(async src => {
-    const img = new Image();
-    img.src = src;
-    await img.decode();
-    return img;
-  }));
-  return { patch: painter(tile), sky, plants };
+async function decode(src: string) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  return img;
 }
-let ready: ReturnType<typeof assets> | undefined;
-export const loadLandscape = () => ready ??= assets().catch(error => { ready = undefined; throw error; });
+
+function shared<T>(read: () => Promise<T>) {
+  let pending: Promise<T> | undefined;
+  return () => pending ??= read().catch(error => { pending = undefined; throw error; });
+}
+
+// One atlas owns the textures and patch cache. During a zoom both layers
+// share the same work, but leaving the atlas releases the whole cache.
+export function createLandscapeLoader() {
+  const patches = shared(() => decode(ground).then(painter));
+  const veils = shared(() => decode(realms));
+  const foliage = shared(() => decode(woods));
+  return async (depth?: number) => {
+    const [patch, sky, plants] = await Promise.all([
+      patches(),
+      depth === undefined || depth <= 2 ? veils() : undefined,
+      depth === undefined || (depth >= 3 && depth <= 5) ? foliage() : undefined,
+    ]);
+    return { patch, sky, plants };
+  };
+}
+type LandscapeLoader = ReturnType<typeof createLandscapeLoader>;
+export const landscapeKey: InjectionKey<LandscapeLoader> = Symbol('atlas-landscape');
 
 function detail(g: Surface, sheet: HTMLImageElement, index: number, x: number, y: number, width: number, height: number) {
   const step = sheet.width / 4;
@@ -139,7 +158,7 @@ function detail(g: Surface, sheet: HTMLImageElement, index: number, x: number, y
     x - width / 2, y - height / 2, width, height);
 }
 
-export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<ReturnType<typeof assets>>,
+export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<ReturnType<LandscapeLoader>>,
   board: BoardProps, grid: PlotGrid, view: View, scale: number, depth?: number) {
   const g = canvas.getContext('2d');
   if (!g || !grid.bounds) return;
@@ -182,40 +201,42 @@ export function paintLandscape(canvas: HTMLCanvasElement, images: Awaited<Return
     }
   }
   g.setTransform(sx, 0, 0, sy, sx * ox, sy * oy);
+  const { sky, plants } = images;
   for (const { a, x, y, column, row } of visible) {
     const n = a.seed;
     const dx = (n % 51) - 25, dy = (n >>> 12) % 25 - 12;
     const flip = !!(n & 128);
     if (a.veil !== undefined) {
+      if (!sky) continue;
       g.save();
       g.translate(x + dx, y + dy);
       if (flip) g.scale(-1, 1);
       g.globalAlpha = (a.veil === 8 ? .22 : a.veil === 9 ? .61 : .5) + (n >>> 9) % 16 / 100;
-      detail(g, images.sky, a.veil, 0, -10, 171 + n % 88, 104 + (n >>> 5) % 70);
+      detail(g, sky, a.veil, 0, -10, 171 + n % 88, 104 + (n >>> 5) % 70);
       if (a.veil !== 8) {
         g.globalAlpha = a.veil === 11 ? .77 : .39;
-        detail(g, images.sky, 10, -dx, 25 - dy, 232 + n % 95, 106 + n % 32);
+        detail(g, sky, 10, -dx, 25 - dy, 232 + n % 95, 106 + n % 32);
       }
       g.restore();
       continue;
     }
-    if (scale < .09) continue;
+    if (!plants || scale < .09) continue;
     const mode = foliage(a, level);
     if (mode === 'none') continue;
     const lush = a.material === 0 || a.material === 4;
     const rock = a.material === 1, water = a.material === 3;
     const wild = mode === 'wild';
     g.globalAlpha = wild ? .91 : Math.sqrt(a.light);
-    function plant(index: number, X: number, Y: number, size: number, height = size) {
+    const plant = (index: number, X: number, Y: number, size: number, height = size) => {
       // Sheet rows have slightly different heights. Use the actual transparent gutters.
       const cuts = [0, 346, 618, 928, 1254];
       const row = Math.floor(index / 4);
-      const w = images.plants.width / 4;
-      if (flip) { g!.save(); g!.scale(-1, 1); X = -X; }
-      g!.drawImage(images.plants, index % 4 * w + 3, cuts[row] + 1, w - 6, cuts[row+1] - cuts[row] - 3,
+      const w = plants.width / 4;
+      if (flip) { g.save(); g.scale(-1, 1); X = -X; }
+      g.drawImage(plants, index % 4 * w + 3, cuts[row] + 1, w - 6, cuts[row+1] - cuts[row] - 3,
         X - size / 2, Y - height * .74, size, height);
-      if (flip) g!.restore();
-    }
+      if (flip) g.restore();
+    };
     if (mode === 'small') {
       if (n % 4 === 0) continue;
       const choice = lush ? (n % 5 === 0 ? 15 : [4,6,7][n % 3]) : water ? 14 : rock ? 11 : n % 3 ? 11 : 12;
