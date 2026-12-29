@@ -149,6 +149,38 @@ it('restores an object only on its own level after a zoom round trip, never a pl
   app.unmount();
 });
 
+it('restores a room card only on its own building map and drops it on session change', async () => {
+  const building = make(15, 'BUILDING', home.id, 'Дом');
+  const room = make(16, 'ROOM', building.id, 'Комната');
+  const pages = new Map<number, WorldScreen>();
+  const route = [...path, home, building, room];
+  for (const node of [home, building, room]) {
+    const end = route.indexOf(node) + 1;
+    const page = screen(node, route.slice(end, end + 1));
+    page.navigation!.breadcrumbs = route.slice(0, end);
+    pages.set(node.id, page);
+  }
+  const { app, board, pan, root } = await mount(true, true, pages);
+  await pan(0, 5);
+  expect(board().map.node_id).toBe(building.id);
+  board().selectMarker(room);
+  await flushView();
+  expect(board().selectedNode?.id).toBe(room.id);
+  await pan(0, 25);
+  expect(board().map.node_id).toBe(room.id);
+  expect(board().selectedNode).toBeUndefined();
+  await pan(0, 5);
+  expect(board().selectedNode?.id).toBe(room.id);
+  expect(viewText(root)).toContain(room.label);
+  await pan(0, 25);
+  mocks.auth.state.auth.revision++;
+  await flushView();
+  await pan(0, 5);
+  expect(board().map.node_id).toBe(building.id);
+  expect(board().selectedNode).toBeUndefined();
+  app.unmount();
+});
+
 it('forgets land selection across the seam and an object mark after a session change', async () => {
   const { app, board, pan } = await mount();
   await pan(5);
