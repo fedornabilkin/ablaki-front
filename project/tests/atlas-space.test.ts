@@ -265,6 +265,37 @@ describe('zooming from the city into a campsite', () => {
     expect(camera.depth.value).toBe(3);
     expect(focus.mock.lastCall?.[0].node.id).toBe(city.id);
   });
+  it.each(['open', 'locked', 'empty', 'unavailable'])('keeps the building in view until a room is ready (%s)', kind => {
+    const building = node(10, 'BUILDING', camp.id);
+    const room = node(11, 'ROOM', building.id);
+    if (kind === 'locked') room.actions = [{ code: 'open', allowed: false, reasons: [] }];
+    const route = [...path, camp, building, room];
+    const { camera, pending, zoom, focus, read } = start([camp]);
+    function check(depth: number) {
+      expect(camera.depth.value).toBe(depth);
+      expect(focus.mock.lastCall?.[0]?.node.id).toBe(route[depth].id);
+    }
+    zoom(2, 5);
+    check(3);
+    pending.get(camp.id)!(tile(route.slice(0, 5), [building]).page);
+    check(4);
+    zoom(2, 25);
+    check(4);
+    pending.get(building.id)!(tile(route.slice(0, 6), kind === 'empty' ? [] : [room]).page);
+    check(5);
+    for (const scale of [50, 75, 125]) {
+      zoom(2, scale);
+      check(5);
+    }
+    const requested = kind === 'open' || kind === 'unavailable';
+    if (requested) pending.get(room.id)!(kind === 'open' ? tile(route).page : undefined);
+    check(kind === 'open' ? 6 : 5);
+    for (const [scale, depth] of [[25, 5], [5, 4], [1, 3], [5, 4], [25, 5], [125, kind === 'open' ? 6 : 5]]) {
+      zoom(2, scale);
+      check(depth);
+    }
+    expect(read.mock.calls.filter(([id]) => id === room.id)).toHaveLength(requested ? 1 : 0);
+  });
 });
 
 describe('navigation from real parent maps', () => {

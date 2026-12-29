@@ -128,7 +128,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       let limit: number | undefined;
       for (let d = depth.value; d < top; d++) {
         const parent = pages.get(addressKey(aim(d)));
-        if (!parent || (parent.node.type !== 'SETTLEMENT' && !campsite(parent.node))) continue;
+        if (!parent || (parent.node.type !== 'SETTLEMENT' && parent.node.type !== 'BUILDING' && !campsite(parent.node))) continue;
         const target = aim(d + 1);
         const child = childAt(parent, target);
         if (child && pages.get(addressKey(target))?.node.id === child.id) continue;

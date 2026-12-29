@@ -195,7 +195,8 @@ watch([active, gap, tiles, geography], () => {
       return;
     }
   }
-  const remember = saved.object && (campsite(saved.tile.node) || campsite(saved.object));
+  const remember = saved.object && (campsite(saved.tile.node) || campsite(saved.object)
+    || (saved.tile.node.type === 'BUILDING' && saved.object.type === 'ROOM' && accessible(saved.object)));
   if (remember ? !loaded.includes(saved.tile) : !localMark.value || !tiles.value.includes(saved.tile)) clear();
 }, { flush: 'sync' });
 function focusTile(id: number) {
