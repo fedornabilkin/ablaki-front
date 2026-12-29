@@ -211,6 +211,10 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
               item-art(:code="selectedRecipe.item_code" :icon="selectedRecipe.icon")
               h2 {{ selectedRecipe.name }}
             n-input-number.batch-count(v-model:value="quantity" :min="1" :max="100" :precision="0" :disabled="busy || loading" aria-label="Количество партий")
+              template(v-if="demoLayout" #minus-icon)
+                span(role="img" aria-label="Уменьшить количество партий") −
+              template(v-if="demoLayout" #add-icon)
+                span(role="img" aria-label="Увеличить количество партий") +
           world-payment-sources(v-model:checked="useObjectBudget" :mode="state.object_budget_payment ? 'budget-choice' : 'personal'" :price="displayedTerms?.price" :disabled="busy || Boolean(pending)")
           template(v-if="displayedTerms")
             .material-tiles
