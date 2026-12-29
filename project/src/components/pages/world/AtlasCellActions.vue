@@ -6,7 +6,7 @@ import { childGrid, cellStatus, explorationHint, gridPoint } from '@/entities/wo
 import { requiredExplorerLevel } from '@/entities/world/mapSelection';
 import { creditAmount, formatExactCredits } from '@/entities/world/credits';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
-import { previewMapCells, worldError, type MapCellInput } from '@/services/api/world';
+import { loadExplorer, previewProfession, previewMapCells, worldError, type MapCellInput } from '@/services/api/world';
 
 const props = defineProps<{ map: WorldMapData; point: MapPoint; command: WorldCommandRunner; disabled: boolean }>();
 const emit = defineEmits<{ inside: [active: boolean] }>();
@@ -30,9 +30,11 @@ const line = computed(() => {
 const error = ref(''), waiting = ref(false), personal = ref(false);
 const purchase = shallowRef<{ quote: WorldQuote; input: MapCellInput; price: string; charge: string }>();
 const busy = computed(() => props.disabled || waiting.value || props.command.busy.value || !!props.command.pending.value);
+const explorer = shallowRef<Awaited<ReturnType<typeof loadExplorer>>>();
 let epoch = 0;
 function reset() {
   epoch++;
+  explorer.value = undefined;
   purchase.value = undefined;
   waiting.value = false;
   error.value = '';
@@ -59,6 +61,28 @@ watch(grid, value => {
 });
 watch(personal, reset, { flush: 'sync' });
 onScopeDispose(reset);
+// The first discoveries can earn experience only after the player opts into the profession.
+async function profession() {
+  if (busy.value || state.value !== 'closed' || !props.map.exploration?.allowed) return;
+  const current = ++epoch, track = explorer.value;
+  waiting.value = true; error.value = '';
+  try {
+    if (!track) {
+      const result = await loadExplorer();
+      if (current === epoch) explorer.value = result;
+      return;
+    }
+    if (track.enrolled && !track.next?.available) return;
+    const action = track.enrolled ? 'level-up' : 'enroll';
+    const quote = await previewProfession(track.id, action);
+    if (current !== epoch || props.disabled) return;
+    if (quote.terms.profession_id !== track.id) throw new Error('invalid-profession-quote');
+    const result = await props.command.submit('/professions/' + track.id + '/' + action, {}, quote);
+    if (result && current === epoch) explorer.value = undefined;
+  } catch (cause) {
+    if (current === epoch) error.value = worldError(cause);
+  } finally { if (current === epoch) waiting.value = false; }
+}
 async function request(action: 'explore' | 'buy') {
   const p = target.value;
   if (!p || busy.value || hint.value || state.value !== (action === 'buy' ? 'discovered' : 'closed')) return;
@@ -117,6 +141,15 @@ function confirm() {
       button.primary(type="button" :disabled="busy" @click="request('explore')")
         font-awesome-icon(icon="compass")
         | {{ elixir ? 'Исследовать · 1 эликсир' : 'Исследовать' }}
+    template(v-if="map.exploration?.allowed && (map.exploration.level < 2 || elixir)")
+      p(v-if="explorer === null") Профессия пока недоступна.
+      template(v-else-if="explorer?.enrolled")
+        p Исследователь · уровень {{ explorer.level }} · Опыт {{ explorer.xp }}{{ explorer.next ? ' из ' + explorer.next.required_xp : '' }}
+        button(v-if="explorer.next?.available" type="button" :disabled="busy" @click="profession") Повысить до уровня {{ explorer.next.level }}
+        p(v-else-if="explorer.next") Набирайте опыт, исследуя доступные клетки рядом с центром.
+      template(v-else)
+        p(v-if="explorer") Выберите профессию, чтобы получать опыт за исследования и открывать дальние клетки без эликсира.
+        button(type="button" :disabled="busy" @click="profession") {{ explorer ? 'Стать исследователем' : 'Профессия «Исследователь»' }}
   template(v-else-if="state === 'discovered'")
     p(v-if="level === 6") Покупка откроет для осмотра все 25 клеток внутри.
     template(v-if="purchase")

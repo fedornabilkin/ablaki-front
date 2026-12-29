@@ -149,7 +149,8 @@ const placementKey = computed(() => [node.value?.id, cell.value?.x, cell.value?.
 const inside = ref(false), palette = ref<'object' | 'item'>(), updating = ref(false);
 const notice = ref('');
 const command = useWorldCommand(session, owner, result => {
-  if (active.value && result.changed_node_ids.includes(active.value.node.id)) void updateCell();
+  // Profession receipts affect the player's available actions, without listing a changed map.
+  if (active.value && (!result.changed_node_ids.length || result.changed_node_ids.includes(active.value.node.id))) void updateCell();
 });
 async function updateCell() {
   const tile = active.value;
@@ -572,7 +573,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           p.land-info(v-if="resource && !inside") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
           p(v-if="notice && !inside" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
-          button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer')" @click="command.retry") Проверить предыдущую операцию
+          button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/'))" @click="command.retry") Проверить предыдущую операцию
           atlas-cell-actions(v-if="showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" @inside="setInside")
           template(v-if="placement && !inside")
             .cell-tools(v-if="canBuildHere || canPlaceItem")

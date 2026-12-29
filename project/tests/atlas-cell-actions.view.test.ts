@@ -7,9 +7,9 @@ import { parseCellSurvey } from '../src/services/api/world';
 import { checkCommandReceipt } from '../src/services/api/worldCommandReceipt';
 import { childGrid, explorationHint } from '../src/entities/world/cellSurvey';
 
-const quote = vi.hoisted(() => vi.fn());
+const { quote, track, promote } = vi.hoisted(() => ({ quote: vi.fn(), track: vi.fn(), promote: vi.fn() }));
 vi.mock('../src/services/api/world', async original => ({
-  ...await original<typeof import('../src/services/api/world')>(), previewMapCells: quote,
+  ...await original<typeof import('../src/services/api/world')>(), previewMapCells: quote, loadExplorer: track, previewProfession: promote,
 }));
 clientView(AtlasCellActions, 'components/pages/world/AtlasCellActions.vue');
 afterEach(() => vi.resetAllMocks());
@@ -117,4 +117,29 @@ it('discards a late quote when the map changes and rejects another grid in the r
   expect(() => check([centre])).toThrow();
   expect(() => check([point])).not.toThrow();
   expect(() => parseCellSurvey({ level: 5, maps: [{ ...point, grid: '2', below: [] }], blocked: [] })).toThrow();
+});
+
+it('checks explorer progress on demand, leaving enrolment and level-up as separate deliberate actions', async () => {
+  const v = view();
+  v.map.value.exploration!.level = 1;
+  await v.click('Клетки внутри · уровень 6');
+  await v.click('(1, 0)');
+  expect(track).not.toHaveBeenCalled();
+  const status = { id: 8, enrolled: false, level: 1, xp: 0 };
+  const proposal = { terms: { profession_id: 8 } };
+  track.mockResolvedValueOnce(status);
+  promote.mockResolvedValue(proposal);
+  v.submit.mockResolvedValue({});
+  await v.click('Профессия «Исследователь»');
+  expect(v.submit).not.toHaveBeenCalled();
+  await v.click('Стать исследователем');
+  expect(v.submit).toHaveBeenCalledWith('/professions/8/enroll', {}, proposal);
+  track.mockResolvedValueOnce({ ...status, enrolled: true, xp: 30, next: { available: true, required_xp: 30, level: 2 } });
+  await v.click('Профессия «Исследователь»');
+  expect(v.text()).toContain('Опыт 30 из 30');
+  await v.click('Повысить до уровня 2');
+  expect(v.submit).toHaveBeenCalledWith('/professions/8/level-up', {}, proposal);
+  expect(v.submit).toHaveBeenCalledTimes(2);
+  expect(quote).not.toHaveBeenCalled();
+  v.app.unmount();
 });
