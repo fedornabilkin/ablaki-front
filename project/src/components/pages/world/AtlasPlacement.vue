@@ -1,29 +1,39 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef } from 'vue';
+import { onScopeDispose, ref, shallowRef, watch } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { templates, type Template } from '@/services/api/simpleWorld';
 import WorldCatalogGrid from './WorldCatalogGrid.vue';
 import WorldBuildTile from './WorldBuildTile.vue';
 
-// One instance per camp and session. Changing the point keeps the same catalogue.
+// A response only applies to the selected local address.
 const props = defineProps<{ nodeId: number; point: MapPoint }>();
 const emit = defineEmits<{ preview: [enabled: boolean]; clear: [] }>();
 const choices = shallowRef<Template[]>([]);
 const chosen = shallowRef<Template>();
 const pending = ref(true), failed = ref(false);
+let generation = 0;
 async function load() {
+  const current = ++generation;
+  const previous = chosen.value?.id;
   pending.value = true;
   failed.value = false;
+  chosen.value = undefined;
   try {
-    const list = await templates(props.nodeId);
+    const list = await templates(props.nodeId, false, { x: props.point.x, y: props.point.y });
+    if (generation !== current) return;
     choices.value = list.filter(t => t.compatible === true && typeof t.available === 'boolean');
+    chosen.value = choices.value.find(t => t.id === previous && t.available);
   } catch {
-    failed.value = true;
+    if (generation === current) failed.value = true;
   } finally {
-    pending.value = false;
+    if (generation === current) {
+      pending.value = false;
+      if (previous && !chosen.value) emit('preview', false);
+    }
   }
 }
-onMounted(load);
+watch(() => [props.nodeId, props.point.x, props.point.y], load, { immediate: true });
+onScopeDispose(() => { generation++; });
 function toggle(item: Template) {
   if (!item.available || !item.compatible) return;
   chosen.value = chosen.value === item ? undefined : item;

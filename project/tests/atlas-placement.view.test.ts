@@ -47,7 +47,7 @@ it('previews only eligible templates, moving the preview without navigation or a
   await flushView();
   expect(link()).toBeUndefined();
   expect(preview.mock.calls).toEqual([[true], [true], [false]]);
-  expect(read.mock.calls).toEqual([[7]]);
+  expect(read.mock.calls).toEqual([[7, false, { x: -1, y: 0 }], [7, false, { x: 0, y: 1 }]]);
   app.unmount();
 });
 
@@ -64,6 +64,21 @@ it('discards a previous camp response, handles a failed read and an empty retry'
   findView(root, n => n.tag === 'button' && viewText(n) === 'Повторить')!.props.onClick();
   await flushView();
   expect(viewText(root)).toContain('Доступных построек пока нет');
-  expect(read.mock.calls).toEqual([[7], [8], [8]]);
+  expect(read.mock.calls).toEqual([7, 8, 8].map(id => [id, false, { x: 0, y: 0 }]));
+  app.unmount();
+});
+
+it('ignores a late catalogue from another point and drops the stale allowed action', async () => {
+  const late = Promise.withResolvers<typeof shed[]>();
+  read.mockReturnValueOnce(late.promise).mockResolvedValueOnce([{ ...shed, available: false, unavailable_reason: 'Клетка занята' }]);
+  const state = reactive({ point: { x: 1, y: 0 } });
+  const { root, app } = mountView(AtlasPlacement, () => ({ ...state, nodeId: 7 }));
+  state.point.x = -1;
+  await flushView();
+  late.resolve([shed]);
+  await flushView();
+  const tile = findView(root, n => n.tag === 'button' && n.props.class?.includes('build-tile'))!;
+  expect(tile.props.disabled).toBe(true);
+  expect(tile.props.title).toBe('Клетка занята');
   app.unmount();
 });

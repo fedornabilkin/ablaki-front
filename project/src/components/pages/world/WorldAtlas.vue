@@ -15,7 +15,7 @@ import { useWorldPresence } from '@/hooks/useWorldPresence';
 import { faLocationDot } from '@fortawesome/free-solid-svg-icons';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
-import { canPreviewBuilding, selectedFreeCell } from '@/entities/world/placement';
+import { cellCapabilities, cellControls, type CellControl, type Palette } from '@/entities/world/atlasCellControls';
 import { deposit, landNames, unknownNames } from '@/entities/world/landscape';
 import { buildingStage } from '@/entities/world/mapArt';
 import { objectKind, sceneIcon } from '@/entities/world/mapScene';
@@ -184,19 +184,15 @@ watch(sceneMap, (next, before) => {
 });
 const writable = computed(() => !!owner.value && !gap.value && !loading.value && !!screen.value?.capabilities?.world_write &&
   node.value?.owned_by_me && node.value.status === 'active' && accessible(node.value));
-const canManageCell = computed(() => writable.value && map.value?.can_expand && map.value.exploration?.allowed);
-// Equipment occupies the surface but leaves the survey underneath accessible.
-const showSurvey = computed(() => canManageCell.value && cell.value && !selected.value &&
-  !hits(selection.value[0]).length && (!item.value || state.value === 'open'));
-const canBuildHere = computed(() => !!writable.value && !!node.value && (canPreviewBuilding(node.value) ||
-  (!campsite(node.value) && node.value.can_contain_nodes !== false && node.value.actions?.some(a => a.code === 'build' && a.allowed))));
-const canPlaceItem = computed(() => !!writable.value && !!node.value?.permissions?.storage && !!screen.value?.capabilities?.storage_v2);
-const placement = computed(() => {
-  if (isCentre.value || subdivision.value || !writable.value || selected.value || !cell.value || !map.value) return;
-  return selectedFreeCell([cell.value], map.value);
-});
+const capabilities = computed(() => cellCapabilities({
+  node: node.value, map: map.value, point: cell.value, writable: !!writable.value,
+  storage: !!screen.value?.capabilities?.storage_v2, centre: isCentre.value, virtual: !!subdivision.value,
+  selected: !!selected.value, occupiedByNode: !!selection.value[0] && hits(selection.value[0]).length > 0,
+  equipment: !!item.value, open: state.value === 'open',
+}));
+const placement = computed(() => capabilities.value.placement);
 const placementKey = computed(() => [node.value?.id, ...(path.value?.map(p => p.x + '/' + p.y) ?? []), cell.value?.x, cell.value?.y, owner.value, session.value].join(':'));
-const palette = ref<'object' | 'item'>(), updating = ref(false);
+const palette = ref<Palette>(), updating = ref(false);
 const notice = ref('');
 const command = useWorldCommand(session, owner, result => {
   // Profession receipts affect the player's available actions, without listing a changed map.
@@ -226,7 +222,7 @@ async function updateCell(placedId?: number) {
   } finally { updating.value = false; }
 }
 const locked = computed(() => updating.value || command.busy.value || !!command.pending.value);
-function setPalette(which: 'object' | 'item') {
+function setPalette(which: Palette) {
   if (locked.value) return;
   palette.value = palette.value === which ? undefined : which;
   preview(false);
@@ -239,7 +235,7 @@ watch(placementKey, () => {
 });
 function canExplore(p: MapPoint) {
   const tile = tileAt(tiles.value, p);
-  return !!canManageCell.value && !!active.value && !!tile && (tile.survey?.source ?? tile) === active.value && !occupied(p)
+  return !!capabilities.value.survey && !!active.value && !!tile && (tile.survey?.source ?? tile) === active.value && !occupied(p)
     && !explorationHint(active.value.map, tile.survey?.path ?? [], localPoint(tile, p));
 }
 // A fast second tap on Explore must not buy the newly discovered cell.
@@ -250,9 +246,23 @@ function runSurvey(e: MouseEvent) {
   void surveyTools.value?.action?.run();
 }
 const surveyTools = ref<InstanceType<typeof AtlasCellActions>>();
+const controls = computed(() => cellControls(capabilities.value, {
+  palette: palette.value, locked: locked.value, openObject: !!selected.value && !!canOpen.value,
+  zoom: !!space.value, survey: surveyTools.value,
+}));
+function useControl(control: CellControl, event: MouseEvent) {
+  if (control.disabled) return;
+  switch (control.code) {
+    case 'survey': return runSurvey(event);
+    case 'object': case 'item': return setPalette(control.code);
+    case 'open': if (selected.value) open(selected.value); return;
+    case 'zoom': return board.value?.zoomCell(selection.value[0]);
+    case 'clear': return clear();
+  }
+}
 function cellPrice(p: MapPoint) {
   const tile = active.value;
-  if (!canManageCell.value || !tile || tileAt(tiles.value, p) !== tile || occupied(p)) return '';
+  if (!capabilities.value.survey || !tile || tileAt(tiles.value, p) !== tile || occupied(p)) return '';
   const price = territoryOffer(tile.map, [], localPoint(tile, p))?.price;
   return price ? formatExactCredits(price) : '';
 }
@@ -660,14 +670,14 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               font-awesome-icon(:icon="sceneIcon(n, objectKind(n))")
               | {{ n.label }}
               span {{ n.coordinates.x }}, {{ n.coordinates.y }}
-            p(v-if="canBuildHere") Для размещения выберите свободную клетку.
+            p(v-if="capabilities.canBuild") Для размещения выберите свободную клетку.
           template(v-else)
             p(v-if="!map.equipment_cells?.length") На карте нет размещённых предметов.
             button(v-for="p in map.equipment_cells" :key="p.x + ',' + p.y" @click="locateItem(p)")
               font-awesome-icon(:icon="p.icon || 'cube'")
               | {{ p.name || 'Предмет' }}
               span {{ p.x }}, {{ p.y }}
-            p(v-if="canPlaceItem") Для размещения выберите свободную клетку.
+            p(v-if="capabilities.canPlace") Для размещения выберите свободную клетку.
         .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
           span.level(:title="mapTitle")
             span.long Уровень
@@ -676,19 +686,10 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .dock(v-if="cell" role="group" aria-label="Действия на карте"
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
-            button(v-if="showSurvey && surveyTools?.action" type="button" :title="surveyTools.action.label" :aria-label="surveyTools.progress || surveyTools.action.label" :aria-busy="!!surveyTools.progress" :disabled="locked || surveyTools.busy" @click="runSurvey")
-              font-awesome-icon(:icon="surveyTools.progress ? 'spinner' : surveyTools.action.icon" :spin="!!surveyTools.progress" aria-hidden="true")
-            template(v-if="placement")
-              button(v-if="canBuildHere" type="button" title="Разместить объект" aria-label="Разместить объект" :disabled="locked" :aria-expanded="palette === 'object'" @click="setPalette('object')")
-                font-awesome-icon(icon="house")
-              button(v-if="canPlaceItem" type="button" title="Разместить предмет" aria-label="Разместить предмет" :disabled="locked" :aria-expanded="palette === 'item'" @click="setPalette('item')")
-                font-awesome-icon(icon="cube")
-            button(v-if="selected && canOpen" type="button" title="Приблизить" aria-label="Приблизить объект" @click="open(selected)")
-              font-awesome-icon(icon="search")
-            button(v-else-if="space && showSurvey && surveyTools?.canEnter" type="button" title="Приблизить участок" aria-label="Приблизить участок" :disabled="locked || surveyTools.busy" @click="board?.zoomCell(selection[0])")
-              font-awesome-icon(icon="search" aria-hidden="true")
-            button.clear-cell(type="button" title="Снять выбор" aria-label="Снять выбор" @click="clear")
-              font-awesome-icon(icon="times")
+            button(v-for="control in controls" :key="control.code" type="button" :class="{ 'clear-cell': control.code === 'clear' }"
+              :title="control.label" :aria-label="control.progress || control.label" :disabled="control.disabled" :aria-expanded="control.expanded"
+              :aria-busy="control.code === 'survey' ? !!control.progress : undefined" @click="useControl(control, $event)")
+              font-awesome-icon(:icon="control.progress ? 'spinner' : control.icon" :spin="!!control.progress" aria-hidden="true")
           world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="cellPrice" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
@@ -742,12 +743,12 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="command.retry") Проверить предыдущую операцию
           p(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && (!writable || !node.permissions?.storage || node.details.plot_kind !== 'garden')") Грядка закрыта. Покупка доступна владельцу в огороде с поочерёдным открытием грядок.
           world-garden-panel(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && writable && node.permissions?.storage && node.details.plot_kind === 'garden'" :key="selected.id" existing-only :atlas-bed-id="selected.id" :node-id="node.id" :session="session" :writable="!updating" :command="command")
-          atlas-cell-actions(ref="surveyTools" docked v-if="showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" :path="path")
+          atlas-cell-actions(ref="surveyTools" docked v-if="capabilities.showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" :path="path")
           template(v-if="placement")
-            atlas-placement(v-if="canBuildHere && palette === 'object'" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
+            atlas-placement(v-if="capabilities.canBuild && palette === 'object'" :key="placementKey" :node-id="node.id" :point="placement" @preview="preview" @clear="clear")
               template(#default="choice")
                 world-build-palette(:key="choice.template.id" :preset="choice.template" :node="node" :map="map" :selection="[placement]" :owner="owner" :session="session" :revision="node.revision" :writable="!locked" @changed="updateCell")
-            world-placement-palette(v-if="canPlaceItem && palette === 'item'" :key="placementKey" :node="node" :map="map" :selection="[placement]" :session="session" :revision="node.revision" :command="command" :writable="!updating")
+            world-placement-palette(v-if="capabilities.canPlace && palette === 'item'" :key="placementKey" :node="node" :map="map" :selection="[placement]" :session="session" :revision="node.revision" :command="command" :writable="!updating")
           p(v-if="resource && cell && node.type === 'SETTLEMENT'") На новой стоянке будет преобладать этот ресурс.
           world-start-panel(v-if="canSettle && cell" :key="node.id" :node="node" :spot="cell" :owner="owner" :writable="true" :session="auth.state.auth.revision" @placed="id => router.push('/world/atlas/' + id)")
           .building-state(v-if="build && !buildOpen" :data-stage="build.stage")

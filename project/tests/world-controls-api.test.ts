@@ -383,6 +383,9 @@ describe('workspace tile icons', () => {
     expect(get.mock.calls[0][1]?.params).toMatchObject({ parent_id: 83, catalog: 1 });
     get.mockClear(); await templates(84);
     expect(get.mock.calls[0][1]?.params).not.toHaveProperty('catalog');
+    expect(get.mock.calls[0][1]?.params).not.toHaveProperty('x');
+    get.mockClear(); await templates(84, false, { x: -1, y: 0 });
+    expect(get.mock.calls[0][1]?.params).toEqual({ parent_id: 84, x: -1, y: 0, envelope: 1, page: 1, 'per-page': 100 });
   });
   const workspace = { node_id: 1, name: 'Мастерская', recipe_id: 2, recipes: [{ id: 2, name: 'Доска', quantity: 2, locked_reasons: [], available: true, availability_reasons: [] }], equipment: [], storages: [{ ...header, output_allowed: true }], writable: true, server_time: 1 };
   it('uses the item icon and stays compatible with older workspace responses', () => {
