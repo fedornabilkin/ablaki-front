@@ -7,7 +7,8 @@ import WorldPanel from './WorldPanel.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import { worldActionButtonTheme, worldDangerButtonTheme, worldNeutralButtonTheme } from '@/entities/world/theme';
 import WorldHelpHint from './WorldHelpHint.vue';
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { atlasWorkKey, panelSignal } from './atlasWork';
+import { computed, inject, onScopeDispose, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { NAlert, NButton, NProgress, NSpin } from 'naive-ui';
 import BuildSettingsModal from './modals/BuildSettingsModal.vue';
@@ -25,6 +26,10 @@ const loading = ref(true);
 const settingsOpen = ref(false), elapsed = ref(0), displayedSeconds = ref(0);
 const cancelOpen = ref(false);
 const resultVisible = ref(false);
+const atlasWork = inject(atlasWorkKey, undefined);
+function signal(build: api.Build, started = false) {
+  if (props.embedded && atlasWork && build.node_id === props.node.id) atlasWork.value = panelSignal(build, started);
+}
 let observedBuildId: number | null = null;
 function dismissResult() { resultVisible.value = false; }
 let receivedAt = performance.now();
@@ -47,6 +52,7 @@ function accept(build: api.Build) {
     if (observedBuildId === build.id && foreground.value && props.showResult) resultVisible.value = true;
     observedBuildId = null;
   }
+  signal(build);
   const initial = projectedBuildSeconds(build, 0);
   displayedSeconds.value = project.value?.id === build.id && build.status === 'building' && build.live_work?.length ? Math.min(build.required_seconds, Math.max(displayedSeconds.value, initial)) : initial;
   project.value = build; receivedAt = performance.now(); elapsed.value = 0;
@@ -112,6 +118,7 @@ async function send(path: string, body: Record<string, unknown> = {}, retry = fa
       else if (ended != null) halt();
     }
     if (path.endsWith('/stop')) halt();
+    if (working.value && project.value && result.work && !project.value.live_work?.length) signal(project.value, true);
     if (!props.embedded && typeof result.return_node_id === 'number' && result.return_node_id > 0) {
       cancelOpen.value = false;
       await router.push(`/world/nodes/${result.return_node_id}#map`);

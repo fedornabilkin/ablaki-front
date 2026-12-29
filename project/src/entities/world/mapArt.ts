@@ -5,7 +5,7 @@ import { objectKind } from './mapScene';
 
 // The sheet names and rectangles are local. Never interpret a node name, template
 // or API field as a file path. The gutters vary slightly between painted rows.
-export type Sheet = 'buildings' | 'resources' | 'woodland' | 'realms' | 'frames' | 'worn';
+export type Sheet = 'buildings' | 'resources' | 'woodland' | 'realms' | 'frames' | 'worn' | 'civic';
 type Sprite = { sheet: Sheet; box: string };
 function sheet(name: Sheet, columns: number[], rows: number[]) {
   return Array.from({ length: 16 }, (_, index): Sprite => {
@@ -13,6 +13,7 @@ function sheet(name: Sheet, columns: number[], rows: number[]) {
     return { sheet: name, box: [columns[col], rows[row], columns[col + 1] - columns[col], rows[row + 1] - rows[row]].join(' ') };
   });
 }
+export const civic = sheet('civic', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);
 const houses = sheet('buildings', [0, 315, 616, 931, 1254], [0, 315, 623, 933, 1254]);
 const frames = sheet('frames', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);
 const worn = sheet('worn', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);

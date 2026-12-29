@@ -2,7 +2,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import type { WorldMapData, WorldQuote } from '@/entities/world/types';
 import type { MapPoint } from '@/entities/world/coordinates';
-import { childGrid, cellStatus, explorationHint } from '@/entities/world/cellSurvey';
+import { territoryOffer, childGrid, cellStatus, explorationHint } from '@/entities/world/cellSurvey';
 import { requiredExplorerLevel, quotedCellPrice } from '@/entities/world/mapSelection';
 import { creditAmount, formatExactCredits } from '@/entities/world/credits';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
@@ -26,7 +26,9 @@ const error = ref(''), professionPending = ref(false), personal = ref(false);
 const progress = ref('');
 const canEnter = computed(() => !!next.value);
 const purchase = shallowRef<{ quote: WorldQuote; input: MapCellInput; price: string; charge: string }>();
-const displayed = computed(() => purchase.value?.price ?? (target.value && quotedCellPrice(props.map, target.value)));
+const offer = computed(() => target.value && territoryOffer(props.map, path.value, target.value));
+const incomplete = computed(() => (offer.value?.known ?? 25) < 25);
+const displayed = computed(() => purchase.value?.price ?? offer.value?.price ?? (target.value && quotedCellPrice(props.map, target.value)));
 const submitted = ref(false);
 const busy = computed(() => submitted.value || props.disabled || professionPending.value || !!progress.value || props.command.busy.value || !!props.command.pending.value);
 const explorer = shallowRef<Awaited<ReturnType<typeof loadExplorer>>>();
@@ -70,7 +72,7 @@ async function profession() {
 }
 async function request(action: 'explore' | 'buy', quoteOnly = false) {
   const p = target.value;
-  if (!p || !props.map.exploration?.allowed || !props.map.can_expand || busy.value || hint.value || state.value !== (action === 'buy' ? 'discovered' : 'closed')) return;
+  if (!p || (action === 'buy' && incomplete.value) || !props.map.exploration?.allowed || !props.map.can_expand || busy.value || hint.value || state.value !== (action === 'buy' ? 'discovered' : 'closed')) return;
   const shown = displayed.value;
   const id = props.map.node_id, current = ++epoch;
   error.value = '';
@@ -129,7 +131,7 @@ const action = computed(() => {
   if (state.value === 'closed' && !hint.value) return {
     label: elixir.value ? 'Исследовать · 1 эликсир' : 'Исследовать', icon: 'search', run: () => request('explore'),
   };
-  if (state.value === 'discovered') return {
+  if (state.value === 'discovered' && !incomplete.value) return {
     label: !displayed.value || (personal.value && !purchase.value) ? 'Уточнить стоимость' : 'Приобрести за ' + formatExactCredits(displayed.value) + ' Cr',
     icon: 'coins', run: () => request('buy'),
   };
@@ -160,13 +162,16 @@ defineExpose({ action, busy, progress, canEnter });
         p(v-if="explorer") Выберите профессию, чтобы получать опыт за исследования и открывать дальние клетки без эликсира.
         button(type="button" :disabled="busy" @click="profession") {{ explorer ? 'Стать исследователем' : 'Профессия «Исследователь»' }}
   template(v-else-if="state === 'discovered'")
-    p(v-if="level === 6") При покупке все 25 клеток внутри откроются бесплатно.
+    p(v-if="incomplete") Исследовано {{ offer?.known }} из 25. Приблизьте участок для покупки по одной клетке или исследуйте все для покупки целиком.
+    p(v-else-if="offer?.known === 25") Все клетки исследованы. Покупка откроет весь оставшийся участок.
+    p(v-if="level === 6") Внутри откроются 25 клеток без доплаты.
+    p(v-if="offer && displayed === '0.0000'") Уже входит в стоимость участка.
     p(v-if="displayed") Стоимость {{ formatExactCredits(displayed) }} Cr
       span(v-if="purchase && personal")  · С личного баланса {{ formatExactCredits(purchase.charge) }} Cr
-    button.primary(v-if="!docked" type="button" :disabled="busy" :aria-busy="!!progress" @click="request('buy')")
+    button.primary(v-if="!docked && !incomplete" type="button" :disabled="busy" :aria-busy="!!progress" @click="request('buy')")
       font-awesome-icon(:icon="progress ? 'spinner' : 'coins'" :spin="!!progress" aria-hidden="true")
       | {{ !displayed || (personal && !purchase) ? 'Уточнить стоимость' : 'Приобрести' }}
-    label
+    label(v-if="!incomplete && displayed !== '0.0000'")
       input(type="checkbox" v-model="personal" :disabled="busy")
       | Доплатить с личного баланса при нехватке бюджета
   p(v-if="error" role="alert") {{ error }}

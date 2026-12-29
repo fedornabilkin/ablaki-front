@@ -148,3 +148,32 @@ export function drawAtlas(tiles: AtlasTile[], bounds?: MapBounds): WorldMapData 
     }))),
   };
 }
+
+// Decorative only. A virtual subdivision is never a separate camp or an entrance.
+export function campSigns(tiles: AtlasTile[]) {
+  const signs = new Map<string, MapPoint & { angle: number }>();
+  const camps = tiles.filter(t => !t.survey && campsite(t.node) && t.node.status === 'active' &&
+    accessible(t.node) && standard(t.map?.bounds) && t.node.id === t.map.node_id);
+  for (const [i, a] of camps.entries()) for (const b of camps.slice(i + 1)) {
+    if (a.node.id === b.node.id || a.node.root_id !== b.node.root_id || !sharedEdge(a,b)) continue;
+    const x = (a.offset.x + b.offset.x) / 2, y = (a.offset.y + b.offset.y) / 2;
+    signs.set(x + ':' + y, { x, y, angle: a.offset.x === b.offset.x ? -1 : 1 });
+  }
+  return [...signs.values()];
+}
+
+export function territory(tile?: AtlasTile) {
+  if (!tile || tile.survey || !standard(tile.map?.bounds) || !accessible(tile.node) || tile.node.status !== 'active') return false;
+  const parent = tile.page.navigation?.breadcrumbs.at(-2);
+  return !!parent && parent.id === tile.node.parent_id && campsite(parent);
+}
+
+export function hasCentre(tile?: AtlasTile) {
+  const origin = { x: 0, y: 0 };
+  if (!tile || !territory(tile)) return false;
+  // Old snapshots lack the field. Explicit null means the server found no safe binding.
+  if (tile.map.centre_node_id !== undefined && (tile.map.centre_node_id !== tile.node.id ||
+      !tile.map.cells.some(p => same(p, origin) && p.state === 'open'))) return false;
+  return !tile.map.items.some(n => n.status !== 'archived' && occupiesCell(n, origin)) &&
+    !tile.map.equipment_cells?.some(p => same(p, origin));
+}

@@ -3,7 +3,7 @@ import type { WorldNode, WorldScreen } from '@/entities/world/types';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { withinMap } from '@/entities/world/mapSelection';
 import { atlasTile, campsite, drawAtlas, standard, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
-import { surveyTile } from '@/entities/world/cellSurvey';
+import { surveyTile, wildPreview } from '@/entities/world/cellSurvey';
 import { accessible } from '@/entities/world/mapZoom';
 import {
   above, address, addressKey, atlasSpace, atPivot, blend, childAt, layerView, levelBounds, placeTile, tileAddress, visibleBlocks,
@@ -158,6 +158,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
         if (projection(target)?.survey) continue;
         const child = parent.survey ? undefined : childAt(parent, target);
         if (child && pages.get(addressKey(target))?.node.id === child.id) continue;
+        if (!child && wildPreview(parent, target)) { limit = d + 1; break; }
         limit = d;
         if (child && zoomingIn) waiting = target;
         break;
