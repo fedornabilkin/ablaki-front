@@ -67,3 +67,23 @@ it('defers a visible change during construction and folds it into the existing r
   expect(refresh.mock.calls[0][1]).toEqual(new Set([8, 10]));
   scope.stop();
 });
+
+it('receives the same replay in two sessions without reading an unknown or inaccessible map', async () => {
+  const a = setup(), b = setup();
+  const fresh = { id: 21, parent_id: 8 } as AtlasTile['node'];
+  a.tile.value.map.items.push(fresh);
+  for (const session of [a, b]) {
+    const changes = [event(21, 'world.construction.started'), event(12), event(10, 'world.map.buy'),
+      { ...event(10), version: 2 } as unknown as Activity];
+    session.reconcile(8, changes, false);
+    session.reconcile(8, changes, false);
+  }
+  await vi.advanceTimersByTimeAsync(220);
+  expect(a.refresh).toHaveBeenCalledExactlyOnceWith(a.tile.value, new Set([21]), expect.any(Function));
+  expect(b.refresh).not.toHaveBeenCalled();
+  b.reconcile(8, [], true);
+  await vi.advanceTimersByTimeAsync(220);
+  expect(b.refresh).toHaveBeenCalledOnce();
+  a.scope.stop();
+  b.scope.stop();
+});

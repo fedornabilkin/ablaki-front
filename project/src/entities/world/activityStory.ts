@@ -1,3 +1,4 @@
+import { buildingFact } from '@/entities/world/activityRegistry';
 import type { Activity } from '@/services/api/worldActivity';
 
 const list = new Intl.ListFormat('ru', { style: 'long', type: 'conjunction' });
@@ -45,6 +46,8 @@ export function narrateActivity(event: Activity): string {
   const contents = list.format((event.items ?? []).map(describeResource));
   // Event IDs survive pagination, reconnects and changes to the delivery cursor.
   const alternate = Array.from(event.id).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 === 1;
+  const fact = buildingFact(event);
+  if (fact) return fact.describe(place, alternate);
   switch (event.type) {
     case 'world.character.activity': {
       const actions: Record<string, string> = {
@@ -125,15 +128,6 @@ export function narrateActivity(event: Activity): string {
       return (alternate
         ? `Из шахты${place ? ' ' + place : ''} поступила новая партия сырья.`
         : `В шахте${place ? ' ' + place : ''} подготовили очередную партию сырья.`) + (contents ? ` В ней — ${contents}.` : '');
-    case 'world.construction.finished':
-      if (!place) return 'Рабочие закончили стройку, и на карте появилась новая постройка.';
-      return alternate ? `У стройки больше не слышалось стука молотков. На карте появилась новая постройка — ${place}.` : `Стройка подошла к концу. На карте появилась новая постройка — ${place}.`;
-    case 'world.construction.started':
-      return place ? `На карте появилась новая стройплощадка — ${place}.` : 'На карте появилась новая стройплощадка.';
-    case 'world.repair.started':
-      return place ? `Пришло время привести в порядок ${place}. Здесь открыли заказ на работы.` : 'В мире открыли новый заказ на ремонт.';
-    case 'world.building.repaired':
-      return place ? `Ремонт позади. ${place} снова в порядке.` : 'Ремонт позади. Прочность объекта восстановлена.';
     case 'world.crop.dig':
       if (event.actor) return `${traveler} вскапывает грядку${place ? ' ' + place : ''}.`;
       return `Земля на грядке${place ? ' ' + place : ''} вскопана и готова к посеву.`;

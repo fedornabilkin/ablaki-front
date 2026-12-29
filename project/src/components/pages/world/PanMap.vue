@@ -178,7 +178,7 @@ function frameAt(point: MapPoint, pivot: MapPoint = { x: .5, y: .5 }, magnificat
   zoom = Math.max(minZoom.value, Math.min(maxZoom.value, magnification));
   resize({ point, pivot });
 }
-defineExpose({ toolStart, toolEnd, click, center, frameAt, locate, currentZoom: () => zoom, currentView: () => ({ ...view }) });
+defineExpose({ toolStart, toolEnd, click, center, frameAt, locate, currentScale: () => baseScale * zoom, currentZoom: () => zoom, currentView: () => ({ ...view }) });
 
 function anchor(x: number, y: number, rect = pane.value!.getBoundingClientRect()) {
   return { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };

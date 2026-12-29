@@ -5,7 +5,7 @@ import { objectKind } from './mapScene';
 
 // The sheet names and rectangles are local. Never interpret a node name, template
 // or API field as a file path. The gutters vary slightly between painted rows.
-export type Sheet = 'buildings' | 'resources' | 'woodland' | 'realms' | 'frames' | 'worn' | 'civic';
+export type Sheet = 'buildings' | 'resources' | 'woodland' | 'realms' | 'frames' | 'worn' | 'civic' | 'courtyard';
 type Sprite = { sheet: Sheet; box: string };
 function sheet(name: Sheet, columns: number[], rows: number[]) {
   return Array.from({ length: 16 }, (_, index): Sprite => {
@@ -13,6 +13,9 @@ function sheet(name: Sheet, columns: number[], rows: number[]) {
     return { sheet: name, box: [columns[col], rows[row], columns[col + 1] - columns[col], rows[row + 1] - rows[row]].join(' ') };
   });
 }
+export const court = Array.from({ length: 4 }, (_, i): Sprite => ({
+  sheet: 'courtyard', box: [i % 2 * 627, Math.floor(i / 2) * 627, 627, 627].join(' '),
+}));
 export const civic = sheet('civic', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);
 const houses = sheet('buildings', [0, 315, 616, 931, 1254], [0, 315, 623, 933, 1254]);
 const frames = sheet('frames', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);
@@ -61,6 +64,7 @@ export function objectArt(node: WorldNode, state = buildingStage(node)): Sprite 
   if (node.type === 'COUNTRY' || node.type === 'REGION') return realms[(node.type === 'COUNTRY' ? 0 : 4) + node.id % 4];
   if (node.status === 'destroyed') return node.type === 'BUILDING' ? resources[12] : undefined;
   if (state?.stage === 'placed' || node.status === 'planned') return resources[11];
+  if (node.details.map_kind === 'mini-storage' || node.type === 'CHEST') return court[0];
   const kind = objectKind(node);
   if (kind === 'shelter' || node.details.shelter_instance_id || node.details.building_kind === 'shelter') {
     if (node.portable && !node.details.shelter_instance_id && state?.stage === 'built') return resources[14];

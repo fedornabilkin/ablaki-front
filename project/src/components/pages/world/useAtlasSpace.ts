@@ -3,6 +3,7 @@ import type { WorldNode, WorldScreen } from '@/entities/world/types';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { withinMap } from '@/entities/world/mapSelection';
 import { atlasTile, campsite, drawAtlas, standard, tileAt, type AtlasTile } from '@/entities/world/campAtlas';
+import { civicTile, civicPlace } from '@/entities/world/civicArt';
 import { surveyTile, wildPreview } from '@/entities/world/cellSurvey';
 import { accessible } from '@/entities/world/mapZoom';
 import {
@@ -141,7 +142,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       const parent = projection(above(target), remaining - 1);
       if (!parent) return;
       const previous = subdivisions.value.get(key);
-      const tile = previous?.survey?.source === (parent.survey?.source ?? parent) ? previous : surveyTile(parent, target);
+      const tile = previous?.survey?.source === (parent.survey?.source ?? parent) ? previous : surveyTile(parent, target) ?? civicTile(parent, target);
       if (tile) visible.set(key, tile);
       return tile;
     }
@@ -153,7 +154,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       let limit: number | undefined;
       for (let d = depth.value; d < top; d++) {
         const parent = projection(aim(d));
-        if (!parent || (!parent.survey && !parent.map.exploration?.survey && !isOverview(parent.node) && parent.node.type !== 'BUILDING' && !campsite(parent.node))) continue;
+        if (!parent || (!parent.survey && !parent.map.exploration?.survey && !isOverview(parent.node) && parent.node.type !== 'BUILDING' && !campsite(parent.node) && !civicPlace(parent))) continue;
         const target = aim(d + 1);
         if (projection(target)?.survey) continue;
         const child = parent.survey ? undefined : childAt(parent, target);

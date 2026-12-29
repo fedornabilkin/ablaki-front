@@ -1,3 +1,4 @@
+import { buildingFact } from '@/entities/world/activityRegistry';
 import config from '@/config/config';
 import { readApi, streamApi } from '@/services/httpClient';
 import { integer, record } from './world';
@@ -31,8 +32,7 @@ export function parseActivity(value: unknown): Activity {
   if (!base.type || !base.id) throw new Error('invalid-activity');
   if (r.type === 'notification.created') return { ...base, notification_id: integer(r.notification_id, 1), unread_count: integer(r.unread_count) };
   // A new fact in a v1 page must not hide its known neighbours or expose unknown fields.
-  if (!['world.source.completed', 'world.mining.completed', 'world.construction.started', 'world.construction.finished',
-    'world.repair.started', 'world.building.repaired', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested',
+  if (!buildingFact(base) && !['world.source.completed', 'world.mining.completed', 'world.crop.dig', 'world.crop.sow', 'world.crop.harvested',
     'world.build.hiring', 'world.repair.hiring', 'world.mine.stock-arrived', 'world.sale.listed', 'world.canteen.serving',
     'world.market.opened', 'world.market.restocked', 'world.market.bought', 'world.market.sold',
     'world.dump.scavenged', 'world.item.found', 'world.item.left', 'world.item.lost',

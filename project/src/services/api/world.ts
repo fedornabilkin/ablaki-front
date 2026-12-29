@@ -1,3 +1,4 @@
+import { reasons, type Attention } from '@/entities/world/mapSignals';
 import { treeNode } from '@/entities/world/tree';
 import { checkCommandReceipt } from './worldCommandReceipt';
 import { isAxiosError } from 'axios';
@@ -24,6 +25,7 @@ export function parseWorldNode(value: unknown): WorldNode {
     if (['map_kind', 'building_kind', 'climate', 'settlement_kind', 'plot_kind', 'resource_kind', 'exposure_class', 'operational_status'].includes(key)) details[key] = entry === null ? null : text(entry, 40);
     else if (key === 'settings_json') details[key] = entry === null ? null : text(entry, 65536);
     else if (key === 'production_enabled' || key === 'repair_active') details[key] = boolean(entry);
+    else if (key === 'work_progress') details.work_progress = integer(entry, 0, 100);
     // Convert once on receipt. Revisiting a cached tile cannot renew the heartbeat.
     else if (key === 'work_live_seconds') details.work_live_until = Date.now() + 1000 * integer(entry, 0, 60);
     else if (key === 'storage_capacity') details[key] = integer(entry, 0, 100);
@@ -203,7 +205,16 @@ function parseFocusMap(row: Record<string, unknown>, node: WorldTreeNode): World
   }), paid_cells: integer(p.paid_cells), base_price: creditAmount(p.base_price), next_price: creditAmount(p.next_price), ...(p.curve === 'rings' ? { curve: 'rings' as const } : {}), ...(p.outer_ring_multiplier === undefined ? {} : {outer_ring_multiplier: integer(p.outer_ring_multiplier, 1, 100)}), bulk_minimum: integer(p.bulk_minimum, 1, 100), discount_bps: integer(p.discount_bps, 0, 10000), max_quantity: integer(p.max_quantity, 1, 100), currency: 'Cr' as const }; })();
   const centre = row.centre_node_id === undefined ? {} : { centre_node_id: nullableId(row.centre_node_id) };
   if (centre.centre_node_id != null && centre.centre_node_id !== node.id) invalid();
-  const details = { ...centre, ...(row.terrain === undefined ? {} : { terrain: parseTerrain(row.terrain) }), exploration, pricing, can_expand: boolean(row.can_expand),
+  const targets = new Set([node.id, ...node.children.map(n => n.id)]);
+  const attention = row.attention === undefined ? {} : {
+    attention: list(row.attention, value => {
+      const spot = record(value);
+      const own = list(spot.own, code => text(code, 32), 16)
+        .filter((key): key is keyof typeof reasons => Object.hasOwn(reasons, key));
+      return { id: integer(spot.id, 1), own, below: boolean(spot.below) } satisfies Attention;
+    }, targets.size).filter(signal => targets.has(signal.id) && (signal.own.length || signal.below)),
+  };
+  const details = { ...centre, ...attention, ...(row.terrain === undefined ? {} : { terrain: parseTerrain(row.terrain) }), exploration, pricing, can_expand: boolean(row.can_expand),
     ...(row.equipment_cells === undefined ? {} : { equipment_cells: list(row.equipment_cells, value => {
       const cell = record(value), point = { x: integer(cell.x, -1000000, 1000000), y: integer(cell.y, -1000000, 1000000) };
       if (cell.item_id === undefined) return point;
