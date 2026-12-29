@@ -14,11 +14,16 @@ import time
 
 class Site(http.server.SimpleHTTPRequestHandler):
     failed_assets = 0
+    fail_once = None
 
     def log_message(self, *_):
         pass
 
     def do_GET(self):
+        if self.path == Site.fail_once:
+            Site.fail_once = None
+            self.send_error(503)
+            return
         if self.path == '/assets/broken.js':
             Site.failed_assets += 1
             self.send_error(503)
@@ -42,22 +47,30 @@ def rehearsal():
         os.chdir(str(web))
         threading.Thread(target=site.serve_forever, daemon=True).start()
         try:
-            def activate(sha, asset, base=''):
-                src = work/sha
-                (src/'assets').mkdir(parents=True)
+            def activate(sha, asset, base='', version=None, conflict=False):
+                src = work/('changed' if asset == 'different' else sha)
+                (src/'assets').mkdir(parents=True, exist_ok=True)
                 (src/'index.html').write_text(f'<script type="module" src="/assets/{asset}.js"></script>')
                 (src/'assets'/f'{asset}.js').write_text(f'console.log("{asset}")')
                 (src/'assets'/f'world-{asset}.css').write_text(f'/* {asset} */')
-                (src/'deploy-version.txt').write_text(sha+'\n')
+                if '-' in asset:
+                    for suffix in ['js', 'css', 'webp', 'woff2']:
+                        (src/'assets'/f'lazy-{asset}.{suffix}').write_text(f'{sha}.{suffix}')
+                if conflict:
+                    (src/'assets'/'lazy-map-Vite0001.webp').write_text('different bytes')
+                (src/'deploy-version.txt').write_text((version or sha)+'\n')
                 # SHA markers have identical length. Reproduce same-second timestamps too.
                 for file in [src/'index.html', src/'deploy-version.txt']:
                     os.utime(str(file), (1000000000, 1000000000))
                 incoming = deploy/'incoming'/sha
-                incoming.mkdir(parents=True)
+                incoming.mkdir(parents=True, exist_ok=True)
                 archive = incoming/f'{sha}.tar.gz'
                 with tarfile.open(archive, 'w:gz') as package:
                     package.add(src, arcname='.')
                 Path(str(archive)+'.sha256').write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
+                manifest = ''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  ./'+str(f.relative_to(src))+'\n'
+                                   for f in sorted(src.rglob('*')) if f.is_file())
+                Path(str(archive)+'.files.sha256').write_text(manifest)
                 return subprocess.run(['bash', str(script), '--target','test','--deploy-root',str(deploy),'--web-root',str(web),
                                        '--sha',sha,'--base',base,'--archive',str(archive),'--healthcheck-url',
                                        f'http://127.0.0.1:{site.server_port}'], universal_newlines=True,
@@ -93,6 +106,61 @@ def rehearsal():
             if (web/'assets/good.js').exists() or (web/'assets/world-good.css').exists() or not (web/'assets/second.js').is_file():
                 raise RuntimeError('Expected only current and previous bundles in the public directory')
             print('PASS previous lazy bundles remain available for one release')
+
+            def verify(active, *kept):
+                if (deploy/'releases'/'.current').read_text().strip() != active:
+                    raise RuntimeError('Wrong current SHA')
+                for name in ['index.html', 'deploy-version.txt']:
+                    if (web/name).read_bytes() != (work/active/name).read_bytes():
+                        raise RuntimeError('Wrong published '+name)
+                for revision in kept:
+                    for expected in (work/revision/'assets').iterdir():
+                        client = http.client.HTTPConnection('127.0.0.1', site.server_port, timeout=5)
+                        client.request('GET', '/assets/'+expected.name)
+                        response = client.getresponse()
+                        if response.status != 200 or response.read() != expected.read_bytes():
+                            raise RuntimeError('Lost or replaced '+expected.name)
+                        client.close()
+
+            def publish(revision, entry, parent, **options):
+                result = activate(revision, entry, parent, **options)
+                if result.returncode:
+                    raise RuntimeError(result.stdout+result.stderr)
+
+            a, b, c, d = [digit*40 for digit in '1234']
+            x, y, z, t = ['map-Vite000'+digit for digit in '1234']
+            publish(a, x, 'd'*40)
+            publish(b, y, a)
+            verify(b, a, b)
+            for result in [activate('5'*40, 'bad', a), activate('6'*40, 'bad', b, version=a),
+                           activate('7'*40, 'bad', b, conflict=True)]:
+                if not result.returncode or 'Publishing frontend' in result.stdout:
+                    raise RuntimeError('Stale base, bad SHA or hash collision accepted')
+            if (deploy/'releases'/('6'*40+'.ready')).exists():
+                raise RuntimeError('Wrong version registered as ready')
+            replaced = activate(a, 'different', b)
+            if not replaced.returncode or 'Cached release differs from CI manifest' not in replaced.stderr:
+                raise RuntimeError('Same SHA reused for a different build')
+            verify(b, a, b)
+            print('PASS rejected stale base, mismatched SHA and conflicting immutable bytes')
+
+            Site.fail_once = '/assets/'+z+'.js'
+            failure = activate(c, z, b)
+            if not failure.returncode or 'Rolling back' not in failure.stdout or Site.fail_once:
+                raise RuntimeError('Missing automatic rollback')
+            verify(b, a, b, c)
+            publish(b, y, b)
+            verify(b, a, b)
+            publish(a, x, b)
+            verify(a, b, a)
+            publish(b, y, a)
+            publish(c, z, b)
+            verify(c, a, b, c)
+            publish(d, t, c)
+            verify(d, b, c, d)
+            if any((web/'assets'/f.name).exists() for f in (work/a/'assets').iterdir()):
+                raise RuntimeError('Reserve grew beyond three versions')
+            print('PASS old tabs, automatic rollback, same SHA, manual return and bounded asset reserve')
         finally:
             site.shutdown()
             site.server_close()
