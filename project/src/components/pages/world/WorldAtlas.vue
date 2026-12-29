@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
+import { civicCell, civicPlace, noticeBoardArt } from '@/entities/world/civicArt';
 import { canViewBudget } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
@@ -26,6 +27,7 @@ import { useWorldCommand } from '@/hooks/useWorldCommand';
 import { formatExactCredits } from '@/entities/world/credits';
 import { explorationHint, territoryOffer } from '@/entities/world/cellSurvey';
 
+const AtlasForum = defineAsyncComponent(() => import('./AtlasForum.vue'));
 const AtlasCellActions = defineAsyncComponent(() => import('./AtlasCellActions.vue'));
 const WorldBuildPalette = defineAsyncComponent(() => import('./WorldBuildPalette.vue'));
 const WorldPlacementPalette = defineAsyncComponent(() => import('./WorldPlacementPalette.vue'));
@@ -167,6 +169,12 @@ const same = (a: MapPoint, b: MapPoint) => a.x === b.x && a.y === b.y;
 const equipment = (p: MapPoint) => sceneMap.value?.equipment_cells?.find(item => same(item, p));
 const hits = (p: MapPoint) => sceneMap.value?.items.filter(n => n.status !== 'archived' && occupiesCell(n, p)) ?? [];
 const occupied = (p: MapPoint) => !!equipment(p) || hits(p).length > 0;
+const forumSelected = computed(() => {
+  const tile = pickedTile.value, point = selection.value[0];
+  if (!tile || tile !== active.value || !point || selected.value || occupied(point)) return false;
+  const place = civicPlace(tile);
+  return !!place && civicCell(place, point)?.decor?.index === noticeBoardArt;
+});
 const item = computed(() => selection.value[0] && equipment(selection.value[0]));
 const state = computed(() => pickedTile.value?.map.cells.find(c => cell.value && same(c, cell.value))?.state);
 const session = computed(() => auth.state.auth.revision);
@@ -727,9 +735,9 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           button(@click="load()") Вернуться к исходному объекту
         section.card(v-else aria-live="polite")
           .kicker
-            font-awesome-icon(:icon="build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
+            font-awesome-icon(:icon="forumSelected ? 'comments' : build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
-          h2 {{ isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
+          h2 {{ forumSelected ? 'Доска объявлений' : isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell && subdivision") Выберите клетку на карте.
@@ -737,7 +745,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           p(v-if="isCentre") Центр объекта · {{ kind(node) }}
           p(v-else-if="ring === 1") Двор · место для декора
           p(v-else-if="ring === 2") Внешний край участка
-          p.land-info(v-if="resource") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
+          p.land-info(v-if="resource && !forumSelected") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
           p(v-if="notice" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
           button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="command.retry") Проверить предыдущую операцию
@@ -771,7 +779,8 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
               font-awesome-icon(icon="map")
               span Вернуться к карте
-          router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") Доска объявлений · Форум
+          atlas-forum(v-if="forumSelected" :key="node.id + ':' + session")
+          router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") {{ forumSelected ? 'Все темы форума' : 'Доска объявлений · Форум' }}
           button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
         atlas-chronicle(v-if="owner && !gap && accessible(node)" :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
