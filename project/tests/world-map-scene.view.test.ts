@@ -130,6 +130,50 @@ it('pans only with the active pointer, swallows drag clicks, then allows a fresh
   app.unmount();
 });
 
+it.each(['map', 'tools'])('cancels overlapping map and toolbar touches starting on %s', first => {
+  vi.useFakeTimers();
+  const pan = vi.fn(), preview = vi.fn(), range = vi.fn(), magnify = vi.fn();
+  const { root, pane, app } = mountMap({ onPan: pan, onPreview: preview, onRange: range, onMagnify: magnify });
+  const tools = findView(root, n => n.props.class === 'map-tools')!;
+  const map = { pointerId: 1, pointerType: 'touch', button: 0, isPrimary: first === 'map', target: pane, clientX: 123, clientY: 130 };
+  const button = { ...map, target: tools, pointerId: 2, isPrimary: !map.isPrimary, clientY: 280 };
+  if (map.isPrimary) pane.props.onPointerdown(map);
+  tools.props.onPointerdown(button);
+  if (!map.isPrimary) pane.props.onPointerdown(map);
+  vi.advanceTimersByTime(500);
+  pane.props.onPointermove({ ...map, clientY: 160 });
+  tools.props.onPointerup(button);
+  pane.props.onPointermove({ ...map, clientY: -10 });
+  pane.props.onPointerup({ ...map, type: 'pointerup' });
+  expect(pan).not.toHaveBeenCalled();
+  expect(preview).not.toHaveBeenCalled();
+  expect(range).not.toHaveBeenCalled();
+  expect(magnify).not.toHaveBeenCalled();
+  const click = { detail: 1, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+  tools.props.onClickCapture(click);
+  pane.props.onClickCapture(click);
+  expect(click.stopPropagation).toHaveBeenCalledTimes(2);
+  tools.props.onClickCapture({ ...click, detail: 0 });
+  tools.props.onPointerdown({ ...button, isPrimary: true });
+  tools.props.onPointerup(button);
+  tools.props.onClickCapture(click);
+  expect(click.stopPropagation).toHaveBeenCalledTimes(2);
+  app.unmount();
+});
+
+it.each(['onPointercancel', 'onLostpointercapture'])('clears toolbar contact via %s before a new pinch', finish => {
+  const hover = vi.fn();
+  const { root, pane, app } = mountMap({ onHover: hover });
+  const tools = findView(root, n => n.props.class === 'map-tools')!;
+  const contact = { pointerType: 'touch', button: 0, isPrimary: true, pointerId: 7, target: tools, clientX: 80, clientY: 180 };
+  tools.props.onPointerdown(contact);
+  tools.props[finish](contact);
+  pane.props.onPointerdown({ ...contact, pointerId: 8, target: pane });
+  pane.props.onPointerdown({ ...contact, pointerId: 9, isPrimary: false, target: pane, clientX: 150 });
+  expect(hover).toHaveBeenCalledOnce();
+  app.unmount();
+});
+
 it.each(['wheel', 'pinch'])('anchors %s to the rendered atlas even at fractional pane sizes', gesture => {
   let resize!: () => void;
   vi.stubGlobal('ResizeObserver', class {
