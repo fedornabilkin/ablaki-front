@@ -126,7 +126,8 @@ export function boundaryLink(parent: WorldNode, map: WorldMapData) {
 export function atlasBounds(tile: AtlasTile): MapBounds {
   const { node, bounds } = tile;
   const parent = tile.page.navigation?.breadcrumbs.at(-2);
-  if (!parent?.map || !atlasLayer(parent, node) || !standard(bounds) || !withinMap(node.coordinates, parent.map)) return bounds;
+  // A multi-cell footprint has no single parent cell to subdivide for the surrounding terrain.
+  if (!parent?.map || !atlasLayer(parent, node) || !single(node) || !standard(bounds) || !withinMap(node.coordinates, parent.map)) return bounds;
   const { x, y, width, height } = parent.map;
   return { x: (x - node.coordinates.x) * 5 - 2, y: (y - node.coordinates.y) * 5 - 2, width: width * 5, height: height * 5 };
 }
