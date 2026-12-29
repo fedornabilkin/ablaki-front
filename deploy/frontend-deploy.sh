@@ -256,6 +256,34 @@ expected_hash=$(sha256sum < "$release$asset")
 public_hash=$(curl --fail --silent --show-error --compressed --max-time 8 "$public_url$asset" | sha256sum)
 [[ "$public_hash" == "$expected_hash" ]] || die 'Public entry script differs from the release'
 
+# Aggregate measurements only. Check the public vhost, including proxies between it and the SPA.
+if [[ "$target" = test && -d "$release/assets" ]] && command -v python3 >/dev/null; then
+  python3 - "$public_url" "$release" "$asset" <<'PYHTTP' || log "TEST_HTTP unavailable"
+import pathlib, re, sys, urllib.request
+url, root, entry = sys.argv[1:]
+images = sorted((pathlib.Path(root) / "assets").glob("*.webp"))
+if images:
+    def measure(kind, path):
+        req = urllib.request.Request(url + path, method="GET" if kind == "js" else "HEAD",
+                                     headers={"Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(req, timeout=6) as res:
+            cache = res.headers.get("Cache-Control", "").lower()
+            size = len(res.read()) if kind == "js" else int(res.headers.get("Content-Length", 0))
+            local = pathlib.Path(root, path.lstrip("/") if kind != "html" else "index.html").stat().st_size
+            age = re.search(r"max-age=(\d+)", cache)
+            print("TEST_HTTP %s bytes=%d file=%d gzip=%d vary=%d immutable=%d max_age=%d no_store=%d" %
+                  (kind, size, local, res.headers.get("Content-Encoding") == "gzip",
+                   "accept-encoding" in res.headers.get("Vary", "").lower(), "immutable" in cache,
+                   int(age[1]) if age else 0, "no-store" in cache))
+    try:
+        measure("html", "/")
+        measure("js", entry)
+        measure("webp", "/assets/" + images[0].name)
+    except (OSError, ValueError):
+        print("TEST_HTTP unavailable")
+PYHTTP
+fi
+
 temporary_marker="$state_dir/.current-$sha"
 printf '%s\n' "$sha" > "$temporary_marker"
 mv -f "$temporary_marker" "$current_marker"
