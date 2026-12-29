@@ -250,7 +250,13 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
       else if (changed.has(old.node.id)) pages.delete(key);
     }
     for (const [key, source] of sources) {
-      if (changed.has(source.id)) sources.delete(key);
+      // A refreshed child still has its authorised parent in the breadcrumb.
+      // Evict the parent map, but keep the ID to reload it when zooming out.
+      if (changed.has(source.id)) {
+        const parent = next.page.navigation?.breadcrumbs.at(-2);
+        if (parent?.id === source.id && accessible(parent)) sources.set(key, parent);
+        else sources.delete(key);
+      }
     }
     previousKeys = '';
     loaded.value = Array.from(pages.values());

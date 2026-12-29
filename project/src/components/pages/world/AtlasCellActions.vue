@@ -1,0 +1,155 @@
+<script setup lang="ts">
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import type { WorldMapData, WorldQuote } from '@/entities/world/types';
+import type { MapPoint } from '@/entities/world/coordinates';
+import { childGrid, cellStatus, explorationHint, gridPoint } from '@/entities/world/cellSurvey';
+import { requiredExplorerLevel } from '@/entities/world/mapSelection';
+import { creditAmount, formatExactCredits } from '@/entities/world/credits';
+import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
+import { previewMapCells, worldError, type MapCellInput } from '@/services/api/world';
+
+const props = defineProps<{ map: WorldMapData; point: MapPoint; command: WorldCommandRunner; disabled: boolean }>();
+const emit = defineEmits<{ inside: [active: boolean] }>();
+const labels = { open: 'Приобретена', closed: 'Не исследована', discovered: 'Исследована' };
+const path = ref<MapPoint[]>([]);
+const picked = ref<MapPoint>();
+const target = computed(() => path.value.length ? picked.value : props.point);
+const survey = computed(() => props.map.exploration?.survey);
+const level = computed(() => (survey.value?.level ?? 0) + path.value.length);
+const grid = computed(() => childGrid(props.map, path.value));
+const state = computed(() => target.value && cellStatus(props.map, path.value, target.value));
+const hint = computed(() => target.value && state.value === 'closed' ? explorationHint(props.map, path.value, target.value) : '');
+const next = computed(() => target.value && childGrid(props.map, [...path.value, target.value]));
+const elixir = computed(() => target.value && (props.map.exploration?.level ?? 0) < requiredExplorerLevel(target.value));
+const coords = (p: MapPoint) => '(' + p.x + ', ' + p.y + ')';
+const positions = Array.from({ length: 25 }, (_, i) => gridPoint(i));
+const line = computed(() => {
+  const count = (step: number) => [-2, -1, 0, 1, 2].filter(i => grid.value?.[12 + i * step] !== '0').length;
+  return 'Ряд ' + count(1) + '/5 · Столбец ' + count(5) + '/5';
+});
+const error = ref(''), waiting = ref(false), personal = ref(false);
+const purchase = shallowRef<{ quote: WorldQuote; input: MapCellInput; price: string; charge: string }>();
+const busy = computed(() => props.disabled || waiting.value || props.command.busy.value || !!props.command.pending.value);
+let epoch = 0;
+function reset() {
+  epoch++;
+  purchase.value = undefined;
+  waiting.value = false;
+  error.value = '';
+}
+function enter() {
+  if (busy.value || !next.value || !target.value) return;
+  path.value = [...path.value, target.value];
+  picked.value = undefined;
+  emit('inside', true);
+}
+function back() {
+  if (busy.value) return;
+  picked.value = path.value.at(-1);
+  path.value = path.value.slice(0, -1);
+  emit('inside', !!path.value.length);
+}
+watch([() => props.map, target, path], () => { personal.value = false; reset(); }, { flush: 'sync' });
+watch(grid, value => {
+  if (path.value.length && !value) {
+    path.value = [];
+    picked.value = undefined;
+    emit('inside', false);
+  }
+});
+watch(personal, reset, { flush: 'sync' });
+onScopeDispose(reset);
+async function request(action: 'explore' | 'buy') {
+  const p = target.value;
+  if (!p || busy.value || hint.value || state.value !== (action === 'buy' ? 'discovered' : 'closed')) return;
+  const id = props.map.node_id, current = ++epoch;
+  const input: MapCellInput = { cells: [{ x: p.x, y: p.y }], top_up: action === 'buy' && personal.value,
+    use_elixir: action === 'explore' && !!elixir.value, ...(path.value.length ? { path: path.value } : {}) };
+  waiting.value = true; error.value = '';
+  try {
+    const quote = await previewMapCells(id, action, input);
+    if (current !== epoch || props.disabled) return;
+    const terms = quote.terms;
+    if (terms.node_id !== id || terms.action !== action || !Array.isArray(terms.cells) || terms.cells.length !== 1 ||
+        terms.cells[0]?.x !== p.x || terms.cells[0]?.y !== p.y ||
+        (!input.path && terms.path !== undefined) ||
+        (input.path && (!Array.isArray(terms.path) || input.path.length !== terms.path.length ||
+          input.path.some((q, i) => q.x !== (terms.path as MapPoint[])[i]?.x || q.y !== (terms.path as MapPoint[])[i]?.y)))) {
+      throw new Error('invalid-map-quote');
+    }
+    if (action === 'buy') {
+      const charge = creditAmount(terms.personal_charge);
+      if (!input.top_up && charge !== '0.0000') throw new Error('unexpected-charge');
+      purchase.value = { quote, input, price: creditAmount(terms.price), charge };
+    } else {
+      if (terms.price !== '0.0000' || terms.use_elixir !== input.use_elixir) throw new Error('invalid-map-quote');
+      await props.command.submit('/nodes/' + id + '/map-explore', { ...input }, quote);
+    }
+  } catch (cause) {
+    if (current === epoch) error.value = worldError(cause);
+  } finally { if (current === epoch) waiting.value = false; }
+}
+function confirm() {
+  if (busy.value || !purchase.value || state.value !== 'discovered') return;
+  const { quote, input } = purchase.value;
+  purchase.value = undefined;
+  void props.command.submit('/nodes/' + props.map.node_id + '/map-buy', { ...input }, quote);
+}
+</script>
+
+<template lang="pug">
+.survey
+  template(v-if="grid")
+    .row
+      button.back(type="button" :disabled="busy" @click="back") ← Назад
+      strong Уровень {{ level }}
+    p(v-if="level === 6") {{ line }}
+    p(v-else) Все 25 клеток исследованы. Покупайте только нужные.
+    .grid(role="group" :aria-label="'Клетки уровня ' + level")
+      button(v-for="(p,i) in positions" :key="i" type="button" :disabled="busy" :data-state="grid[i]" :class="{ centre: i === 12 }" :aria-pressed="picked?.x === p.x && picked?.y === p.y" :aria-label="coords(p) + ' · ' + labels[cellStatus(map,path,p)]" @click="picked = p")
+        font-awesome-icon(:icon="grid[i] === '2' ? 'check' : grid[i] === '1' ? 'coins' : 'compass'" aria-hidden="true")
+    p(v-if="level === 6") Для прохода нужен целый ряд или столбец через центр. Достаточно исследования, без покупки.
+    strong(v-if="picked && state") {{ coords(picked) }} · {{ labels[state] }}
+  template(v-if="state === 'closed'")
+    p(v-if="hint") {{ hint }}
+    template(v-else)
+      p(v-if="level === 5") Внутри откроются три клетки от края до центра.
+      button.primary(type="button" :disabled="busy" @click="request('explore')")
+        font-awesome-icon(icon="compass")
+        | {{ elixir ? 'Исследовать · 1 эликсир' : 'Исследовать' }}
+  template(v-else-if="state === 'discovered'")
+    p(v-if="level === 6") Покупка откроет для осмотра все 25 клеток внутри.
+    template(v-if="purchase")
+      p Стоимость {{ formatExactCredits(purchase.price) }} Cr · С личного баланса {{ formatExactCredits(purchase.charge) }} Cr
+      .row
+        button(type="button" @click="purchase = undefined") Отмена
+        button.primary(type="button" :disabled="busy" @click="confirm") Подтвердить покупку
+    template(v-else)
+      button.primary(type="button" :disabled="busy" @click="request('buy')")
+        font-awesome-icon(icon="coins")
+        | Приобрести
+      label
+        input(type="checkbox" v-model="personal" :disabled="busy")
+        | Доплатить с личного баланса при нехватке бюджета
+  p(v-if="error" role="alert") {{ error }}
+  button(v-if="next && !purchase" type="button" :disabled="busy" @click="enter")
+    font-awesome-icon(icon="cubes")
+    | Клетки внутри · уровень {{ level + 1 }}
+</template>
+<style scoped>
+.survey { display: grid; gap: .6rem; min-width: 0; }
+.row, button, label { display: flex; align-items: center; gap: .55rem; }
+.row { justify-content: space-between; }
+button, label { min-height: 44px; font: inherit; cursor: pointer; }
+button { justify-content: center; padding: .45rem .75rem; background: var(--bg-surface-2); color: var(--text); border-radius: .55rem; border: 1px solid #ffffff36; font-weight: 650; }
+button:disabled { opacity: .6; cursor: default; }
+.primary { color: #180e03; background: var(--primary); border-color: transparent; font-weight: 800; }
+p, label { margin: 0; color: var(--text-muted); line-height: 1.4; font-size: .9rem; }
+input { accent-color: var(--primary); width: 1.2rem; height: 1.2rem; flex: none; }
+.grid { display: grid; width: min(100%, 19rem); margin: auto; gap: 4px; grid-template-columns: repeat(5, minmax(0,1fr)); }
+.grid button { aspect-ratio: 1; padding: 0; color: #a7afb8; background: #111417; }
+.grid [data-state="2"] { background: #224539; color: #7dfbd0; }
+.grid [data-state="1"] { background: #44331e; color: #ffc572; }
+.grid .centre { border: 2px solid currentColor; }
+.grid [aria-pressed=true] { outline: 2px solid var(--primary); outline-offset: -2px; }
+</style>

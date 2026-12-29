@@ -17,7 +17,12 @@ export interface WorldNode {
   details: Record<string, string | number | boolean | null>; permissions: { manage: boolean; administer: boolean; storage: boolean }; actions: WorldAction[];
 }
 export interface WorldPage { items: WorldNode[]; total: number; pageSize: number; currentPage: number; pageCount: number }
-export interface MapExploration { allowed: boolean; level: number; max_level_per_node: number; elixir_quantity: number; reason: string }
+export interface CellSurvey {
+  level: number;
+  maps: { x: number; y: number; grid: string; below: { index: number; grid: string }[] }[];
+  blocked: { x: number; y: number; reason: string }[];
+}
+export interface MapExploration { survey?: CellSurvey; allowed: boolean; level: number; max_level_per_node: number; elixir_quantity: number; reason: string }
 export interface PlacedWorldItem { x: number; y: number; item_id?: number; lodging?: boolean; name?: string; icon?: string; description?: string; quantity?: number; characteristics?: { label: string; value: string }[]; inventory_id?: number | null; storage_id?: number | null }
 export interface Terrain { version: 1; tiles: string; survey: [number, number, number][] }
 export interface WorldMapData { terrain?: Terrain; equipment_cells?: PlacedWorldItem[]; exploration?: MapExploration; pricing?: import('./mapSelection').MapPricing; bounds?: MapBounds; node_id: number; items: WorldNode[]; cells: { x: number; y: number; state: 'discovered' | 'open' }[]; can_expand: boolean }

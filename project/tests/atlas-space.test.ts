@@ -437,6 +437,24 @@ describe('zooming from the city into a campsite', () => {
     expect(camera.depth.value).toBe(3);
     expect(focus.mock.lastCall?.[0].node.id).toBe(city.id);
   });
+  it('reads the camp again on return after discovering the last cell in a real building', () => {
+    const building = node(10, 'BUILDING', camp.id);
+    const route = [...path, camp, building];
+    const { camera, pending, zoom, focus, read } = start([camp]);
+    zoom(2, 5);
+    pending.get(camp.id)!(tile([...path, camp], [building]).page);
+    zoom(2, 25);
+    pending.get(building.id)!(tile(route).page);
+    const child = camera.loaded.value.find(t => t.node.id === building.id)!;
+    camera.replace(child, { ...child }, new Set([building.id, camp.id]));
+    expect(camera.cached(camp.id)).toBeUndefined();
+    zoom(2, 5);
+    expect(read.mock.calls.filter(([id]) => id === camp.id)).toHaveLength(2);
+    const fresh = tile([...path, { ...camp, revision: 77 }], [building]);
+    pending.get(camp.id)!(fresh.page);
+    expect(focus.mock.lastCall?.[0]?.node.revision).toBe(77);
+    expect(camera.cached(building.id)).toBe(child.page);
+  });
   it('keeps the exterior if the server denies the requested map', () => {
     const { camera, pending, focus, zoom } = start([camp]);
     zoom(2, 5);
