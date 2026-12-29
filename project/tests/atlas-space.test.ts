@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useAtlasSpace } from '../src/components/pages/world/useAtlasSpace';
 import { above, address, atlasOrigin, atlasSpace, atPivot, blend, childAt, inLayer, layerView, levelBounds, placeTile, tileAddress, visibleBlocks } from '../src/entities/world/atlasSpace';
-import { atlasTile, drawAtlas, localPoint, scenePoint, shareSide, sharedEdge, tileAt } from '../src/entities/world/campAtlas';
+import { atlasBounds, atlasTile, drawAtlas, localPoint, neighbours, scenePoint, shareSide, sharedEdge, tileAt } from '../src/entities/world/campAtlas';
+import { occupiesCell } from '../src/entities/world/coordinates';
+import { conflicts } from '../src/entities/world/mapZoom';
 import { buildMapScene, plotAt, plotCenter, plotPaths, rowHeight, spacing, zoomView } from '../src/entities/world/mapScene';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 
@@ -24,7 +26,7 @@ const grid = buildMapScene([], [], bounds, atlasOrigin).grid;
 
 function tile(path: WorldNode[], items: WorldNode[] = []) {
   const node = path.at(-1)!;
-  return atlasTile({ navigation: { node, breadcrumbs: path }, map: { node_id: node.id, bounds: map, items, cells: [] } } as WorldScreen)!;
+  return atlasTile({ navigation: { node, breadcrumbs: path }, map: { node_id: node.id, bounds: node.map, items, cells: [] } } as WorldScreen)!;
 }
 function viewAt({ x, y }: { x: number; y: number }) {
   const center = plotCenter(grid, { x, y });
@@ -90,6 +92,85 @@ describe('neighbouring camps in world coordinates', () => {
     expect(shareSide(a, diagonal)).toBe(false);
     expect(sharedEdge(first, other)).toBeUndefined();
     expect(sharedEdge(other, first)).toBeUndefined();
+  });
+});
+
+describe('local maps outside the continuous 5 × 5 grid', () => {
+  const camp = { ...west, details: { plot_kind: 'campsite' } };
+  const path = [...branch, city, camp];
+  const building = node(30, 'BUILDING', camp.id);
+  const room = node(31, 'ROOM', building.id);
+
+  it.each([
+    { x: -2, y: -1, width: 5, height: 2 },
+    { x: 7, y: -9, width: 5, height: 5 },
+    { x: -4, y: 3, width: 1, height: 7 },
+    { x: 3, y: -4, width: 9, height: 1 },
+    { x: -1, y: -1, width: 2, height: 3, interior: true },
+  ])('round-trips $width × $height at ($x, $y) without synthesizing adjacent land', ({ interior, ...b }) => {
+    const route = interior ? [...path, building, { ...room, map: b }] : [...path, { ...building, map: b }];
+    const last = { x: b.x + b.width - 1, y: b.y + b.height - 1 };
+    const marker = node(32, 'CHEST', route.at(-1)!.id, last.x, last.y);
+    const local = tile(route, [marker]);
+    expect(atlasSpace(route)).toBeUndefined();
+    expect(atlasBounds(local)).toEqual(b);
+    const scene = buildMapScene(local.map.items, [], atlasBounds(local));
+    const view = { ...scene.area, x: 0, y: 0 };
+    const cells = plotPaths(scene.grid, view, view).cells;
+    expect(cells).toHaveLength(b.width * b.height);
+    for (let x = b.x; x <= last.x; x++) for (let y = b.y; y <= last.y; y++) {
+      const p = { x, y };
+      const center = plotCenter(scene.grid, p);
+      expect(plotAt(scene.grid, center)).toEqual(p);
+      expect(cells).toContainEqual({ cell: p, ...center, state: 'closed' });
+    }
+    for (const p of [{ x: b.x - 1, y: b.y }, { x: b.x, y: b.y - 1 },
+      { ...last, x: last.x + 1 }, { ...last, y: last.y + 1 }]) {
+      expect(plotAt(scene.grid, plotCenter(scene.grid, p))).toBeUndefined();
+    }
+    const pixel = plotCenter(scene.grid, last);
+    expect(scene.first?.marker).toMatchObject(pixel);
+    const pivot = { x: pixel.x / view.width, y: pixel.y / view.height };
+    const zoomed = zoomView(scene.area, view, 1.75, pivot);
+    expect(zoomed.x + zoomed.width * pivot.x).toBeCloseTo(pixel.x);
+    expect(zoomed.y + zoomed.height * pivot.y).toBeCloseTo(pixel.y);
+    const restored = zoomView(scene.area, zoomed, 1 / 1.75, pivot);
+    expect(restored.x).toBeCloseTo(view.x);
+    expect(restored.y).toBeCloseTo(view.y);
+    expect(marker.coordinates).toEqual(last);
+  });
+
+  it('still reserves the surrounding terrain for a saved single-cell outline', () => {
+    const one = { ...building, footprint: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }] };
+    expect(atlasBounds(tile([...path, one]))).toEqual({ x: -12, y: -12, width: 25, height: 25 });
+  });
+
+  it.each([
+    { outline: [[0, 0], [2, 0], [2, 2], [0, 2]], count: 4 },
+    { outline: [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]], count: 3 },
+  ])('keeps a 5 × 5 interior local when its parent footprint covers $count cells', ({ outline, count }) => {
+    const multi = { ...building, footprint: outline.map(([x, y]) => ({ x, y })) };
+    const adjacent = node(33, 'BUILDING', camp.id, -1, 0);
+    const source = tile(path, [multi, adjacent]);
+    const before = structuredClone(source.map);
+    const placed = placeTile(source);
+    const drawn = drawAtlas([placed], bounds).items[0];
+    const occupied = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }].slice(0, count);
+    expect(conflicts(source.map)).toEqual([]);
+    for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) {
+      const p = scenePoint(placed, { x, y });
+      expect(occupiesCell(drawn, p)).toBe(occupied.some(c => c.x === x && c.y === y));
+      expect(localPoint(placed, p)).toEqual({ x, y });
+    }
+    for (const point of occupied) {
+      const p = scenePoint(placed, point);
+      expect(childAt(placed, { depth: path.length, x: p.x * 5, y: p.y * 5 })).toBeUndefined();
+    }
+    const interior = tile([...path, multi], [room]);
+    expect(neighbours(interior, source.page)).toEqual({ neighbours: [], incompatible: true });
+    expect(atlasSpace([...path, multi, room])).toBeUndefined();
+    expect(atlasBounds(interior)).toEqual(map);
+    expect(source.map).toEqual(before);
   });
 });
 
