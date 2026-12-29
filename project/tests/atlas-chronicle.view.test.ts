@@ -219,3 +219,30 @@ it('shows a live arrival once, even when replayed by the socket', async () => {
   expect(read).toHaveBeenCalledOnce();
   app.unmount();
 });
+
+it('reconciles once for a map-only purchase and a new child, ignoring replay, another map and stale session', async () => {
+  vi.useFakeTimers();
+  const sync = vi.fn();
+  subscribe.mockReturnValue(() => {});
+  read.mockResolvedValue({ items: [], cursor: 5, next_cursor: null });
+  const props = reactive({ nodeId: 9, session: 1, world: false });
+  const { app } = mountView(AtlasChronicle, () => ({ ...props, onReconcile: sync }));
+  await vi.advanceTimersByTimeAsync(751);
+  const [, params, receive] = subscribe.mock.calls[0];
+  const signal = (map: number, cursor: number, items: unknown[] = []) => receive({
+    cursor, items, reset: false, mapChange: { map, revision: cursor },
+  });
+  signal(8, 6);
+  signal(9, 7);
+  signal(9, 7);
+  expect(sync).toHaveBeenCalledExactlyOnceWith(9, [], true);
+  const placement = { id: 'new', type: 'world.construction.started', node_id: 35, cursor: 8 };
+  signal(9, 8, [placement]);
+  expect(sync).toHaveBeenLastCalledWith(9, [placement], true);
+  expect(params().after).toBe(8);
+  props.session++;
+  await flushView();
+  signal(9, 9);
+  expect(sync).toHaveBeenCalledTimes(2);
+  app.unmount();
+});

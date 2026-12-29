@@ -20,7 +20,7 @@ export interface Activity {
   ends_at?: number;
   notification_id?: number; unread_count?: number;
 }
-export interface ActivityPage { items: Activity[]; spotlight?: Activity | null; cursor: number; next_cursor: string | null; reset: boolean; stream_enabled: boolean }
+export interface ActivityPage { mapChange?: { map: number; revision: number }; items: Activity[]; spotlight?: Activity | null; cursor: number; next_cursor: string | null; reset: boolean; stream_enabled: boolean }
 const text = (value: unknown, max = 255): string => {
   if (typeof value !== 'string' || value.length > max) throw new Error('invalid-activity');
   return value;
@@ -64,7 +64,11 @@ export function parseActivity(value: unknown): Activity {
 export function parseActivityPage(value: unknown): ActivityPage {
   const r = record(value);
   if (!Array.isArray(r.items) || r.items.length > 30 || typeof r.reset !== 'boolean' || typeof r.stream_enabled !== 'boolean') throw new Error('invalid-activity');
-  return { items: r.items.map(parseActivity), spotlight: r.spotlight == null ? null : parseActivity(r.spotlight), cursor: integer(r.cursor), next_cursor: r.next_cursor === null ? null : text(r.next_cursor, 33), reset: r.reset, stream_enabled: r.stream_enabled };
+  const cursor = integer(r.cursor);
+  const signal = r.map_change == null ? null : record(r.map_change);
+  const mapChange = signal?.version === 1
+    ? { map: integer(signal.map_id, 1), revision: integer(signal.revision, 1, cursor) } : undefined;
+  return { mapChange, items: r.items.map(parseActivity), spotlight: r.spotlight == null ? null : parseActivity(r.spotlight), cursor, next_cursor: r.next_cursor === null ? null : text(r.next_cursor, 33), reset: r.reset, stream_enabled: r.stream_enabled };
 }
 export async function activityHistory(scope: ActivityScope, node: number | null, signal: AbortSignal, cursor?: string, after?: number) {
   const isPublic = scope === 'chronicle';
