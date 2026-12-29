@@ -2,10 +2,10 @@
 let nextScene = 0;
 </script>
 <script setup lang="ts">
-import { computed, ref, shallowRef, watchEffect, onMounted } from 'vue';
+import { computed, inject, ref, shallowRef, watchEffect, onMounted } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
-import { loadLandscape, paintLandscape } from './paintLandscape';
+import { createLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
 import realms from '@/assets/world/objects/realms.webp';
 import buildings from '@/assets/world/objects/buildings.webp';
 import resources from '@/assets/world/objects/resources.webp';
@@ -36,10 +36,11 @@ const sheets = { realms, buildings, resources, frames, worn, woodland };
 const loaded = ref<Partial<Record<Sheet | 'grass', boolean>>>({});
 const surface = ref<HTMLCanvasElement>();
 const fallback = ref(typeof Image === 'undefined');
+const loadLandscape = inject(landscapeKey, createLandscapeLoader, true);
 const art = shallowRef<Awaited<ReturnType<typeof loadLandscape>>>();
 onMounted(() => {
   if (painted.value && typeof Image !== 'undefined') {
-    loadLandscape().then(images => { art.value = images; }).catch(() => { fallback.value = true; });
+    loadLandscape(props.depth).then(images => { art.value = images; }).catch(() => { fallback.value = true; });
   }
 });
 watchEffect(() => {
