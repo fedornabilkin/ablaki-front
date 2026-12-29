@@ -525,6 +525,10 @@ it.each([
   expect(outline().props.points).toBe(points);
   expect(outline().props.class).toContain('selected');
   expect(outline().props['data-target-id']).toBe(child.id);
+  const top = findView(root, n => n.props.class === 'selection-outline');
+  expect(top?.props.points).toBe(points);
+  expect(top?.props['pointer-events']).toBe('none');
+  expect(top?.props['data-node-id']).toBeUndefined();
   expect(cell()).toBeUndefined();
   state.scale = .8;
   state.selection = [{ x: child.coordinates.x + 1, y: child.coordinates.y }];
@@ -657,5 +661,82 @@ it.each([
     findView(root, n => n.tag === 'image' && n.props.id.endsWith('-buildings'))!.props.onLoad();
     await flushView();
     expect(findView(root, n => n.props.class === 'sprite')?.props.width).toBe(width);
+  } finally { app.unmount(); }
+});
+
+it.each([false, true])('keeps the rear building selectable through a roof (reversed=%s)', async reversed => {
+  const node = { ...camp, details: { plot_kind: 'campsite' } };
+  const bounds = { x: -2, y: -2, width: 5, height: 5 };
+  const rear = { ...camp, id: 30, parent_id: node.id, label: 'Кузница', type: 'BUILDING' as const,
+    coordinates: { x: -1, y: 0 }, details: { map_kind: 'forge' } };
+  const front = { ...rear, id: 31, label: 'Мастерская', coordinates: { x: 0, y: 0 }, details: { map_kind: 'workshop' } };
+  const map = { items: reversed ? [rear, front] : [front, rear] };
+  const scene = buildMapScene(map.items, [], bounds);
+  const board = { node, map, tiles: [{ node, map, bounds, offset: { x: 0, y: 0 } }], occupied: () => true,
+    equipment: ({ x, y }: { x: number; y: number }) => x === 1 && y === 1 ? { name: 'Ящик' } : undefined };
+  const choose = vi.fn();
+  const { root, app } = mountView(WorldMapScene, () => ({
+    overview: true, depth: 4, board, markers: scene.markers, grid: scene.grid, scale: .5, onChoose: choose,
+    selected: rear.id, selection: [rear.coordinates], view: { x: 0, y: 0, ...scene.area },
+  }));
+  try {
+    findView(root, n => n.tag === 'image' && n.props.id.endsWith('-buildings'))!.props.onLoad();
+    await flushView();
+    const svg = findView(root, n => n.props.class === 'terrain')!;
+    const markers = svg.children.filter(n => n.props.role === 'button');
+    expect(markers.map(n => n.props['data-node-id'])).toEqual([30, 31]);
+    const plots = findView(svg, n => n.props.class?.includes('plots'))!;
+    expect(findView(plots, n => n.props['aria-label'] === 'Ящик')).toBeDefined();
+    expect(svg.children.indexOf(plots)).toBeLessThan(svg.children.indexOf(markers[0]));
+    for (const n of markers) {
+      expect(n.props.tabindex).toBe('0');
+      expect(findView(n, c => c.props.class === 'sprite')?.props['pointer-events']).toBe('none');
+      expect(findView(n, c => c.props.class === 'sprite-hit')?.props.fill).toBe('transparent');
+    }
+    const labels = findView(svg, n => n.props.class?.includes('sprite-label'))!.parent!;
+    expect(svg.children.indexOf(labels)).toBeGreaterThan(svg.children.indexOf(markers[1]));
+    expect(labels.props['pointer-events']).toBe('none');
+    const target = { closest: () => ({ dataset: { targetId: '30' } }), matches: () => true, dataset: { nodeId: '30' } };
+    svg.props.onClick({ target });
+    svg.props.onKeydown({ target, key: ' ', preventDefault: vi.fn() });
+    expect(choose.mock.calls).toEqual([[30, 'tap'], [30, 'tap']]);
+    svg.props.onFocusin({ target });
+    await flushView();
+    const outline = findView(svg, n => n.props.class === 'selection-outline')!;
+    expect(outline?.props.d).toBe(findView(plots, n => n.props.class === 'selected')?.props.d);
+    expect(svg.children.indexOf(outline)).toBeGreaterThan(svg.children.indexOf(labels));
+    expect(outline.props['pointer-events']).toBe('none');
+    const focus = findView(svg, n => n.props.class === 'focus-outline')!;
+    expect(focus.props.transform).toBe(markers[0].props.transform);
+    expect(focus.props['pointer-events']).toBe('none');
+    expect(svg.children.indexOf(focus)).toBeGreaterThan(svg.children.indexOf(outline));
+    svg.props.onFocusout();
+    await flushView();
+    expect(findView(svg, n => n.props.class === 'focus-outline')).toBeUndefined();
+  } finally { app.unmount(); }
+});
+
+it('opens only a repeated tap on the same atlas object, even when the browser reports a double click', async () => {
+  const other = { ...camp, id: 12, coordinates: { x: 0, y: 0 } };
+  const map = { items: [camp, other] }, scene = buildMapScene(map.items);
+  const openNode = vi.fn(), choose = vi.fn();
+  const { root, app } = mountView(WorldMapScene, () => ({
+    overview: true, board: { node: camp, map, openNode }, markers: scene.markers,
+    view: { x: 0, y: 0, ...scene.area }, scale: .25, onChoose: choose,
+  }));
+  try {
+    const svg = findView(root, n => n.props.class === 'terrain')!;
+    const tap = (id: number, detail: number) => {
+      const target = { closest: () => ({ dataset: { nodeId: String(id), targetId: String(id) } }) };
+      svg.props.onClick({ target, type: 'click', detail });
+      if (detail === 2) svg.props.onDblclick({ target, type: 'dblclick', detail });
+    };
+    tap(camp.id, 1);
+    tap(other.id, 2);
+    expect(choose.mock.calls).toEqual([[camp.id, 'tap'], [other.id, 'tap']]);
+    expect(openNode).not.toHaveBeenCalled();
+    tap(other.id, 1);
+    tap(other.id, 2);
+    expect(openNode).toHaveBeenCalledExactlyOnceWith(other);
   } finally { app.unmount(); }
 });

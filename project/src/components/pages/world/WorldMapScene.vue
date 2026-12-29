@@ -200,6 +200,11 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
     label, labelWidth, sprite, stage, sparse,
   };
 }));
+const focusedSprite = computed(() => {
+  if (!painted.value || focused.value === undefined) return;
+  const marker = visible.value.find(m => m.node.id === focused.value);
+  return marker?.sprite && loaded.value[marker.sprite.sheet] ? marker : undefined;
+});
 // Draw text after all roofs, keeping the hit targets and tab order intact.
 const captions = computed(() => {
   const markers = visible.value;
@@ -223,10 +228,14 @@ const usedSheets = computed(() => {
 const icons = computed(() => [...new Set(visible.value.map(m => m.icon))]);
 const badgeScale = computed(() => Math.min(1.7, Math.max(.85, 1 / props.scale)));
 
+// On narrow screens Chromium can group two taps on different buildings into a double click.
+let firstTap: string | undefined;
+
 // Delegate interaction to the scene so entering/leaving the viewport doesn't
 // allocate a new set of listeners for each marker.
 function activate(e: KeyboardEvent | MouseEvent) {
   const button = (e.target as Element).closest<SVGGElement>('.landmark, .footprint');
+  if (painted.value && e.type === 'click' && e.detail === 1) firstTap = button?.dataset.nodeId;
   if (!button) {
     if (!props.grid || 'key' in e) return;
     const matrix = (e.currentTarget as SVGSVGElement).getScreenCTM();
@@ -247,6 +256,11 @@ function activate(e: KeyboardEvent | MouseEvent) {
 function landmarkAction(event: MouseEvent | DragEvent | KeyboardEvent) {
   if (event.ctrlKey || event.shiftKey || event.metaKey) return;
   const id = (event.target as Element).closest<SVGGElement>('.landmark, .footprint')?.dataset.nodeId;
+  if (painted.value && event.type === 'dblclick') {
+    const same = id === firstTap;
+    firstTap = undefined;
+    if (!same) return;
+  }
   const node = id && props.board?.map.items.find(n => n.id === Number(id));
   if (!node) return;
   if ('dataTransfer' in event) props.board?.dropSeed(event, node);
@@ -329,6 +343,10 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g.sprite-label(v-for="{ key, x, y, label, labelWidth, active, node } in captions" :key="key" :class="{ active: active || focused === node.id }" :transform="'translate(' + x + ' ' + y + ') scale(' + 1 / scale + ')'")
       rect(:x="-labelWidth / 2" y="-8" :width="labelWidth" height="19" rx="4")
       text(y="6" text-anchor="middle" :style="{ font }") {{ label }}
+  //- Keep fills and hit targets at ground level. Roofs must not hide the outline.
+  polygon.selection-outline(v-if="selectedFootprint" :points="polygon(selectedFootprint.footprint || [])" pointer-events="none" aria-hidden="true")
+  path.selection-outline(v-else-if="painted && selectedPath && !placement" :d="selectedPath" pointer-events="none" aria-hidden="true")
+  path.focus-outline(v-if="focusedSprite" :transform="'translate(' + focusedSprite.x + ' ' + focusedSprite.y + ')'" :d="'M0 0' + diamond" pointer-events="none" aria-hidden="true")
   g.checks(v-if="selectedPath && (board?.canAdd || selectedPlots.length > 1)" aria-hidden="true")
     g(v-for="{ x, y } in selectedPlots" :key="x + ',' + y" :transform="'translate(' + (x - 57) + ' ' + y + ') scale(' + badgeScale + ')'")
       circle(r="10")
@@ -353,6 +371,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .plots .edges { fill: none; stroke: var(--plot-closed); stroke-dasharray: 4 5; pointer-events: none; }
 .plots .open { fill: #2b2118; stroke: var(--plot-open); }
 .plots .discovered { fill: #142a29; stroke: var(--plot-discovered); }
+.selection-outline, .focus-outline { fill: none; stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.focus-outline { stroke: white; }
 .checks { pointer-events: none; fill: var(--primary); }
 .checks path { fill: none; stroke: #19130a; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .shared-edge { fill: none; stroke: #ffac35cb; stroke-width: 1.8; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; stroke-linecap: round; pointer-events: none; }
