@@ -8,8 +8,8 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-OLD = '85cab5cd697f83aa8aeb7faa82d4e2af09d17efe'
-NEW = '61d949692e145a8d86d20223bbfdb3a98d80a695'
+OLD = '61d949692e145a8d86d20223bbfdb3a98d80a695'
+NEW = 'b7af763cb453587a9b054b3c80c230d017645e2f'
 QA = 'utm_source=telegram&utm_medium=social&utm_campaign=ablakin_world&utm_content=qa_guest_map'
 TAGS = parse_qs(QA)
 BOARD = 'main.spectator .pan-map'
@@ -69,6 +69,9 @@ def home(browser, width):
         if req.method not in ('GET', 'OPTIONS') or 'authorization' in req.headers:
             errors.append('non-guest request blocked')
             route.abort()
+        elif '/world/atlas?id=-' in req.url:
+            errors.append('visual key sent to API')
+            route.abort()
         elif not req.url.startswith((SITE + '/', API + '/')):
             route.abort()
         else:
@@ -111,12 +114,85 @@ def home(browser, width):
     return page, verify
 
 
-def test_page(browser, width):
+
+def facades(http):
+    mark('Check anonymous exteriors via public geography only')
+    def point(row):
+        return row['x'], row['y']
+    sites = []
+    queue = ['']
+    visited = set()
+    shown = masked = 0
+    while queue and len(visited) < 12:
+        query = queue.pop(0)
+        if query in visited:
+            continue
+        visited.add(query)
+        res = get(http, API + '/v1/world/atlas' + query)
+        assert 'no-store' in res.headers.get('cache-control', '')
+        data = res.json()
+        queue[:0] = ['?id=' + str(child['id'])
+                     for kind in ('COUNTRY', 'REGION', 'SETTLEMENT')
+                     for child in data['items'] if child['type'] == kind]
+        anchors = {point(cell) for cell in data['cells'] if cell['state'] == 'open'}
+        for row in data['exteriors']:
+            assert point(row) in anchors and set(row) <= {'x', 'y', 'yard'}
+            if 'yard' not in row:
+                continue
+            city = data['path'][-1]
+            assert city['type'] == 'SETTLEMENT'
+            yard = row['yard']
+            assert set(yard) == {'bounds', 'items'}
+            bounds = yard['bounds']
+            assert set(bounds) == {'width', 'height', 'x', 'y'} and bounds['width'] == bounds['height'] == 5
+            for item in yard['items']:
+                assert set(item) in ({'x', 'y'}, {'x', 'y', 'kind'})
+                assert all(0 <= item[k] - bounds[k] < 5 for k in ('x', 'y'))
+                shown += int('kind' in item)
+                masked += int('kind' not in item)
+            if yard['items']:
+                sites.append((city['id'], '%d,%d' % point(row), len(yard['items'])))
+    print('Coverage pages', len(visited), 'occupied yards', len(sites), 'typed', shown, 'anonymous', masked)
+    assert len(sites) >= 2 and shown and masked
+    return sites
+
+
+def check_layout(p, board):
+    assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    top = p.locator('.site-header').bounding_box()
+    box = board.bounding_box()
+    gap = box['y'] - top['height'] - top['y']
+    print('Layout header, gap, map height', round(top['height']), round(gap, 2), round(box['height']))
+    assert top['height'] < 60 and 0 <= gap <= 2
+    assert box['y'] + box['height'] <= p.viewport_size['height']
+
+
+def check_site(p, board, site):
+    mark('Open anonymous exterior of existing camp')
+    city, point, count = site
+    p.goto(SITE + '/?atlas=' + str(city) + '&yard=' + point + '&' + QA, wait_until='domcontentloaded')
+    board.wait_for()
+    p.wait_for_timeout(1050)
+    check_layout(p, board)
+    assert campaign(p.url)['yard'] == [point]
+    objects = p.locator('.landmark[data-node-id^="-"][tabindex="0"]')
+    print('Outdoor landmarks expected and rendered', count, objects.count())
+    assert 0 < objects.count() <= count
+    objects.first.focus()
+    p.keyboard.press('Space')
+    p.locator('main.spectator section.card').filter(has_text='Без доступа внутрь').first.wait_for(state='attached')
+    assert not p.locator('main.spectator section.card button').count()
+    p.keyboard.press('Enter')
+    p.wait_for_timeout(550)
+    assert campaign(p.url)['yard'] == [point]
+
+
+def test_page(browser, width, site):
     mark('Guest home ' + str(width))
     p, verify = home(browser, width)
     board = p.locator(BOARD)
     board.wait_for()
-    assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    check_layout(p, board)
     mark('Pan by keyboard and check campaign')
     board.focus()
     p.keyboard.press('ArrowRight')
@@ -187,6 +263,7 @@ def test_page(browser, width):
         print('Initial had focus offset', initial.get('camera') != ['0,0,1'], 'back at default',back.get('camera') == ['0,0,1'])
         print('Header and layout', p.evaluate('[innerWidth,innerHeight,document.documentElement.scrollWidth]'))
         assert back == initial
+    check_site(p, board, site)
     verify()
     p.close()
     print('PASS', width, 'map link tested', bool(hrefs))
@@ -195,6 +272,7 @@ def test_page(browser, width):
 def run(pw):
     http = pw.request.new_context()
     check_contract(http)
+    sites = facades(http)
     with pw.chromium.launch(executable_path=shutil.which('google-chrome'), headless=True) as browser:
         if version(http) == OLD:
             mark('Opening previous frontend against new HTTP/WS')
@@ -220,9 +298,9 @@ def run(pw):
         else:
             mark('Already published, old tab check skipped')
         failures = []
-        for width in (390, 320, 320):
+        for i, width in enumerate((390, 320, 320, 1280)):
             try:
-                test_page(browser, width)
+                test_page(browser, width, sites[i % len(sites)])
             except Exception as error:
                 failures.append(width)
                 print('FAILED', width, stage, type(error).__name__, __import__('traceback').extract_tb(error.__traceback__)[-1].lineno)
