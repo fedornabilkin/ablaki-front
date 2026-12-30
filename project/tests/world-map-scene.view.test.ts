@@ -697,6 +697,8 @@ it.each([false, true])('keeps the rear building selectable through a roof (rever
       expect(findView(n, c => c.props.class === 'sprite')?.props['pointer-events']).toBe('none');
       expect(findView(n, c => c.props.class === 'sprite-hit')?.props.fill).toBe('transparent');
     }
+    svg.props.onFocusin({ target: { matches: () => true, dataset: { nodeId: '30' } } });
+    await flushView();
     const labels = findView(svg, n => n.props.class?.includes('sprite-label'))!.parent!;
     expect(svg.children.indexOf(labels)).toBeGreaterThan(svg.children.indexOf(markers[1]));
     expect(labels.props['pointer-events']).toBe('none');
@@ -790,7 +792,16 @@ it('marks the character only inside a normal visible caption, including a select
     state.selected = undefined; await flushView();
     expect(pin()).toBeUndefined();
     state.scale = .6; await flushView();
+    expect(label()).toBeUndefined();
+    const svg = findView(root, n => n.props.class === 'terrain')!;
+    const target = { closest: () => ({ dataset: { nodeId: String(camp.id) } }) };
+    svg.props.onPointermove({ pointerType: 'touch', target }); await flushView();
+    expect(label()).toBeUndefined();
+    svg.props.onPointermove({ pointerType: 'mouse', target }); await flushView();
     expect(pin()).toBeDefined();
+    svg.props.onPointerleave(); await flushView();
+    expect(label()).toBeUndefined();
+    svg.props.onPointermove({ pointerType: 'mouse', target }); await flushView();
     const classes = label()!.props.class;
     state.mark = undefined; await flushView();
     expect(pin()).toBeUndefined();

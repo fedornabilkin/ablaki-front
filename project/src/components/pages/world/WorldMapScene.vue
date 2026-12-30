@@ -26,6 +26,34 @@ const props = defineProps<{ overview?: boolean; depth?: number; markers: Map<str
 const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
 const prefix = `world-map-${++nextScene}-`;
 const focused = ref<number>();
+const hovered = ref<number>();
+const hoverCell = ref<string>();
+const focusCell = ref<string>();
+const selectedCell = computed(() => {
+  const p = props.selection?.[0];
+  return p && p.x + ',' + p.y;
+});
+function visibleCell(key: string) {
+  return key === selectedCell.value || key === focusCell.value || key === hoverCell.value;
+}
+function clearHover() {
+  hovered.value = undefined;
+  hoverCell.value = undefined;
+}
+function hover(e: PointerEvent) {
+  if (e.pointerType === 'touch' || e.buttons) return clearHover();
+  const target = (e.target as Element).closest<SVGElement>('[data-node-id], [data-source-id], [data-caption]')?.dataset;
+  hovered.value = Number(target?.nodeId ?? target?.sourceId) || undefined;
+  hoverCell.value = target?.caption;
+  if (!target && props.grid && props.board) {
+    const matrix = (e.currentTarget as SVGSVGElement).getScreenCTM();
+    if (!matrix) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    const cell = plotAt(props.grid, { x: p.x + offset.value.x, y: p.y + offset.value.y });
+    if (cell) hoverCell.value = cell.x + ',' + cell.y;
+  }
+}
+watch(() => props.board?.node?.id, clearHover);
 
 // A change of opacity alone should not rebuild SVG paths during a zoom.
 const view = computed(() => props.factor ? layerView(props.view, props.factor) : props.view);
@@ -233,15 +261,9 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const active = index >= 0;
   const sparse = !!node.parent_id && smallCamps.value.has(node.parent_id);
   const schematic = painted.value && !node.details?.exterior && board?.tiles?.some(t => t.node.id === node.parent_id && campsite(t.node));
-  const dense = !sparse && props.markers.size > 4;
-  // Reserve room for the roofs of the next row on tightly built maps.
-  const labelScale = painted.value && dense ? .96 : dense ? .6 : sparse || props.depth === 5 ? .22 : .32;
   const alert = signals.value.get(node.id);
   const progress = progressFor(node);
-  const overviewLabel = props.overview && (active || props.scale >= labelScale ||
-    (alert || progress !== undefined) && props.scale >= .2);
-  const show = props.overview ? overviewLabel || focused.value === node.id
-    : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
+  const show = active || focused.value === node.id || hovered.value === node.id;
   // A closed facade has no public name. Keep neighbouring roofs visible.
   const anonymous = node.details?.exterior && !node.details.map_kind;
   const label = show && (!anonymous || active || focused.value === node.id) ? caption(node.label, suffix) : null;
@@ -279,18 +301,18 @@ const captions = computed(() => {
   for (const c of centres.value) {
     const alert = signals.value.get(c.node.id), progress = progressFor(c.node);
     if (dock && c.selected) continue;
-    if (!c.selected && props.scale < .22 && !alert && progress === undefined) continue;
+    if (!c.selected && c.node.id !== focused.value && c.node.id !== hovered.value) continue;
     const pos = plotCenter(props.grid!, c.point);
     labels.push(plaque('centre-' + c.node.id, pos.x - offset.value.x, pos.y - offset.value.y - 115,
       caption(c.node.label, ''), c.selected, alert, progress, c.node.id === player));
   }
   for (const a of annotations.value) {
-    if (a.key !== dock && a.icon && a.label && props.scale >= (a.sprite ? .23 : .45)) {
+    if (a.key !== dock && a.icon && a.label && visibleCell(a.key)) {
       labels.push(plaque('item-' + a.key, a.x, a.y - (a.sprite ? 83 : 32), caption(a.label, '')));
     }
   }
   for (const d of streets.value?.propsOnMap ?? []) {
-    if (d.key !== dock && d.action && (d.sprite.sheet === 'courtyard' || d.action === 'forum' && props.scale >= .22)) labels.push(plaque('place-' + d.key, d.x, d.y - d.size * .67 - 9 / props.scale, service[d.action].label));
+    if (d.key !== dock && d.action && visibleCell(d.key)) labels.push(plaque('place-' + d.key, d.x, d.y - d.size * .67 - 9 / props.scale, d.stall?.name || service[d.action].label));
   }
   // Avoid placing a caption across the sign face on the same edge.
   const unit = badgeScale.value;
@@ -385,12 +407,14 @@ function landmarkAction(event: MouseEvent | DragEvent | KeyboardEvent) {
 }
 function focus(e: FocusEvent) {
   const button = e.target as SVGGElement;
-  if (button.matches('.landmark:focus-visible')) focused.value = Number(button.dataset.nodeId);
+  if (!button.matches(':focus-visible')) return;
+  focused.value = Number(button.dataset.nodeId ?? button.dataset.sourceId) || undefined;
+  focusCell.value = button.dataset.caption;
 }
 </script>
 <template lang="pug">
 svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.width, view.height].join(' ')" preserveAspectRatio="none"
-  role="group" tabindex="-1" aria-label="Участки и объекты на карте" @click="activate" @keydown="activate" @dblclick="landmarkAction" @dragover.prevent @drop.prevent="landmarkAction" @focusin="focus" @focusout="focused = undefined")
+  role="group" tabindex="-1" aria-label="Участки и объекты на карте" @click="activate" @keydown="activate" @dblclick="landmarkAction" @dragover.prevent @drop.prevent="landmarkAction" @pointermove="hover" @pointerleave="clearHover" @pointercancel="clearHover" @focusin="focus" @focusout="focused = undefined; focusCell = undefined")
   defs
     image(v-for="sheet in usedSheets" :id="prefix + sheet" :key="sheet" :href="sheetUrls[sheet]" width="1254" height="1254" @load="loaded[sheet] = true" @error="loaded[sheet] = false")
     pattern(v-if="terrain?.grass" :id="prefix + 'grass'" width="512" height="512" patternUnits="userSpaceOnUse")
@@ -451,12 +475,11 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       svg(v-if="loaded[d.sprite.sheet]" aria-hidden="true" :x="-d.size / 2" :y="-d.size * (d.index >= 12 ? .55 : .70)" :width="d.size" :height="d.size" :viewBox="d.sprite.box" :transform="d.flip ? 'scale(-1 1)' : undefined" overflow="hidden")
         use(:href="'#' + prefix + d.sprite.sheet")
       stall-awning(v-if="d.stall" :stall="d.stall" :transform="'scale(' + d.size / 134 + ')'")
-      g.forum-pin(v-if="d.action"  role="button" tabindex="0" :aria-label="d.stall?.name || service[d.action].title + ' · ' + service[d.action].label"
+      g.forum-pin(v-if="d.action" :data-caption="d.key" role="button" tabindex="0" :aria-label="d.stall?.name || service[d.action].title + ' · ' + service[d.action].label"
         @click.stop="emit('plot', d.cell, mapPick($event))"
         @keydown.enter.prevent.stop="emit('plot', d.cell, mapPick($event))"
         @keydown.space.prevent.stop="emit('plot', d.cell, mapPick($event))")
         rect(x="-50" y="-80" width="100" height="102" rx="8")
-        rect(v-if="d.key !== dockKey && (d.sprite.sheet === 'courtyard' || d.action === 'forum' && scale >= .22)" x="-43" y="-11" width="86" height="22" rx="5" :transform="'translate(0 ' + (-d.size * .67 - 9 / scale) + ') scale(' + 1 / scale + ')'")
   g.signs(v-if="posts.length" pointer-events="none" aria-hidden="true")
     use.waypost(v-for="s in posts" :key="s.x + '/' + s.y" :href="'#' + prefix + 'waypost'"
       :transform="'translate(' + s.x + ' ' + s.y + ') scale(' + s.angle * badgeScale + ' ' + badgeScale + ')'")
@@ -487,7 +510,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       svg.furnishing(v-if="a.sprite && loaded[a.sprite.sheet]" x="-60" y="-83" width="120" height="120" :viewBox="a.sprite.box" overflow="hidden")
         use(:href="'#' + prefix + a.sprite.sheet")
       font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
-      text.label(v-if="!painted && a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
+      text.label(v-if="!painted && a.label && visibleCell(a.key) && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
   g.work-tools(v-for="t in tools" :key="'work-'+t.id" :data-work-id="t.id" :transform="t.transform + ' translate(0 -9) scale(' + badgeScale + ')'" pointer-events="none" aria-hidden="true")
     circle(r="17" fill="#211915e6" stroke="#ffc275" stroke-width="1.3")
     g.strike
