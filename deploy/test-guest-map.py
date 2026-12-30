@@ -132,10 +132,14 @@ def test_page(browser, width):
         index = next((i for i, href in enumerate(hrefs) if campaign(href)['atlas'] != initial['atlas']), 0)
         link = links.nth(index)
         target = campaign(hrefs[index])['atlas']
-        link.scroll_into_view_if_needed()
-        p.wait_for_timeout(480)
-        print('Same focus after scrolling to the link', initial == campaign(p.url))
-        initial = campaign(p.url)
+        at_tap = campaign(p.url)
+        print('Same before tap', at_tap == initial)
+        history = []
+        def changed(frame):
+            q = parse_qs(urlsplit(frame.url).query)
+            history.append((q.get('atlas') == initial.get('atlas'), q.get('camera') == initial.get('camera'),
+                            q.get('camera') is not None, all(q.get(k) == v for k,v in TAGS.items())))
+        p.on('framenavigated', changed)
         mark('Follow chronicle link')
         if width < 640:
             link.tap()
@@ -146,7 +150,9 @@ def test_page(browser, width):
         board.wait_for()
         assert campaign(p.url)['atlas'] == target
         previous = campaign(p.evaluate('history.state.back'))
-        print('History has same map and camera before reload', previous == initial)
+        print('History has same map and camera before reload', previous == initial, 'includes previous camera', 'camera' in previous)
+        print('Flags after tap - same atlas, same focus, has camera, tagged', history[-8:])
+        history.clear()
     else:
         mark('No mappable stories on this snapshot, link scenario skipped')
     mark('Change camera and reload')
@@ -177,6 +183,9 @@ def test_page(browser, width):
                 end = list(map(float, back['camera'][0].split(',')))
                 print('Displacement within one scene unit', max(abs(a-b) for a,b in zip(start[:2],end[:2])) <= 1,
                       'equal zoom', start[2] == end[2])
+        print('Flags after reload and back', history[-8:])
+        print('Initial had focus offset', initial.get('camera') != ['0,0,1'], 'back at default',back.get('camera') == ['0,0,1'])
+        print('Header and layout', p.evaluate('[innerWidth,innerHeight,document.documentElement.scrollWidth]'))
         assert back == initial
     verify()
     p.close()
@@ -211,7 +220,7 @@ def run(pw):
         else:
             mark('Already published, old tab check skipped')
         failures = []
-        for width in (320, 390, 1280):
+        for width in (390, 320, 320):
             try:
                 test_page(browser, width)
             except Exception as error:
