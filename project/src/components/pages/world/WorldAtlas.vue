@@ -348,7 +348,7 @@ const workTarget = computed(() => {
   if (n.extensions?.includes('public_workspace')) return { n, type:'tools', label:'Починить инструмент', icon:'wrench' };
   if (n.extensions?.includes('mining')) return { n, type:'source', label:'Добыча', icon:'hammer' };
   if (n.extensions?.includes('cultivation')) return { n, type:'bed', label:'Работать на грядке', icon:'seedling' };
-  if (n.extensions?.includes('garden') && n.id !== node.value?.id) return { n, type:'garden', label:'Выбрать грядку', icon:'seedling' };
+  if ((n.extensions?.includes('garden') || n.extensions?.includes('farm_work')) && n.id !== node.value?.id) return { n, type:'garden', label:'Выбрать грядку', icon:'seedling' };
 });
 const verifyTool = computed(() => !command.busy.value && command.pending.value?.path === '/storage/tool-repair'
   && command.pending.value.body.node_id === workTarget.value?.n.id);
