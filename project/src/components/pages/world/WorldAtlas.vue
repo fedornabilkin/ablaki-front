@@ -9,6 +9,7 @@ import { canViewBudget, nodeFeatures } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
 import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
+import { publicAtlasQuery } from '@/entities/world/publicAtlasQuery';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
@@ -491,11 +492,11 @@ const removeAfter = router.afterEach?.((to, from, failure) => {
 });
 function encodeFromRoute() { const view = decodeCamera(route.query?.camera); return view && encodeCamera(view); }
 function address(id: number, camera?: string) {
+  if (spectator) return { path: '/', query: publicAtlasQuery(id, route.query, camera), hash: route.hash };
   const query = { ...route.query };
   delete query.edge;
   if (camera) query.camera = camera;
   else delete query.camera;
-  if (spectator) return { path: '/', query: { ...query, atlas: String(id) }, hash: route.hash };
   return { path: '/world/atlas/' + id, query, hash: route.hash };
 }
 const dock = ref<HTMLElement>();

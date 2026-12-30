@@ -2,11 +2,21 @@ import { effectScope, ref } from 'vue';
 import { expect, it, vi } from 'vitest';
 import * as api from '../src/services/api/worldActivity';
 import * as socket from '../src/services/worldSocket';
+import { publicAtlasQuery } from '../src/entities/world/publicAtlasQuery';
 import { useWorldActivity } from '../src/hooks/useWorldActivity';
 
 const story = { id: 'visit:object', cursor: 5, version: 1, type: 'world.character.departed', server_time: 1,
   node_name: 'Город', world_id: 1, actor: null, items: [] };
 const page = { items: [], cursor: 5, reset: false, next_cursor: null, stream_enabled: true };
+
+it('keeps just the four campaign fields when following a story and uses only the new camera', () => {
+  const campaign = { utm_source: 'telegram', utm_medium: 'social', utm_campaign: 'ablakin_world', utm_content: 'qa_guest_map' };
+  const source = { ...campaign, camera: '304,0,1', atlas: '1', edge: '3', utm_term: 'drop', extra: 'drop' };
+  const link = publicAtlasQuery(4, source);
+  expect(link).toEqual({ atlas: '4', ...campaign });
+  expect(publicAtlasQuery(49, link, '1,2,1.5')).toEqual({ atlas: '49', ...campaign, camera: '1,2,1.5' });
+  expect(publicAtlasQuery(7, { utm_source: ['a', 'b'], utm_medium: null, utm_campaign: ' ' })).toEqual({ atlas: '7' });
+});
 
 it('only links a positive public destination confirmed by the server', () => {
   expect(api.parseActivity({ ...story, node_id: 7, map_node_id: 7 }).map_node_id).toBe(7);

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router';
+import { publicAtlasQuery } from '@/entities/world/publicAtlasQuery';
 import AppTextHint from '@/components/AppTextHint.vue';
 import { computed, onMounted, onBeforeUnmount, ref, watch, watchPostEffect, type ObjectDirective } from 'vue';
 import { NButton, NAlert, NSpin } from 'naive-ui';
@@ -7,6 +9,7 @@ import type { ActivityScope } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
 
 const props = defineProps<{ nodeId?: number; world?: boolean; publicFeed?: boolean; unavailable?: ReadonlySet<number>; session: number; owner?: number }>();
+const route = useRoute();
 const personal = ref(false);
 const title = computed(() => personal.value ? 'Личная хроника' : props.world || props.publicFeed ? 'Хроника мира' : 'Хроника объекта');
 const scope = computed<ActivityScope>(() => props.publicFeed ? 'chronicle' : personal.value ? 'personal' : props.world ? 'world' : 'object');
@@ -102,7 +105,7 @@ section.world-activity(:aria-label="title")
           font-awesome-icon(icon="clock" aria-hidden="true")
       span.event-story
         | {{ narrateActivity(item) }}
-        router-link.event-map(v-if="publicFeed && item.map_node_id && !unavailable?.has(item.map_node_id)" :to="{ path: '/', query: { atlas: String(item.map_node_id) }, hash: '#atlas' }" :aria-label="'На карте · ' + item.node_name") На карте
+        router-link.event-map(v-if="publicFeed && item.map_node_id && !unavailable?.has(item.map_node_id)" :to="{ path: '/', query: publicAtlasQuery(item.map_node_id, route.query), hash: '#atlas' }" :aria-label="'На карте · ' + item.node_name") На карте
   n-button(v-if="next" :loading="loading" @click="more") Показать ещё
 </template>
 <style scoped>
