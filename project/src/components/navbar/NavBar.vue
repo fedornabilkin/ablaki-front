@@ -28,7 +28,8 @@ function closeMenu() {
 function dismissOutside(event: Event) {
   if (menuOpen.value && !header.value?.contains(event.target as Node)) menuOpen.value = false;
 }
-const compact = ref(false);
+const scrolled = ref(false);
+const compact = computed(() => (route.path === '/' && !user.value) || scrolled.value);
 const header = ref<HTMLElement>();
 let headerObserver: ResizeObserver | undefined;
 function updateCompact() {
@@ -37,13 +38,13 @@ function updateCompact() {
   if (trail && header.value) {
     // Both edges move by the same amount when the sticky bar changes height.
     const visible = trail.getBoundingClientRect().bottom - header.value.getBoundingClientRect().bottom;
-    if (window.scrollY <= 0 || visible > 12) compact.value = false;
-    else if (visible <= .5) compact.value = true;
+    if (window.scrollY <= 0 || visible > 12) scrolled.value = false;
+    else if (visible <= .5) scrolled.value = true;
     return;
   }
   // Other pages do not have an atlas trail.
-  if (!compact.value && window.scrollY > 160) compact.value = true;
-  else if (compact.value && window.scrollY < 24) compact.value = false;
+  if (!scrolled.value && window.scrollY > 160) scrolled.value = true;
+  else if (scrolled.value && window.scrollY < 24) scrolled.value = false;
 }
 watch([atlas, menuOpen], updateCompact, { flush: 'post' });
 onMounted(() => {
