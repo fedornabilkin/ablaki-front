@@ -246,3 +246,38 @@ it('reconciles once for a map-only purchase and a new child, ignoring replay, an
   expect(sync).toHaveBeenCalledTimes(2);
   app.unmount();
 });
+
+it('observes the selected market only while open, using the same cursor and reusing the market feed inside', async () => {
+  vi.useFakeTimers();
+  const off = vi.fn(), observe = vi.fn(), sync = vi.fn();
+  subscribe.mockReturnValue(off);
+  read.mockResolvedValue({ items: [], cursor: 5, next_cursor: null });
+  const props = reactive({ nodeId: 4, session: 1, world: false, observeNode: undefined as number | undefined });
+  const { app } = mountView(AtlasChronicle, () => ({ ...props, onObserved: observe, onReconcile: sync }));
+  await vi.advanceTimersByTimeAsync(751);
+  const main = subscribe.mock.calls[0][2];
+  main({ reset: false, cursor: 7, items: [] });
+  props.observeNode = 32;
+  await flushView();
+  const [, address, update, disconnect] = subscribe.mock.calls[1];
+  expect(address()).toEqual({ node: 32, after: 7 });
+  const trade = { id: 't', node_id: 32, cursor: 9, type: 'world.market.sold' };
+  update({ reset: false, cursor: 9, items: [{ ...trade, node_id: 33 }, trade] });
+  update({ reset: false, cursor: 9, items: [trade] });
+  expect(observe).toHaveBeenCalledExactlyOnceWith(32, [trade], false);
+  expect(sync).not.toHaveBeenCalled();
+  disconnect(false);
+  update({ reset: false, cursor: 10, items: [] });
+  expect(observe).toHaveBeenLastCalledWith(32, [], true);
+  props.observeNode = 4;
+  await flushView();
+  expect(off).toHaveBeenCalledOnce();
+  expect(subscribe).toHaveBeenCalledTimes(2);
+  update({ reset: false, cursor: 11, items: [{ ...trade, cursor: 11 }] });
+  expect(observe).toHaveBeenCalledTimes(2);
+  const local = { ...trade, node_id: 4 };
+  main({ reset: false, cursor: 9, items: [local] });
+  expect(observe).toHaveBeenLastCalledWith(4, [local], false);
+  app.unmount();
+  expect(off).toHaveBeenCalledTimes(2);
+});

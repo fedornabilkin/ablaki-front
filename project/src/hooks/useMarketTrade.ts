@@ -2,18 +2,41 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { observeInventoryChanges } from '@/services/inventorySignals';
 import { useSimpleWorldCommand } from './useSimpleWorldCommand';
 import { loadMarket, marketTotal, type MarketItem, type MarketState } from '@/services/api/worldMarket';
+import { budgetRevision, useBudgetBalance } from '@/store/budgets';
+import { loadNodeEconomy } from '@/services/api/worldEconomy';
 import { worldError } from '@/services/api/world';
 import { marketQuote, type MarketChoice } from '@/entities/world/marketQuote';
 import { formatExactCredits } from '@/entities/world/credits';
 
 export interface MarketContext {
   nodeId: number; session: number; owner: number; writable: boolean; isHere: boolean;
-  position?: number; wallet?: string;
+  position?: number; revision?: number; wallet?: string; budgetMode?: 'header' | 'selected';
 }
 
-export function useMarketTrade(ctx: MarketContext) {
+// The building account and the counter's buyback allowance are different.
+// Inside the market the map header already reads its account. From the city,
+// only the authorised owner reads the selected building, never the city.
+export function useMarketBudget(ctx: MarketContext) {
+  const account = useBudgetBalance(() => ctx.session, () => ctx.owner && ctx.budgetMode ? ctx.nodeId : null);
+  watch([() => ctx.owner, () => ctx.session, () => ctx.nodeId, () => ctx.budgetMode, budgetRevision],
+    async (_, __, cleanup) => {
+      if (!ctx.owner || ctx.budgetMode !== 'selected') return;
+      let current = true;
+      cleanup(() => { current = false; });
+      const accept = account.begin();
+      try {
+        const economy = await loadNodeEconomy(ctx.nodeId, 1);
+        if (current) accept(economy.balances);
+      } catch {
+        if (current) accept(null);
+      }
+    }, { immediate: true });
+  return account.balances;
+}
+
+export function useMarketTrade(ctx: MarketContext, notify: (type: 'success' | 'warning' | 'error', text: string) => void) {
   const state = shallowRef<MarketState>(), choice = shallowRef<MarketChoice>();
-  const quantity = ref('1'), loading = ref(false), error = ref(''), notice = ref('');
+  const quantity = ref('1'), loading = ref(false), error = ref('');
   const path = computed(() => 'markets/' + ctx.nodeId + '/trade');
   // Same scope as the archive market. A missing receipt survives closing the dialog or reloading the tab.
   const runner = useSimpleWorldCommand(computed(() => ctx.owner + '.market.' + (state.value?.cityId ?? ctx.nodeId)), computed(() => ctx.session));
@@ -60,7 +83,7 @@ export function useMarketTrade(ctx: MarketContext) {
   function choose(bag: boolean, item: MarketItem) {
     const side = bag ? 'sell' : 'buy';
     if (locked.value || choice.value || !state.value?.[side].includes(item)) return;
-    notice.value = error.value = '';
+    error.value = '';
     quantity.value = '1';
     choice.value = { side, item };
   }
@@ -69,25 +92,28 @@ export function useMarketTrade(ctx: MarketContext) {
     const input = quote.value?.input;
     if (retry ? !canRetry.value : (!canConfirm.value || !input)) return;
     const version = sequence;
-    notice.value = error.value = '';
+    error.value = '';
     const result = retry ? await runner.retry() : await runner.submit(path.value, input);
     if (version !== sequence) return;
     choice.value = undefined;
-    if (pending.value) return;
+    if (pending.value) {
+      notify('warning', 'Результат сделки пока неизвестен.');
+      return;
+    }
     if (!result) {
-      await load((runner.error.value || 'Сделка отклонена.') + ' Проверьте условия и выберите товар заново.');
+      notify('error', (runner.error.value || 'Сделка отклонена.') + ' Выберите товар заново.');
+      await load();
       return;
     }
     // The common command has already checked the receipt against this exact key and notified the balance store.
     const trade = result.trade as { direction: string; quantity: number; total_cr: string };
-    notice.value = (trade.direction === 'buy' ? 'Куплено ' : 'Продано ') +
-      summary(trade.direction === 'buy', trade.quantity, trade.total_cr);
+    notify('success', (trade.direction === 'buy' ? 'Куплено ' : 'Продано ') +
+      summary(trade.direction === 'buy', trade.quantity, trade.total_cr));
     await load();
   }
   watch(() => [ctx.owner, ctx.session, ctx.nodeId] as const, () => {
     request?.abort(); sequence++; loading.value = false; error.value = '';
     state.value = undefined; choice.value = undefined;
-    notice.value = '';
     void load();
   }, { immediate: true });
   watch([() => ctx.isHere, () => ctx.position], () => {
@@ -104,8 +130,9 @@ export function useMarketTrade(ctx: MarketContext) {
     if (busy.value || pending.value) return;
     void load(choice.value ? 'Рынок обновлён. Выберите товар заново.' : '');
   }
+  watch(() => ctx.revision, resume);
   const unsubscribe = observeInventoryChanges(resume);
   onScopeDispose(() => { sequence++; request?.abort(); unsubscribe(); });
-  return { state, choice, quantity, quote, maximum, busy, pending, loading, error, notice, locked,
+  return { state, choice, quantity, quote, maximum, busy, pending, loading, error, locked,
     previous, atMarket, canConfirm, canRetry, choose, back, confirm, load };
 }

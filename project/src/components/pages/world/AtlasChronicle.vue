@@ -5,7 +5,7 @@ import { activityHistory, parseActivityPage, type Activity } from '@/services/ap
 import { narrateActivity } from '@/entities/world/activityStory';
 import { accessible } from '@/entities/world/mapZoom';
 import type { WorldNode } from '@/entities/world/types';
-const props = defineProps<{ nodeId: number; world: boolean; session: number; place?: WorldNode; children?: WorldNode[] }>();
+const props = defineProps<{ nodeId: number; world: boolean; session: number; place?: WorldNode; children?: WorldNode[]; observeNode?: number }>();
 // History comes from the server-filtered feed. A socket update can race a
 // navigation or permission change. Only use labels already on the current map.
 function liveEntry(event: Activity) {
@@ -19,6 +19,7 @@ function liveEntry(event: Activity) {
 const emit = defineEmits<{
   returnToMap: [];
   reconcile: [node: number, changes: Activity[], recovered: boolean];
+  observed: [node: number, changes: Activity[], recovered: boolean];
   revoked: [node: number];
 }>();
 const panel = ref<HTMLElement>();
@@ -37,7 +38,25 @@ function stop() {
 function listen(after: number, signal: AbortSignal) {
   const node = props.nodeId;
   let disconnected = false;
-  unsubscribe = subscribeSocket(props.world ? 'world' : 'object', () => ({ node, after }), raw => {
+  // A city's feed omits individual market trades. While a child panel is
+  // open, follow just that object from the same authorised activity cursor.
+  const stopChild = watch(() => props.observeNode, (child, _, cleanup) => {
+    if (!child || child === node) return;
+    let cursor = after, interrupted = false;
+    cleanup(subscribeSocket('object', () => ({ node: child, after: cursor }), raw => {
+      if (signal.aborted || child !== props.observeNode) return;
+      const page = parseActivityPage(raw);
+      const events = page.items.filter(item => item.cursor > cursor && item.node_id === child);
+      cursor = page.reset ? page.cursor : Math.max(cursor, page.cursor);
+      if (interrupted || page.reset || events.length) emit('observed', child, events, interrupted || page.reset);
+      interrupted = false;
+    }, revoked => {
+      if (signal.aborted || child !== props.observeNode) return;
+      interrupted = true;
+      if (revoked) emit('observed', child, [], true);
+    }));
+  }, { immediate: true });
+  const stopMain = subscribeSocket(props.world ? 'world' : 'object', () => ({ node, after }), raw => {
     if (signal.aborted || node !== props.nodeId) return;
     const page = parseActivityPage(raw);
     const changes = page.items.filter(event => event.cursor > after);
@@ -56,6 +75,7 @@ function listen(after: number, signal: AbortSignal) {
       entries.value = [...current.values()].sort((a, b) => b.cursor - a.cursor);
       if (!expanded.value && entries.value.length > 100) { retry.value++; return; }
     }
+    if (props.observeNode === node && (reconcile || changes.length)) emit('observed', node, changes, reconcile);
     if (reconcile || changes.length) emit('reconcile', node, changes, reconcile);
     if (page.reset) retry.value++;
   }, revoked => {
@@ -68,6 +88,7 @@ function listen(after: number, signal: AbortSignal) {
     pending.value = false;
     emit('revoked', node);
   });
+  unsubscribe = () => { stopChild(); stopMain(); };
 }
 const expanded = ref(false), failed = ref(false), pending = ref(true), retry = ref(0);
 const format = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });

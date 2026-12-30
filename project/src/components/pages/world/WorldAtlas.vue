@@ -329,7 +329,18 @@ const marketNode = computed(() => {
   if (owner.value && !gap.value && screen.value?.capabilities?.storage_v2 && target?.status === 'active' && accessible(target)
     && target.extensions?.includes('market')) return target;
 });
-const marketOpen = ref(false);
+const marketOpen = ref(false), marketRevision = ref(0);
+const marketBudget = computed(() => {
+  const target = marketNode.value;
+  if (!target?.owned_by_me || !canViewBudget(target)) return;
+  return target.id === node.value?.id ? 'header' : 'selected';
+});
+function marketChanged(id: number, changes: Parameters<typeof reconcileMap>[1], recovered: boolean) {
+  if (!marketOpen.value || id !== marketNode.value?.id) return;
+  // Our own receipt and the cross-tab inventory signal already trigger a read.
+  if (recovered || changes.some(e => e.node_id === id && (e.type === 'world.market.restocked'
+      || (e.actor?.id !== owner.value && (e.type === 'world.market.sold' || e.type === 'world.market.bought'))))) marketRevision.value++;
+}
 watch([owner, session, () => marketNode.value?.id], () => { marketOpen.value = false; });
 const count = computed(() => !gap.value && node.value ? presence.counts.value[node.value.id] ?? node.value.presence_count ?? 0 : 0);
 const remote = computed(() => {
@@ -893,7 +904,8 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           button.info-trigger(ref="info" type="button" aria-label="Сведения о карте" :title="title" aria-controls="atlas-info" :aria-expanded="!!panel" @click="panel ? closeTools() : togglePanel('info')")
             font-awesome-icon(:icon="faCircleInfo" aria-hidden="true")
         atlas-market-dialog(v-if="marketOpen && marketNode" :key="[owner, session, marketNode.id].join(':')" :owner="owner" :session="session"
-          :node-id="marketNode.id" :wallet="String(auth.getters['auth/credits'] ?? '')" :position="location?.revision"
+          :node-id="marketNode.id" :revision="marketRevision" :budget-mode="marketBudget"
+          :wallet="String(auth.getters['auth/credits'] ?? '')" :position="location?.revision"
           :is-here="!!here(marketNode) && !location?.journey" :writable="!!screen.capabilities?.world_write && !locked && !loading" @close="marketOpen = false")
         .objects#atlas-info(v-if="panel" role="region" aria-label="Сведения о карте")
           strong {{ title }}
@@ -1057,7 +1069,8 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") {{ forumSelected ? 'Все темы форума' : 'Доска объявлений · Форум' }}
           button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
         slot(v-if="spectator" name="chronicle")
-        atlas-chronicle(v-if="owner && !gap && accessible(node)" :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
+        atlas-chronicle(v-if="owner && !gap && accessible(node)" :observe-node="marketOpen ? marketNode?.id : undefined" @observed="marketChanged"
+          :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>
 /* Prevent the browser anchoring on the footer when the sticky bar shrinks.
