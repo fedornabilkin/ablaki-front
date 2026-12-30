@@ -86,14 +86,16 @@ describe('craft view with server state', () => {
   });
   it('renders actual recipe nodes with keyboard instructions and no scale toolbar', async () => {
     const app = createSSRApp(CraftRoadmap, {state, selected: 1, category: null, topInset: 200, rightInset: 350});
+    setupSsrStyles(app);
     app.component('font-awesome-icon', FontAwesomeIcon);
     const html = await renderToString(app);
     expect(html).toContain('Доска'); expect(html).toContain('рецепта');
     expect(html).toContain('aria-pressed="true"'); expect(html).not.toContain('К выбранному');
   });
-  it('renders equipment icons on the right with missing equipment marked', async () => {
+  it('renders equipment icons with missing equipment marked', async () => {
     const value = {...state, recipes: [{...state.recipes[0], tools: [1, 2], station_id: 3}], stations: [{id: 3, name: 'Верстак', item_id: 2}]};
     const app = createSSRApp(CraftRoadmap, {state: value, selected: 1, category: null, topInset: 150, rightInset: 350});
+    setupSsrStyles(app);
     app.component('font-awesome-icon', FontAwesomeIcon);
     const html = await renderToString(app);
     expect(html).toContain('Инструмент: Бревно — доступно');

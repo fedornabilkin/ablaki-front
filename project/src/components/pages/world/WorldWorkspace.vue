@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ItemArt from '@/components/ItemArt.vue';
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import WorldPanel from './WorldPanel.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldDisclosure from './WorldDisclosure.vue';
@@ -9,7 +9,6 @@ import WorldActionBar from './WorldActionBar.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
 import { projectCraftTerms } from '@/entities/world/craftPreview';
 import WorldPaymentSources from './WorldPaymentSources.vue';
-import WorldHelpHint from './WorldHelpHint.vue';
 import WorldQuotaNotice from './WorldQuotaNotice.vue';
 import WorldCredits from './WorldCredits.vue';
 import type { CraftResult, WorldCommandResult } from '@/entities/world/types';
@@ -185,22 +184,26 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
             | {{ tradeGrid && group.value === 'all' ? 'Все' : group.label }}
         world-catalog-grid.recipe-tiles(label="Рецепты объекта")
           .recipe-tile-wrap.catalog-tile-wrap(v-for="entry in filteredRecipes" :key="entry.id")
-            button.recipe-tile.catalog-tile(type="button" :class="{ selected: recipe === entry.id, ready: entry.available && !entry.locked_reasons.length, shortage: !entry.available && !entry.locked_reasons.length, locked: entry.locked_reasons.length }" :aria-pressed="recipe === entry.id" :disabled="busy || loading" @click="changeRecipe(entry.id)")
-              item-art(:code="entry.item_code" :icon="entry.icon")
-              strong {{ entry.name }}
-              small.recipe-yield(v-if="demoLayout") ×{{ entry.quantity }}
+            item-cell-content.recipe-tile.catalog-tile(
+              as="button" :name="entry.name" :code="entry.item_code" :icon="entry.icon"
+              :quantity="entry.quantity" count-label="За партию"
+              :info-label="entry.locked_reasons.length ? 'Как открыть ' + entry.name : undefined" type="button"
+              :class="{ selected: recipe === entry.id, ready: entry.available && !entry.locked_reasons.length, shortage: !entry.available && !entry.locked_reasons.length, locked: entry.locked_reasons.length }"
+              :aria-pressed="recipe === entry.id" :disabled="busy || loading" @click="changeRecipe(entry.id)"
+            )
+              template(#info)
+                strong(v-if="entry.locked_reasons.length") Как открыть изготовление
+                p(v-for="reason in entry.locked_reasons" :key="reason") {{ reason }}
+                p(v-if="entry.locked_reasons.length") Выполните указанные условия и обновите мастерскую.
+                p(v-for="material in entry.materials" :key="material.item_id" :class="{ missing: !material.available }") {{ material.name }} · {{ material.have }} / {{ material.quantity }}
+              small.recipe-yield(v-if="demoLayout")
                 font-awesome-icon(:icon="entry.locked_reasons.length ? 'lock' : entry.available ? 'check' : 'exclamation-circle'" :aria-label="entry.locked_reasons.length ? 'Закрыт' : entry.available ? 'Доступен' : 'Не хватает ресурсов'" role="img")
-              small(v-else) ×{{ entry.quantity }} за партию
               span.recipe-ingredients(v-if="!demoLayout && entry.materials?.length")
                 span(v-for="material in entry.materials" :key="material.item_id" :class="{ missing: !material.available }") {{ material.name }} × {{ material.quantity }}
               span(v-if="!demoLayout && entry.locked_reasons.length")
                 font-awesome-icon(icon="lock" aria-hidden="true")
                 |  Закрыто
               span(v-else-if="!demoLayout && !entry.available") Не хватает ресурсов
-            world-help-hint.recipe-lock-info(v-if="!demoLayout && entry.locked_reasons.length" :label="`Как открыть ${entry.name}`" symbol="i")
-              strong Как открыть изготовление
-              p(v-for="reason in entry.locked_reasons" :key="reason") {{ reason }}
-              p Выполните указанные условия и обновите мастерскую.
         p(v-if="!filteredRecipes.length") Рецептов по этому запросу нет.
       world-panel.craft-command(as="aside" aria-label="Изготовление выбранного предмета" aria-live="polite")
         details.quota-details(v-if="demoLayout && state.quota && state.quota.remaining >= (quantity ?? 1)")
@@ -212,8 +215,13 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
         template(v-if="selectedRecipe")
           .selected-heading
             .product
-              item-art(:code="selectedRecipe.item_code" :icon="selectedRecipe.icon")
-              h2 {{ selectedRecipe.name }}
+              item-cell-content(
+                :code="selectedRecipe.item_code" :icon="selectedRecipe.icon" :name="selectedRecipe.name"
+                :quantity="selectedRecipe.quantity" count-label="За партию" :lines="0" role="heading"
+                aria-level="2"
+              )
+                template(#info)
+                  p(v-for="material in selectedRecipe.materials" :key="material.item_id") {{ material.name }} · {{ material.have }} / {{ material.quantity }}
             n-input-number.batch-count(v-model:value="quantity" :min="1" :max="100" :precision="0" :disabled="busy || loading" aria-label="Количество партий")
               template(v-if="demoLayout" #minus-icon)
                 span(role="img" aria-label="Уменьшить количество партий") −
@@ -222,10 +230,14 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
           world-payment-sources(v-model:checked="useObjectBudget" :mode="state.object_budget_payment ? 'budget-choice' : 'personal'" :price="displayedTerms?.price" :disabled="busy || Boolean(pending)")
           template(v-if="displayedTerms")
             .material-tiles
-              .material-tile(v-for="material in displayedTerms.materials" :key="material.item_id" :class="{ missing: !material.available }")
-                item-art(:code="selectedRecipe.materials?.find(m => m.item_id === material.item_id)?.item_code" icon="cubes")
-                strong {{ material.name }}
-                span {{ material.have }} / {{ material.quantity }}
+              item-cell-content.material-tile(
+                v-for="material in displayedTerms.materials" :key="material.item_id"
+                :class="{ missing: !material.available }" :name="material.name"
+                :code="selectedRecipe.materials?.find(m => m.item_id === material.item_id)?.item_code"
+                icon="cubes" :quantity="material.have" :required="material.quantity"
+              )
+                template(#info)
+                  p {{ material.available ? 'Материалов достаточно' : 'Не хватает материалов' }}
                 router-link(v-if="materialRecipe(material.item_id) && materialRecipe(material.item_id) !== recipe" :to="recipeLink(Number(materialRecipe(material.item_id)))") Изготовить
             p.craft-summary
               span(:class="{ missing: !displayedTerms.output.fits }" :title="displayedTerms.output.name") ×{{ displayedTerms.output.quantity }}
@@ -236,17 +248,25 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
             p.missing(v-for="reason in (calculating || waitingForPreview ? [] : displayedTerms.reasons)" :key="reason") {{ reason }}
           template(v-else)
             .material-tiles(v-if="selectedRecipe.materials?.length")
-              .material-tile(v-for="material in selectedRecipe.materials" :key="material.item_id" :class="{ missing: !material.available }")
-                item-art(:code="material.item_code" icon="cubes")
-                strong {{ material.name }}
-                span {{ material.have }} / {{ material.quantity * (quantity ?? 1) }}
+              item-cell-content.material-tile(
+                v-for="material in selectedRecipe.materials" :key="material.item_id"
+                :class="{ missing: !material.available }" :name="material.name" :code="material.item_code"
+                icon="cubes" :quantity="material.have" :required="material.quantity * (quantity ?? 1)"
+              )
+                template(#info)
+                  p {{ material.available ? 'Материалов достаточно' : 'Не хватает материалов' }}
                 router-link(v-if="material.recipe_id && material.recipe_id !== recipe" :to="recipeLink(material.recipe_id)") Изготовить
             p.missing(v-for="reason in Array.from(new Set([...selectedRecipe.locked_reasons, ...selectedRecipe.availability_reasons]))" :key="reason") {{ reason }}
             p(v-if="!sources.length || !output") Выберите хранилища в настройках ниже.
           .material-tiles(v-if="state.equipment.length" aria-label="Оборудование")
-            .material-tile(v-for="role in state.equipment" :key="role.item_id" :class="{ missing: !equipment[role.item_id] }")
-              item-art(:code="role.item_code" :icon="role.is_station ? 'industry' : 'wrench'")
-              strong {{ role.name }}
+            item-cell-content.material-tile(
+              v-for="role in state.equipment" :key="role.item_id" :class="{ missing: !equipment[role.item_id] }"
+              :name="role.name" :code="role.item_code" :icon="role.is_station ? 'industry' : 'wrench'"
+              :quantity="role.candidates.length" count-label="Доступно"
+            )
+              template(#info)
+                p {{ role.is_station ? 'Станция' : 'Инструмент' }}
+                p(v-for="tool in role.candidates" :key="tool.instance_id") Прочность {{ tool.durability }}/{{ tool.max_durability }} · {{ exposure[tool.exposure_class] }}
               small {{ !equipment[role.item_id] ? 'Недоступно' : role.is_station ? 'Станция' : 'Инструмент' }}
           n-button(v-if="pending" :theme-overrides="actionTheme" type="primary" :loading="busy" :disabled="busy || loading" @click="retryPending") Проверить предыдущее действие
           n-button(v-else :theme-overrides="actionTheme" type="primary" :loading="busy || calculating || waitingForPreview || loading" :disabled="blocked || !calculation || Boolean(calculation.terms.reasons.length)" @click="craft")
@@ -283,22 +303,18 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
 .recipe-catalog { grid-row: 3; }
 .craft-command { grid-row: 1; background: linear-gradient(145deg, var(--primary-soft), var(--bg-surface) 40%); }
 .recipe-shortcuts { grid-row: 2; padding-inline: .75rem; }
-.recipe-tile span { font-size: .75rem; color: var(--text-muted); }
 .recipe-ingredients { display: grid; gap: .15rem; }
 .recipe-ingredients .missing { color: #e6a0a8; }
-.recipe-tile-wrap :deep(.recipe-lock-info) { position: absolute; top: .1rem; right: .1rem; z-index: 1; }
-.craft-command p, .selected-heading h2 { margin: 0; }
+.craft-command p { margin: 0; }
 .selected-heading { display: flex; align-items: center; gap: .6rem; }
-.selected-heading h2 { min-width: 0; flex: 1; font-size: 1.15rem; overflow-wrap: anywhere; }
-.product { flex:1; min-width:0; display:grid; justify-items:center; text-align:center; gap:.3rem; }
-.product > svg { color:var(--primary); font-size:1.5rem; }
+.product { flex:1; min-width:0; }
+.product :deep(.item-card) { max-width:13rem; margin-inline:auto; }
+.product :deep(.item-cell-name) { font-size:1rem; }
 .selected-heading .batch-count { width: 6.5rem; flex: 0 0 6.5rem; }
 .material-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 27rem; gap: .6rem; }
-.material-tile { display: grid; grid-template-columns:minmax(0,1fr); justify-items:center; text-align:center; align-content:start; min-width: 0; gap: .35rem .5rem; padding: .75rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); font-size: .8125rem; }
-.material-tile.missing { border-color: #d5677155; background: linear-gradient(145deg, #d5677118, transparent); }
-.material-tile > svg { color: var(--text-muted); }.material-tile > strong { min-width: 0; overflow-wrap: anywhere; }
-.material-tile > span { grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
-.material-tile > a { grid-column: 1 / -1; min-height: 2rem; display: inline-flex; align-items: center; }
+:deep(.material-tile) { display: grid; grid-template-columns:minmax(0,1fr); justify-items:center; text-align:center; align-content:start; min-width: 0; gap: .35rem .5rem; padding: .75rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); font-size: .8125rem; }
+:deep(.material-tile.missing) { border-color: #d5677155; background: linear-gradient(145deg, #d5677118, transparent); }
+:deep(.material-tile) > a { grid-column: 1 / -1; min-height: 2rem; display: inline-flex; align-items: center; }
 .workspace label { display: grid; gap: .4rem; font-size: .875rem; }
 .craft-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .75rem; font-size: .875rem; color: var(--text-muted); }
 .craft-summary > span:last-child { overflow-wrap: anywhere; }
@@ -325,19 +341,14 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
 .forge .recipe-tiles { grid-template-columns:repeat(auto-fill,minmax(5.35rem,1fr)); max-height:32svh; gap:.35rem; }
 .forge .quota-details summary { color:var(--muted); font-size:.8rem; line-height:2.4rem; cursor:pointer; }
 .forge .selected-heading { order:-1; }
-.forge .recipe-tiles .recipe-tile strong { hyphens:auto; }
 .forge .recipe-tile-wrap { max-width:none; }
-.forge .recipe-tiles .recipe-tile { min-height:5.25rem; padding:.5rem; gap:.35rem; border-radius:.7rem; }
-.forge .recipe-tiles .recipe-tile > svg,.forge .selected-heading > svg { margin:0; color:var(--ink); }
-.forge .recipe-tiles .recipe-tile strong { font-size:.76rem; line-height:1.3; }
-.forge .recipe-tiles .recipe-tile.selected { background:var(--wash); border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
-.ready .recipe-yield svg { color:var(--good); }
-.shortage .recipe-yield svg { color:#ffa697; }
-.forge .recipe-yield { gap:.45rem; font-variant-numeric:tabular-nums; }
-.forge .material-tile { padding:.5rem; gap:.3rem; }
-.forge .selected-heading h2 { font-size:1rem; }
+.forge .recipe-tiles :deep(.recipe-tile) { position:relative; min-height:5.25rem; padding:.5rem; gap:.35rem; border-radius:.7rem; }
+.forge .recipe-tiles :deep(.recipe-tile.selected) { background:var(--wash); border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
+:deep(.ready) .recipe-yield svg { color:var(--good); }
+:deep(.shortage) .recipe-yield svg { color:#ffa697; }
+.forge .recipe-yield { position:absolute; left:.32rem; top:.35rem; pointer-events:none; }
+.forge :deep(.material-tile) { padding:.5rem; gap:.3rem; }
 .forge .craft-command > .n-button { min-height:44px; }
-.recipe-tiles .recipe-tile:has(.item-art),.forge .recipe-tiles .recipe-tile { justify-items:center; text-align:center; }
 .trades { display:flex; gap:.35rem; min-width:0; overflow:auto; scrollbar-width:thin; }
 .trades button { flex:none; min-width:5rem; border-radius:.6rem; display:grid; justify-items:center; align-content:center; text-align:center; gap:.35rem; overflow-wrap:anywhere; hyphens:auto; padding:.35rem .7rem; color:inherit; font-size:.75rem; background:var(--card); border:1px solid var(--thin); min-height:54px; cursor:pointer; }
 .trades button[aria-pressed=true] { border-color:var(--edge); color:var(--ink); background:var(--wash); }
@@ -348,9 +359,9 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
   .trade-grid .trades button { padding:.28rem .47rem; min-width:3.35rem; gap:.2rem; white-space:nowrap; }
   .trade-grid .recipe-catalog,.trade-grid .craft-command { padding:.5rem; gap:.38rem; }
   .trade-grid .recipe-tiles { grid-template-columns:repeat(auto-fill,minmax(min(100%,4.85rem),1fr)); max-height:12.75rem; }
-  .trade-grid .recipe-tiles .recipe-tile { --art-size:2.35rem; padding:.32rem .15rem; gap:.15rem; }
+  .trade-grid .recipe-tiles :deep(.recipe-tile) { --art-size:2.65rem; padding:.32rem .15rem; gap:.15rem; }
   .trade-grid .craft-command { --art-size:2.25rem; }
-  .trade-grid .material-tile { padding:.28rem; gap:.15rem; }
+  .trade-grid :deep(.material-tile) { padding:.28rem; gap:.15rem; }
   .trade-grid .craft-command > .n-button { justify-self:stretch; }
   .trade-grid .quota-details summary { line-height:2rem; }
 }

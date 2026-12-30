@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import ItemArt from '@/components/ItemArt.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
@@ -144,15 +145,28 @@ watch(() => props.state, cancel);
       craft-slot-grid(:category-id="category" :slots="state.inventory_slots" :count="demoLayout ? shown : 50" :filter="demoLayout ? filter : ''" :swipe="!!demoLayout" :filled-only="!!demoLayout && !showEmpty" :active="active" :items="items" :selected="selected" :blocked="blocked" :target="overSlot?.container === 0 ? overSlot.position : undefined" :dragging="drag?.moving ? drag.slotId : undefined" label="Инвентарь" @element="(position, element) => slotElement(0, position, element)" @choose="select" @down="down" @move="move" @up="up" @cancel="cancel" @destination="position => destination(0, position)" @unlock="requestBuy")
     .overflow-items(v-if="overflow.length")
       p Предметы сверх 50 слотов сохранены. Они займут освободившиеся активные слоты.
-      button.slot-item(v-for="slot in overflow" :key="slot.id" type="button" :aria-label="items.get(slot.item_id)?.name + ': ' + slot.quantity + ' шт.'" :class="{matching: selected && selected.id !== slot.id && selected.item_id === slot.item_id}" :disabled="blocked" @pointerdown="down($event, slot)" @pointermove="move" @pointerup="up" @pointercancel="cancel" @lostpointercapture="cancel" @click="select($event, slot)") {{ items.get(slot.item_id)?.name }} × {{ slot.quantity }}
+      item-cell-content.slot-item(
+        as="button" :name="items.get(slot.item_id)?.name || 'Предмет'"
+        :code="items.get(slot.item_id)?.code" :icon="items.get(slot.item_id)?.icon"
+        :quantity="slot.quantity" :description="items.get(slot.item_id)?.description"
+        v-for="slot in overflow" :key="slot.id" type="button"
+        :aria-label="items.get(slot.item_id)?.name + ': ' + slot.quantity + ' шт.'"
+        :class="{matching: selected && selected.id !== slot.id && selected.item_id === slot.item_id}"
+        :disabled="blocked" @pointerdown="down($event, slot)" @pointermove="move" @pointerup="up"
+        @pointercancel="cancel" @lostpointercapture="cancel" @click="select($event, slot)"
+      )
   aside.inventory-details(v-if="selected || chest" aria-label="Описание предмета и сундук")
     section.selected-item(v-if="selected" aria-label="Описание предмета")
       button.demo-tool.dismiss(v-if="demoLayout" type="button" aria-label="Закрыть предмет" @click="selectedId = null; chestId = null")
         font-awesome-icon(icon="times")
       .item-meta
-        item-art(:code="items.get(selected.item_id)?.code" :icon="items.get(selected.item_id)?.icon")
-        small {{ rarities[items.get(selected.item_id)?.rarity || 'common'] }}
-        strong {{ items.get(selected.item_id)?.name }} · {{ selected.quantity }} шт.
+        item-cell-content(
+          :code="items.get(selected.item_id)?.code" :icon="items.get(selected.item_id)?.icon"
+          :name="items.get(selected.item_id)?.name" :quantity="selected.quantity" :lines="0"
+        )
+          template(#info)
+            p {{ items.get(selected.item_id)?.description }}
+          small {{ rarities[items.get(selected.item_id)?.rarity || 'common'] }}
       p {{ items.get(selected.item_id)?.description }}
       p(v-if="items.get(selected.item_id)?.storage_kind === 'elixir'") +{{ state.inventory_settings?.elixir_slots }} слотов на {{ state.inventory_settings?.elixir_days }} дней
       .use-item(v-if="usable")
@@ -201,12 +215,12 @@ watch(() => props.state, cancel);
 .inventory-scroll { min-width: 0; }.inventory-status, .chest-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .6rem; }
 .inventory-details { display: grid; gap: .75rem; min-width: 0; }
 .selected-item, .chest-panel { display: grid; gap: .8rem; min-width: 0; padding: .8rem; border-radius: .6rem; border: 1px solid var(--border); background: var(--bg-surface); }
-.selected-item p, .chest-panel p { margin: 0; color: var(--text-muted); font-size: .85rem; }.item-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }.item-meta strong { flex-basis: 100%; }.item-meta svg { color: #d6b685; font-size: .9rem; }.item-meta small { color: var(--text-muted); }
+.selected-item p, .chest-panel p { margin: 0; color: var(--text-muted); font-size: .85rem; }.item-meta { width:min(100%,13rem); justify-self:center; text-align:center; }.item-meta small { color:var(--text-muted); }
 .durability { display: flex; align-items: center; gap: .3rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mobile-transfer-hint { display: none; }.repair-details summary { cursor: pointer; }.repair-details ul { padding-left: 1rem; font-size: .8rem; }.repair-details p { margin: .4rem 0; }
 .repair-details .missing { color: #f87171; }
 .use-item { display: flex; gap: .5rem; }.use-item > * { min-width: 0; }
-.overflow-items { display: flex; flex-wrap: wrap; gap: .5rem; }.overflow-items p { flex-basis: 100%; }.overflow-items .slot-item { width: 90px; min-height: 70px; color: var(--text); background: var(--bg-surface); border: 1px solid var(--border); border-radius: .4rem; touch-action: none; }.overflow-items .matching { background: #3b3523; }
+.overflow-items { display: flex; flex-wrap: wrap; gap: .5rem; }.overflow-items p { flex-basis: 100%; }.overflow-items .item-card { width: 6rem; }.overflow-items :deep(.slot-item) { min-height: 70px; color: var(--text); background: var(--bg-surface); border: 1px solid var(--border); border-radius: .4rem; touch-action: none; }.overflow-items :deep(.matching) { background: #3b3523; }
 .drag-preview { position: fixed; pointer-events: none; z-index: 2000; padding: .7rem; background: #493c29; border-radius: .5rem; color: #f2d39d; }button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media(max-width: 850px) {
   .craft-inventory { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
@@ -232,7 +246,6 @@ watch(() => props.state, cancel);
 .bag :deep(.slot-item.selected) { background:var(--wash); box-shadow:inset 0 0 0 1px var(--ink); border-color:var(--ink); }
 .bag :deep(.item-cell-name) { font-size:.76rem; line-height:1.28; }
 .bag :deep(.item-cell-top svg) { color:var(--ink); font-size:1.35rem; }
-.bag :deep(.item-cell-top strong) { font-size:.75rem; overflow-wrap:anywhere; }
 .bag .inventory-details { gap:.6rem; }
 .bag-1:not(:has(.inventory-details)) .inventory-scroll :deep(.inventory-grid) { max-height:clamp(10rem,100svh - 19rem,36rem); }
 .bag-1 :deep(.slot-item:not(.selected)) { background:linear-gradient(145deg,#322821,#1e1d1b 65%); }
@@ -240,13 +253,11 @@ watch(() => props.state, cancel);
 .bag-1 :deep(.item-cell-name), .bag-3 :deep(.item-cell-name) { hyphens:auto; }
 .bag-2 .inventory-scroll :deep(.slot-item) { touch-action:pan-y; }
 .bag .selected-item,.bag .chest-panel { padding:.85rem; background:var(--card); border-radius:1rem; position:relative; }
-.bag .item-meta { padding-right:2.5rem; min-height:30px; }
+.bag .item-meta { width:min(100% - 4.5rem,13rem); }
 .bag .item-meta svg { color:var(--ink); }
 .bag .dismiss { position:absolute; right:.4rem; top:.4rem; }
 .bag .use-item { flex-flow:row wrap; }
 .bag .use-item > * { flex:1 1 7rem; min-height:42px; }
-.bag .item-meta { display:grid; justify-items:center; text-align:center; padding:0 2.2rem; }
-.bag .item-meta small { order:1; }
 .compartments.grouped { display:grid; grid-template-columns:min(7.5rem,32%) minmax(0,1fr); gap:.45rem; align-items:start; }
 .bag-groups { display:grid; grid-auto-rows:max-content; gap:.35rem; max-height:41svh; overflow:auto; scrollbar-width:thin; }
 .bag-groups button { display:grid; align-content:center; justify-items:center; padding:.3rem; min-height:48px; gap:.15rem; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; hyphens:auto; font-size:.72rem; color:inherit; border:1px solid var(--thin); background:var(--card); border-radius:.65rem; cursor:pointer; --art-size:1.85rem; }

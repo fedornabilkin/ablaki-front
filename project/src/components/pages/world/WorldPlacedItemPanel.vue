@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { NAlert, NButton } from 'naive-ui';
@@ -8,7 +9,6 @@ import { loadStorageContents, loadStorageList, previewTransfer } from '@/service
 import { storageTransfer } from '@/entities/world/storageInteraction';
 import { worldError } from '@/services/api/world';
 import WorldHousingPanel from './WorldHousingPanel.vue';
-import WorldHelpHint from './WorldHelpHint.vue';
 const props = defineProps<{ item: PlacedWorldItem; nodeId: number; session: number; writable: boolean; command: WorldCommandRunner }>();
 const emit = defineEmits<{ changed: [ids: number[]] }>();
 const loading = ref(false), error = ref('');
@@ -40,15 +40,14 @@ async function take() {
 </script>
 <template lang="pug">
 section.placed-item
-  .placed-item-heading
-    h3.world-selected-heading
-      font-awesome-icon(:icon="item.icon || 'cube'" aria-hidden="true")
-      span {{ item.name || 'Предмет' }}
-    world-help-hint(v-if="item.description" label="Описание предмета")
-      p {{ item.description }}
+  item-cell-content(
+    :code="item.map_art" :name="item.name || 'Предмет'" :description="item.description"
+    :icon="item.icon" :quantity="item.quantity" info-label="Описание предмета" role="heading"
+    aria-level="3"
+  )
+    template(#info)
+      p(v-for="property in item.characteristics" :key="property.label") {{ property.label }} · {{ property.value }}
   dl
-    dt Количество
-    dd {{ item.quantity ?? 1 }}
     template(v-for="property in item.characteristics ?? []" :key="property.label")
       dt {{ property.label }}
       dd {{ property.value }}
@@ -63,7 +62,6 @@ section.placed-item
 </template>
 <style scoped>
 .placed-item { display: grid; gap: .75rem; overflow-wrap: anywhere; }
-.placed-item-heading { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
-h3, p, dl { margin: 0; }.world-selected-heading { display: flex; gap: .5rem; align-items: center; }
+p, dl { margin: 0; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }dt { color: var(--text-muted); }dd { margin: 0; text-align: right; }
 </style>

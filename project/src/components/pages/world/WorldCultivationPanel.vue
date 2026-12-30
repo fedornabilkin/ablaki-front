@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldPanel from './WorldPanel.vue';
 import WorldSlotGrid from './WorldSlotGrid.vue';
@@ -167,10 +168,16 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
           p {{ tool ? `Расходуется ${tool.wear} ед. прочности лопаты. ${tool.available ? 'Лопата доступна.' : 'Нужна исправная лопата в рюкзаке.'}` : 'Для перекопки нужна исправная лопата в рюкзаке.' }}
       template(v-else-if="state.owner || state.shared")
         world-slot-grid.crop-tiles(label="Культуры для посадки")
-          button.crop-tile(v-for="entry in crops" :key="entry.id" type="button" :class="{ selected: selected === entry.id }" :aria-pressed="selected === entry.id" :disabled="locked" :draggable="!locked" @dragstart="dragSeed($event, entry.id)" @click="selected = entry.id")
-            font-awesome-icon(icon="seedling" aria-hidden="true")
-            strong(:title="entry.name") {{ entry.name }}
-            small(:aria-label="`Семян: ${entry.seed_quantity}, урожай: ${entry.yield_quantity}`") {{ entry.seed_quantity }} → {{ entry.yield_quantity }}
+          item-cell-content.crop-tile(
+            as="button" :name="entry.name" :code="entry.item_code" icon="seedling"
+            :quantity="entry.seed_quantity" count-label="Семян для посева" v-for="entry in crops"
+            :key="entry.id" type="button" :class="{ selected: selected === entry.id }"
+            :aria-pressed="selected === entry.id" :disabled="locked" :draggable="!locked"
+            @dragstart="dragSeed($event, entry.id)" @click="selected = entry.id"
+          )
+            template(#info)
+              p Урожай · {{ entry.yield_quantity }} шт.
+            small(:aria-label="`Семян: ${entry.seed_quantity}, урожай: ${entry.yield_quantity}`") Урожай ×{{ entry.yield_quantity }}
         .cultivation-actions(v-if="pages > 1")
           n-button(:theme-overrides="worldActionButtonTheme" :disabled="page <= 1 || locked" @click="page--") Назад
           span {{ page }} / {{ pages }}
@@ -236,10 +243,10 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
 .cultivation-panel h2 { margin: 0; font-size: 1rem; }.cultivation-panel h3 { margin: 0; font-size: .9rem; }
 .cultivation-panel p { margin: 0; font-size: .875rem; }
 .cultivation-dig { display: flex; align-items: center; gap: .5rem; }
-.crop-tile { display: grid; align-content: start; gap: .35rem; min-width: 0; min-height: 7.5rem; padding: .65rem; border: 1px solid var(--border); border-radius: .6rem; color: var(--text); background: var(--bg-base); text-align: left; cursor: pointer; }
-.crop-tile.selected { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--primary-soft); }
-.crop-tile:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.crop-tile > svg { font-size: 1.1rem; color: var(--text-muted); }.crop-tile strong { font-size: .875rem; line-height: 1.35; overflow-wrap: anywhere; }.crop-tile small { font-size: .8125rem; color: var(--text-muted); }
+:deep(.crop-tile) { display: grid; align-content: start; gap: .35rem; min-width: 0; min-height: 7.5rem; padding: .65rem; border: 1px solid var(--border); border-radius: .6rem; color: var(--text); background: var(--bg-base); text-align: left; cursor: pointer; }
+:deep(.crop-tile.selected) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--primary-soft); }
+:deep(.crop-tile:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+:deep(.crop-tile) small { font-size: .8125rem; color: var(--text-muted); }
 .crop-summary, .cultivation-resources { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .65rem; font-size: .8125rem; color: var(--text-muted); }.crop-summary { justify-content: space-between; }
 .cultivation-cost { display: grid; gap: .5rem; padding-top: .6rem; border-top: 1px solid var(--border); font-size: .875rem; }
 .cultivation-heading, .cultivation-actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }

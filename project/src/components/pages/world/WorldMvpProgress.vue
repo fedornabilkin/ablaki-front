@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import WorldActionBadge from './WorldActionBadge.vue';
 import WorldActionBar from './WorldActionBar.vue';
 import AppDialog from '@/components/AppDialog.vue';
@@ -118,9 +119,8 @@ app-dialog(icon="list-check" v-model:show="show" title="Мой путь в ми�
       n-alert(closable v-if="state.health.disorderUntil" type="warning") Пищевое расстройство. Восстановление через #[world-countdown(:until="state.health.disorderUntil" :server-time="state.serverTime")]. Пока можно поесть в полевой кухне.
       .mvp-foods
         article.food-card(v-for="food in state.health.foods" :key="food.code")
-          font-awesome-icon(icon="utensils" aria-hidden="true")
-          strong {{ food.name }}
-          span +{{ food.restore }} здоровья · в наличии {{ food.quantity }}
+          item-cell-content(:code="food.code" icon="utensils" :name="food.name" :quantity="food.quantity" :description="'Восстанавливает ' + food.restore + ' HP'")
+          span +{{ food.restore }} здоровья
           span(v-if="food.repeatLimit !== null") Повторов осталось {{ food.repeatRemaining }} / {{ food.repeatLimit }} за {{ (food.repeatSeconds ?? 0) / 3600 }} ч
           span(v-if="food.restoresAt") Новая порция через #[world-countdown(:until="food.restoresAt" :server-time="state.serverTime")]
           n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="busy || !food.canEat || food.quantity === 0" @click="act('economy/food', { code: food.code, health_revision: state.health.revision })") {{ food.repeatRemaining === 0 ? 'Чередуйте блюда' : 'Поесть' }}

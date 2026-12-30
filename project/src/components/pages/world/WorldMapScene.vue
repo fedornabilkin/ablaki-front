@@ -2,21 +2,14 @@
 let nextScene = 0;
 </script>
 <script setup lang="ts">
+import { sheets } from '@/entities/world/artSheets';
 import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted, onScopeDispose } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
 import { useLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
 import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
 import { atlasWorkKey, useWorkTools } from './atlasWork';
-import courtyard from '@/assets/world/objects/courtyard.webp';
 import { describeAttention, workPercent } from '@/entities/world/mapSignals';
-import civic from '@/assets/world/objects/civic.webp';
-import realms from '@/assets/world/objects/realms.webp';
-import buildings from '@/assets/world/objects/buildings.webp';
-import resources from '@/assets/world/objects/resources.webp';
-import frames from '@/assets/world/objects/frames.webp';
-import worn from '@/assets/world/objects/worn.webp';
-import woodland from '@/assets/world/decoration/woodland.webp';
 import meadow from '@/assets/world/terrain/meadow.webp';
 import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
@@ -38,7 +31,6 @@ const offset = computed(() => ({ x: view.value.x - frame.value.x, y: view.value.
 const paths = computed(() => props.grid && plotPaths(props.grid, view.value, offset.value));
 // The historic node page still uses the original icon-only board.
 const painted = computed(() => props.overview && !!props.board);
-const sheets = { civic, courtyard, realms, buildings, resources, frames, worn, woodland };
 const loaded = ref<Partial<Record<Sheet | 'grass', boolean>>>({});
 const surface = ref<HTMLCanvasElement>();
 const fallback = ref(typeof Image === 'undefined');

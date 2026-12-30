@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import WorldTravelNotice from './WorldTravelNotice.vue';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { NAlert, NButton, NInput, NInputNumber, NSpin } from 'naive-ui';
@@ -70,10 +71,13 @@ world-panel.market-panel(aria-label="Городской рынок")
     .market-grid(v-else)
       app-popover(v-for="item in rows" :key="`${direction}:${item.inventoryId}`" trigger="manual" placement="bottom" :show="selected === item.inventoryId" width="19rem" @clickoutside="selected = null" @keydown.esc="selected = null")
         template(#trigger)
-          button.market-tile(type="button" :class="{ selected: selected === item.inventoryId }" :aria-expanded="selected === item.inventoryId" @click="select(item)")
-            font-awesome-icon(:icon="item.icon" aria-hidden="true")
-            strong {{ item.name }}
-            span ×{{ item.quantity }}
+          item-cell-content.market-tile(
+            as="button" :name="item.name" :code="item.item_code" :icon="item.icon" :quantity="item.quantity"
+            type="button" :class="{ selected: selected === item.inventoryId }"
+            :aria-expanded="selected === item.inventoryId" @click="select(item)"
+          )
+            template(#info)
+              p {{ direction === 'buy' ? 'Покупка за штуку' : 'Продажа за штуку' }} · #[world-credits(exact :value="item[direction]")]
             world-credits(exact :value="item[direction]")
         .market-offer
           strong {{ item.name }}
@@ -87,6 +91,6 @@ world-panel.market-panel(aria-label="Городской рынок")
 </template>
 <style scoped>
 .market-panel { min-width: 0; }.market-toolbar, .market-modes, .market-caption { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }.market-search { max-width: 20rem; }.market-caption, .market-empty { font-size: .8rem; color: var(--text-muted); }
-.market-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: .5rem; max-height: 24rem; overflow: auto; padding: .2rem; }.market-tile { display: grid; align-content: start; gap: .35rem; padding: .65rem; min-width: 0; min-height: 8rem; max-width: 10rem; text-align: left; background: var(--bg-base); color: inherit; border: 1px solid var(--border); border-radius: .6rem; cursor: pointer; }.market-tile.selected { border-color: var(--accent, #ff8500); background: rgba(255,133,0,.07); }.market-tile > svg { color: var(--accent, #ff8500); }.market-tile strong { font-size: .8rem; overflow-wrap: anywhere; }.market-tile span { font-size: .75rem; color: var(--text-muted); }.market-offer { display: grid; gap: .7rem; }.market-offer .n-button { justify-self: start; }
+.market-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: .5rem; max-height: 24rem; overflow: auto; padding: .2rem; }:deep(.market-tile) { display: grid; align-content: start; gap: .35rem; padding: .65rem; min-width: 0; min-height: 8rem; text-align: center; background: var(--bg-base); color: inherit; border: 1px solid var(--border); border-radius: .6rem; cursor: pointer; }:deep(.market-tile.selected) { border-color: var(--accent, #ff8500); background: rgba(255,133,0,.07); }.market-offer { display: grid; gap: .7rem; }.market-offer .n-button { justify-self: start; }
 @media(min-width: 48rem) { .market-grid { grid-template-columns: repeat(auto-fill, 8rem); } }
 </style>

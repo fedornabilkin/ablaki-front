@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import ItemArt from '@/components/ItemArt.vue';
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import WorldDisclosure from '../world/WorldDisclosure.vue';
 import ChoiceButtons from '@/components/ChoiceButtons.vue';
-import AppPopover from '@/components/AppPopover.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import { worldActionButtonTheme, worldModalTheme } from '@/entities/world/theme';
 import { formatCredits } from '@/entities/world/credits';
@@ -130,18 +129,15 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
         font-awesome-icon(icon="eye-slash")
   aside.skills(v-if="state && mapMode" v-show="showControls || !mapMode" aria-label="Фильтр по ремеслу")
     .skill(v-for="c in state.categories" :key="c.id" :class="{active: category === c.id}")
-      app-popover(trigger="hover")
-        template(#trigger)
-          button.skill-select(type="button" :aria-pressed="category === c.id" :aria-label="c.name + '. ' + c.description" @click="filterCategory(c.id)")
-            font-awesome-icon.skill-icon(:icon="craftIcons[c.code] || 'cube'")
-            span
-              strong.skill-name {{ c.name }}
-              small.skill-numbers
-                span Ур. {{ state.skills.find(s => s.category_id === c.id)?.level || 1 }}
-                span {{ state.skills.find(s => s.category_id === c.id)?.experience || 0 }} XP
-        .craft-description
-          strong {{ c.name }}
-          p {{ c.description || 'Создавайте предметы этого ремесла, чтобы получать опыт и открывать рецепты.' }}
+      item-cell-content.skill-select(
+        as="button" type="button" :name="c.name"
+        :description="c.description || 'Создавайте предметы этого ремесла, чтобы получать опыт и открывать рецепты.'"
+        :icon="craftIcons[c.code] || 'cube'" :aria-pressed="category === c.id"
+        :aria-label="c.name + '. ' + c.description" @click="filterCategory(c.id)"
+      )
+        small.skill-numbers
+          span Ур. {{ state.skills.find(s => s.category_id === c.id)?.level || 1 }}
+          span {{ state.skills.find(s => s.category_id === c.id)?.experience || 0 }} XP
   .restore-controls(v-if="mapMode && !showControls")
     n-button(:theme-overrides="worldActionButtonTheme" secondary @click="showControls = true")
       font-awesome-icon(icon="eye")
@@ -179,10 +175,16 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
         .item-grid
           article.list-recipe(v-for="r in filtered" :key="r.id" :class="{ ready: readyRecipes.has(r.id), locked: r.locked_reasons.length > 0, shortage: !readyRecipes.has(r.id) && !r.locked_reasons.length }")
             font-awesome-icon.recipe-lock(v-if="r.locked_reasons.length" icon="lock" title="Рецепт закрыт")
-            router-link.item-heading.recipe-select(:to="{ path: '/world/workspace/map', query: { ...(nodeId ? { node: nodeId } : {}), item: r.item_id } }" :aria-label="`Открыть рецепт: ${items.get(r.item_id)?.name}`")
-              item-art(:code="items.get(r.item_id)?.code" :icon="items.get(r.item_id)?.icon")
-              strong {{ items.get(r.item_id)?.name }}
-            strong В наличии: {{ stock.get(r.item_id) || 0 }}
+            item-cell-content.recipe-select(
+              as="router-link" :name="items.get(r.item_id)?.name"
+              :description="items.get(r.item_id)?.description" :code="items.get(r.item_id)?.code"
+              :icon="items.get(r.item_id)?.icon" :quantity="stock.get(r.item_id) || 0"
+              :to="{ path: '/world/workspace/map', query: { ...(nodeId ? { node: nodeId } : {}), item: r.item_id } }"
+              :aria-label="`Открыть рецепт: ${items.get(r.item_id)?.name}`"
+            )
+              template(#info)
+                p За партию · {{ r.output_quantity }} шт.
+                p(v-for="reason in r.locked_reasons" :key="reason") {{ reason }}
             span(v-if="!readyRecipes.has(r.id)") {{ r.locked_reasons.length ? 'Закрыт' : 'Не хватает ресурсов или оборудования' }}
             small Ур. {{ r.min_level }}
             small Выход: {{ r.output_quantity }} шт.
@@ -233,7 +235,6 @@ app-dialog(icon="cube" v-model:show="showItem" :title="rawItem?.name" :style="{w
 .workshop:not(.map-mode) .workshop-main { padding: var(--panel-inset); border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--bg-surface); }
 .workshop.map-mode { max-width: none; margin-inline: 0; }
 .workshop.map-mode .workshop-controls { width: min(960px, calc(100% - var(--recipe-width) - 36px)); }
-.workshop .skill-icon, .workshop .item-heading svg { color: var(--text-muted); }
 .workspace-navigation .hide-controls { position: static; flex-shrink: 0; }
 .list-recipe > a:last-child { display: inline-flex; align-self: start; margin-top: auto; min-height: 2.75rem; align-items: center; padding: .45rem .65rem; border: 1px solid var(--border); border-radius: .4rem; }
 .list-recipe > a:last-child:hover { border-color: var(--primary); background: var(--primary-soft); }
@@ -246,7 +247,7 @@ app-dialog(icon="cube" v-model:show="showItem" :title="rawItem?.name" :style="{w
 .workshop { --sidebar-width: 180px; --recipe-width: 340px; position: relative; width: 100%; padding: 0 12px 12px; box-sizing: border-box; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--recipe-width); gap: 12px; align-items: start; }
 .workshop.map-mode { height: calc(var(--map-height) - var(--mobile-nav-height)); min-height: 360px; overflow: hidden; display: block; }
 .map-stage { position: absolute; inset: 0; }
-.skill-numbers { display: flex; gap: .3rem; }
+.skill-numbers { display: flex; justify-content:center; flex-wrap:wrap; gap: .3rem; }
 .workshop-controls { grid-column: 1 / 4; grid-row: 1; min-width: 0; width: min(960px, 100%); }
 .map-mode .workshop-controls { position: absolute; top: 0; left: 12px; width: min(960px, calc(100% - var(--recipe-width) - 36px)); z-index: 2; max-height: 45%; overflow-y: auto; scrollbar-width: thin; }
 .workshop-intro { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 135px; gap: .3rem .6rem; padding: .4rem 2rem .4rem .6rem; border: 1px solid var(--border); border-radius: 0 0 .8rem .8rem; background: var(--bg-surface); }
@@ -255,17 +256,18 @@ app-dialog(icon="cube" v-model:show="showItem" :title="rawItem?.name" :style="{w
 .intro-actions { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }.intro-tools { display: flex; align-items: center; gap: .65rem; margin-left: auto; }
 .gather-button { grid-column: 2; grid-row: 1 / 3; align-self: start; border: 1px solid #779b66; border-radius: .45rem; background: #233326; color: #e0f0d9; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .2rem .35rem; padding: .35rem; cursor: pointer; }.gather-button > svg { font-size: .9rem; }.gather-button strong { font-size: .75rem; }.gather-button span { grid-column: 1 / -1; font-size: .6rem; }.gather-button:disabled { opacity: .65; cursor: default; }
 .skills { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: .5rem; min-width: 0; }.map-mode .skills { position: absolute; z-index: 2; left: 12px; top: var(--controls-bottom); width: var(--sidebar-width); max-height: calc(100% - var(--controls-bottom) - 12px); overflow-y: auto; scrollbar-width: thin; }
-.skill { flex-shrink: 0; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); color: var(--text); overflow: hidden; }.skill.active { border-color: var(--primary); background: var(--bg-elevated, #342b21); }.skill-select { display: flex; align-items: center; gap: .7rem; padding: .75rem; cursor: pointer; font: inherit; font-size: .8rem; color: inherit; width: 100%; border: 0; background: transparent; text-align: left; }.skill-select > span { display: grid; gap: .2rem; min-width: 0; overflow-wrap: anywhere; }.skill-icon { font-size: 1.25rem; color: #d6b685; flex-shrink: 0; }
-small { color: var(--text-muted); font-size: .75rem; }.craft-description { max-width: 280px; }.craft-description p { margin: .5rem 0 0; }
+.skill { flex-shrink: 0; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-surface); color: var(--text); overflow: hidden; }.skill.active { border-color: var(--primary); background: var(--bg-elevated, #342b21); }.skill :deep(.skill-select) { display:grid; gap:.3rem; padding:.35rem; cursor:pointer; font:inherit; font-size:.8rem; color:inherit; width:100%; border:0; background:transparent; text-align:center; }
+.skill :deep(.skill-select:focus-visible) { outline:2px solid var(--primary); outline-offset:-2px; }
+small { color: var(--text-muted); font-size: .75rem; }
 .workshop-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem; }.workshop-tabs > button { border: 0; border-radius: .4rem; padding: .4rem .55rem; background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; font-size: .8rem; }.workshop-tabs > button.active { color: var(--primary); background: var(--primary-soft); }
 .floating-recipe { position: absolute; z-index: 2; right: 12px; top: 0; width: var(--recipe-width); max-height: calc(100% - 12px); overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; }
 .restore-controls, .restore-recipe { position: absolute; top: 0; z-index: 3; }.restore-controls { left: 12px; }.restore-recipe { right: 12px; top: 0; }
 .workshop-main { grid-column: 2 / 4; grid-row: 2; display: grid; gap: .75rem; min-width: 0; }.workshop-messages { display: grid; gap: .5rem; }.workshop-messages.floating { position: absolute; z-index: 4; left: 12px; bottom: 12px; max-width: min(440px, calc(100% - 24px)); max-height: 35%; overflow: auto; }
 .workshop-content { min-width: 0; }.item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: .75rem; margin-top: 1rem; }
-.list-recipe { position: relative; padding: .85rem; border: 1px solid var(--border); background: var(--bg-surface); border-radius: .7rem; font-size: .875rem; display: flex; flex-direction: column; gap: .6rem; color: var(--text); text-align: left; overflow: hidden; cursor: pointer; }.list-recipe > span { color: var(--text-muted); }.item-heading { display: flex; align-items: center; gap: .6rem; padding-right: 16px; }.item-heading svg { color: #d6b685; flex-shrink: 0; }
+.list-recipe { position: relative; padding: .85rem; border: 1px solid var(--border); background: var(--bg-surface); border-radius: .7rem; font-size: .875rem; display: flex; flex-direction: column; gap: .6rem; color: var(--text); text-align: left; overflow: hidden; cursor: pointer; }.list-recipe > span { color: var(--text-muted); }
 
-.recipe-lock { position: absolute; top: .65rem; right: .65rem; color: var(--text-muted); }
-.recipe-select { font: inherit; color: inherit; text-align: left; border: 0; background: transparent; padding: 0 16px 0 0; cursor: pointer; }.recipe-select:focus-visible { outline: 2px solid var(--primary); }.list-recipe > .n-button { margin-top: auto; }.list-recipe { cursor: default; }
+.recipe-lock { position: absolute; top: .65rem; left: .65rem; color: var(--text-muted); }
+:deep(.recipe-select) { font: inherit; color: inherit; text-align: left; border: 0; background: transparent; padding: 0; cursor: pointer; }:deep(.recipe-select:focus-visible) { outline: 2px solid var(--primary); }.list-recipe > .n-button { margin-top: auto; }.list-recipe { cursor: default; }
 .history-table { overflow: auto; margin: 1rem 0; }.history-table table { width: 100%; border-collapse: collapse; }.history-table th, .history-table td { text-align: left; padding: .75rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
 button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media(max-width: 1100px) {
@@ -275,7 +277,6 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .workshop, .workshop.map-mode { display: flex; flex-direction: column; height: auto; min-height: 0; overflow: visible; gap: .5rem; }
   .workshop-controls, .map-mode .workshop-controls { position: relative; inset: auto; width: 100%; max-height: none; order: 0; }
   .skills, .map-mode .skills { position: relative; inset: auto; width: 100%; max-height: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; order: 1; }
-  .skill-select { flex-direction: row; gap: .3rem; min-height: 2.75rem; padding: .6rem; font-size: .8125rem; }.skill-icon { font-size: .9rem; }.skill-select .skill-name { display: block; font-size: .8125rem; }.skill-numbers { flex-direction: column; gap: .15rem; }.skill-select small { font-size: .75rem; white-space: nowrap; }
   .map-stage { position: relative; inset: auto; width: 100%; height: clamp(240px, 42svh, 420px); flex: none; order: 2; }
   .map-mode .floating-recipe { position: relative; inset: auto; width: 100%; max-height: none; overflow: visible; order: 3; }
   .workshop-main { width: 100%; order: 3; }
@@ -290,5 +291,5 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .demo-bag-tools strong { font-size:.86rem; margin-right:auto; color:var(--muted); display:grid; gap:.1rem; }
 .demo-bag-tools progress { width:6rem; height:.5rem; accent-color:var(--ink); }
 .starter { padding:.35rem .7rem; border:1px solid var(--edge); border-radius:.6rem; background:var(--wash); color:var(--ink); cursor:pointer; min-height:44px; }
-.recipe-select:has(.item-art) { display:grid; justify-items:center; text-align:center; }
+
 </style>

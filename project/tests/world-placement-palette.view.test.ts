@@ -7,8 +7,8 @@ const api = vi.hoisted(() => ({ loadPlacementOptions: vi.fn(), previewTransfer: 
 vi.mock('../src/services/api/worldStorage', () => api);
 vi.mock('../src/services/api/world', () => ({ worldError: String }));
 vi.mock('../src/hooks/useCampsiteCraft', () => ({ useCampsiteCraft: () => '/world' }));
-vi.mock('../src/components/pages/world/WorldHelpHint.vue', () => ({ default: () => null }));
 vi.mock('naive-ui', () => ({
+  NPopover: { setup: (_: unknown, { slots }: SetupContext) => () => slots.trigger?.() },
   NInput: () => h('input'), NSkeleton: () => null, NAlert: () => null,
   NButton: { setup: (_: unknown, { slots }: SetupContext) => () => h('button', slots.default?.()) },
 }));
@@ -16,12 +16,12 @@ clientView(Palette, 'components/pages/world/WorldPlacementPalette.vue');
 
 it('filters by server group and keeps catalogue and inventory selections distinct even with equal ids', async () => {
   vi.useFakeTimers();
-  const missing = { id: 21, name: 'Наковальня', icon: 'bed', placement_group: 'equipment', requires_crafting: true, available: false, quantity: 0, input: null };
+  const missing = { id: 21, name: 'Наковальня', item_code: 'classic-anvil', icon: 'bed', placement_group: 'equipment', requires_crafting: true, available: false, quantity: 0, input: null };
   api.loadPlacementOptions.mockResolvedValue([missing,
-    { ...missing, name: 'Верстак', requires_crafting: false, available: true, quantity: 1, input: { inventory_id: 21 } },
+    { ...missing, name: 'Верстак', item_code: 'classic-bench', requires_crafting: false, available: true, quantity: 1, input: { inventory_id: 21 } },
     { ...missing, name: 'Кровать', id: 3, icon: 'industry', placement_group: 'furnishing' },
     { ...missing, name: 'Семена', id: 4, placement_group: 'nature' },
-    { ...missing, name: 'Старый ответ', id: 5, placement_group: null },
+    { ...missing, name: 'Старый ответ', item_code: undefined, id: 5, placement_group: null },
   ]);
   const point = { x: 0, y: 1 };
   const command = { busy: { value: false }, pending: { value: null }, submit: vi.fn() };
@@ -39,6 +39,8 @@ it('filters by server group and keeps catalogue and inventory selections distinc
     expect(button('Старый ответ')).toBeUndefined();
     button('Верстак')!.props.onClick(); await flushView();
     expect(button('Разместить')!.props.disabled).toBe(false);
+    expect(findView(button('Наковальня')!, n => n.props.class?.includes('art-workshop'))).toBeDefined();
+    expect(viewText(button('Наковальня')!)).toContain('×0');
     button('Наковальня')!.props.onClick(); await flushView();
     expect(button('Разместить')!.props.disabled).toBe(true);
     tab('Обстановка').props.onClick(); await flushView();

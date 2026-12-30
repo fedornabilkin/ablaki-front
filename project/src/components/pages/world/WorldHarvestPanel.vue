@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import AppPopover from '@/components/AppPopover.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldPanel from './WorldPanel.vue';
@@ -105,11 +106,21 @@ world-panel.harvest-panel(:inset="embedded" :class="{ 'harvest-panel--embedded':
   world-slot-grid.harvest-grid(v-if="state && !showStorage" label="Ячейки склада")
     app-popover(v-for="cell in cells" :key="cell.position" trigger="manual" placement="bottom" @clickoutside="showOffer(false, cell.item?.inventory_id ?? null)" @keydown.esc="showOffer(false, cell.item?.inventory_id ?? null)" width="20rem" :show="Boolean(cell.item && cell.item.inventory_id === selected)" @update:show="showOffer($event, cell.item?.inventory_id ?? null)")
       template(#trigger)
-        button.harvest-cell(type="button" @click="showOffer(selected !== cell.item?.inventory_id, cell.item?.inventory_id ?? null)" :class="{ selected: cell.item?.inventory_id === selected }" :disabled="!cell.item || saving || command.busy.value" :aria-expanded="!!cell.item && cell.item.inventory_id === selected")
+        item-cell-content.harvest-cell(
+          as="button" :name="cell.item?.name"
+          :icon="cell.item?.icon || (cell.item ? 'seedling' : undefined)" :code="cell.item?.item_code"
+          :quantity="cell.item?.quantity" type="button"
+          @click="showOffer(selected !== cell.item?.inventory_id, cell.item?.inventory_id ?? null)"
+          :class="{ selected: cell.item?.inventory_id === selected }"
+          :disabled="!cell.item || saving || command.busy.value"
+          :aria-expanded="!!cell.item && cell.item.inventory_id === selected"
+        )
+          template(#info)
+            p Ячейка {{ cell.position }}
+            p(v-if="cell.item?.price") Цена за штуку · #[world-credits(:value="cell.item.price")]
+            p(v-else) Не продаётся
           template(v-if="cell.item")
-            font-awesome-icon(:icon="cell.item.icon || 'seedling'" aria-hidden="true")
-            strong {{ cell.item.name }}
-            span {{ cell.item.quantity }} шт. ·
+            span
               template(v-if="cell.item.price") #[world-credits(:value="cell.item.price")] / шт.
               template(v-else) Не продаётся
             small(v-if="cell.item.fresh_until < 2147483647") {{ cell.item.spoiled ? 'Потеря при хранении учтена' : `Свежий до ${date(cell.item.fresh_until)}` }}
@@ -149,8 +160,8 @@ world-panel.harvest-panel(:inset="embedded" :class="{ 'harvest-panel--embedded':
           n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="locked || !state?.allow_sales || !item.price || !quantity || !item.quantity" @click="act('buy')") Купить {{ quantity }}#[world-credits(:value="total ?? '0'" cost)]
 </template>
 <style scoped>
-.harvest-panel p, .harvest-cell small { color: var(--text-muted); }
-.harvest-cell { display: grid; gap: .4rem; align-content: start; min-width: 0; width: 100%; min-height: 7.5rem; padding: .65rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-base); color: var(--text); text-align: left; overflow-wrap: anywhere; cursor: pointer; }.harvest-cell.selected { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--primary-soft); }.harvest-cell:focus-visible { outline: 2px solid var(--primary); }.harvest-cell:disabled { cursor: default; }.harvest-cell > svg { font-size: 1.3rem; color: var(--primary); }.harvest-cell strong { font-size: .8125rem; }.harvest-cell span, .harvest-cell small { font-size: .75rem; }.harvest-actions label { display: grid; gap: .4rem; }
+.harvest-panel p, :deep(.harvest-cell) small { color: var(--text-muted); }
+:deep(.harvest-cell) { display: grid; gap: .4rem; align-content: start; min-width: 0; width: 100%; min-height: 7.5rem; padding: .65rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--bg-base); color: var(--text); text-align: left; overflow-wrap: anywhere; cursor: pointer; }:deep(.harvest-cell.selected) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--primary-soft); }:deep(.harvest-cell:focus-visible) { outline: 2px solid var(--primary); }:deep(.harvest-cell:disabled) { cursor: default; }:deep(.harvest-cell) > span, :deep(.harvest-cell) small { font-size: .75rem; }.harvest-actions label { display: grid; gap: .4rem; }
 .harvest-actions { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
 .harvest-actions h3 { grid-column: 1 / -1; margin: 0; }
 .harvest-action-block { display: grid; align-content: start; gap: .75rem; padding: .5rem 0; min-width: 0; }

@@ -377,9 +377,9 @@ describe('complete storage grids', () => {
 describe('workspace tile icons', () => {
   it('requests the full construction catalogue explicitly and keeps unavailable entries', async () => {
     const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { items: [
-      { id: 8, name: 'Буровая', build_seconds: 600, material_summary: 'Железо: 10', available: false, compatible: false, unavailable_reason: 'Нужна шахта' },
+      { id: 8, name: 'Буровая', map_kind: 'drill', build_seconds: 600, material_summary: 'Железо: 10', available: false, compatible: false, unavailable_reason: 'Нужна шахта' },
     ], _meta: { totalCount: 1, perPage: 100 } } });
-    expect((await templates(83, true))[0]).toMatchObject({ compatible: false, available: false });
+    expect((await templates(83, true))[0]).toMatchObject({ map_kind: 'drill', compatible: false, available: false });
     expect(get.mock.calls[0][1]?.params).toMatchObject({ parent_id: 83, catalog: 1 });
     get.mockClear(); await templates(84);
     expect(get.mock.calls[0][1]?.params).not.toHaveProperty('catalog');
@@ -425,8 +425,8 @@ it('validates harvest slots and exact owner prices', async () => {
   const item = { inventory_id: 1, position: 1, name: 'Crop', icon: 'seedling', quantity: 7, price: '2.5000', harvested_at: 1, fresh_until: 1209601, spoiled: true };
   const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { node_id: 1, capacity: 5, items: [item], owned_by_me: true, writable: true, server_time: 1209601 } });
   expect((await loadHarvest(1)).items[0].quantity).toBe(7);
-  get.mockResolvedValue({ data: { node_id: 1, capacity: 5, slot_limit: 100, items: [item], owned_by_me: false, writable: true, server_time: 1 } });
-  expect(await loadHarvest(1)).toMatchObject({capacity: 5, slot_limit: 100});
+  get.mockResolvedValue({ data: { node_id: 1, capacity: 5, slot_limit: 100, items: [{ ...item, item_code: 'world-carrot' }], owned_by_me: false, writable: true, server_time: 1 } });
+  expect(await loadHarvest(1)).toMatchObject({capacity: 5, slot_limit: 100, items: [{ item_code: 'world-carrot' }]});
   for (const slot_limit of [0, 1.5, '100']) {
     get.mockResolvedValue({ data: { node_id: 1, capacity: 5, slot_limit, items: [item], owned_by_me: false, writable: true, server_time: 1 } });
     await expect(loadHarvest(1)).rejects.toThrow();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import { computed, ref, watch, onMounted, nextTick } from 'vue';
 import type { CraftState } from '@/services/api/classicCraft';
 import { craftRoadmap, craftRequirements, craftEquipment, roadmapNodeSize } from '@/entities/craft/classic';
@@ -35,7 +36,7 @@ function move(event: PointerEvent) {
   camera.value = gestureCamera(camera.value, before, [...points.values()]);
 }
 function up(event: PointerEvent) { points.delete(event.pointerId); if (!points.size) dragging.value = false; }
-function click(event: MouseEvent) { if (suppressClick && event.detail !== 0) { event.preventDefault(); event.stopPropagation(); } }
+function click(event: MouseEvent) { if ((event.target as Element).closest?.('.item-info')) return; if (suppressClick && event.detail !== 0) { event.preventDefault(); event.stopPropagation(); } }
 function wheel(event: WheelEvent) {
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.value!.clientHeight : 1);
   camera.value = zoomCamera(camera.value, point(event), Math.exp(-Math.max(-300, Math.min(300, delta)) * .002));
@@ -70,41 +71,49 @@ defineExpose({reveal});
   .map-canvas(:style="{width: graph.width + 'px', height: graph.height + 'px', transform: 'translate(' + camera.x + 'px, ' + camera.y + 'px) scale(' + camera.scale + ')'}")
     svg.connections(:width="graph.width" :height="graph.height" aria-hidden="true")
       path(v-for="edge in graph.edges" :key="edge.id" :d="edge.path" :class="{highlight: edge.to === selected || edge.from === selected}")
-    button.recipe-node(v-for="node in graph.nodes" :key="node.recipe.id" type="button" :class="[statuses.get(node.recipe.id), {selected: selected === node.recipe.id, muted: category && node.recipe.category_id !== category}]" :style="{left: node.x + 'px', top: node.y + 'px', width: roadmapNodeSize.width + 'px', height: roadmapNodeSize.height + 'px'}" :aria-pressed="selected === node.recipe.id" @click="emit('select', node.recipe.id)" @focus="focus($event, node.recipe.id)")
-      .node-status
-        font-awesome-icon(v-if="node.recipe.crafted" icon="check" title="Уже создано" aria-label="Уже создано")
-        font-awesome-icon(v-if="statuses.get(node.recipe.id) === 'ready'" icon="plus" title="Можно создать" aria-label="Можно создать")
-      font-awesome-icon.node-icon(:icon="items.get(node.recipe.item_id)?.icon || 'cube'")
-      .node-text
-        strong {{ items.get(node.recipe.item_id)?.name }}
-        small Уровень {{ node.recipe.min_level }} · {{ node.recipe.output_quantity }} шт.
-        small(v-if="node.recipe.crafted") ✓ Создано партий: {{ node.recipe.crafted }}
-        small(v-else-if="statuses.get(node.recipe.id) === 'ready'") Можно создать
-        small(v-else-if="statuses.get(node.recipe.id) === 'locked'") Условия открытия
-        small(v-else) Нужны ресурсы
-      .node-equipment(v-if="equipment.get(node.recipe.id)?.length")
-        span.equipment-badge(v-for="badge in equipment.get(node.recipe.id)" :key="badge.key" :class="{missing: !badge.available}" :title="badge.label" :aria-label="badge.label")
-          font-awesome-icon(:icon="badge.icon")
+    .node-frame(v-for="node in graph.nodes" :key="node.recipe.id" :style="{left: node.x + 'px', top: node.y + 'px', width: roadmapNodeSize.width + 'px', height: roadmapNodeSize.height + 'px'}" @focusin="focus($event, node.recipe.id)")
+      item-cell-content.recipe-node(
+        as="button" type="button"
+        :class="[statuses.get(node.recipe.id), {selected: selected === node.recipe.id, muted: category && node.recipe.category_id !== category}]"
+        :name="items.get(node.recipe.item_id)?.name" :code="items.get(node.recipe.item_id)?.code"
+        :icon="items.get(node.recipe.item_id)?.icon" :description="node.recipe.description"
+        :quantity="node.recipe.output_quantity" count-label="За партию" :lines="1"
+        :aria-pressed="selected === node.recipe.id" @click="emit('select', node.recipe.id)"
+      )
+        template(#info)
+          p(v-for="badge in equipment.get(node.recipe.id)" :key="badge.key") {{ badge.label }}
+          p(v-for="reason in node.recipe.locked_reasons" :key="reason") {{ reason }}
+        .node-status
+          font-awesome-icon(v-if="node.recipe.crafted" icon="check" title="Уже создано" aria-label="Уже создано")
+          font-awesome-icon(v-if="statuses.get(node.recipe.id) === 'ready'" icon="plus" title="Можно создать" aria-label="Можно создать")
+        .node-text
+          small Ур. {{ node.recipe.min_level }}
+          small(v-if="node.recipe.crafted") ✓ Создано партий: {{ node.recipe.crafted }}
+          small(v-else-if="statuses.get(node.recipe.id) === 'ready'") Можно создать
+          small(v-else-if="statuses.get(node.recipe.id) === 'locked'") Условия открытия
+          small(v-else) Нужны ресурсы
+        .node-equipment(v-if="equipment.get(node.recipe.id)?.length")
+          span.equipment-badge(v-for="badge in equipment.get(node.recipe.id)" :key="badge.key" :class="{missing: !badge.available}" :title="badge.label" :aria-label="badge.label")
+            font-awesome-icon(:icon="badge.icon")
 </template>
 <style scoped lang="scss">
 .map-viewport { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: radial-gradient(circle, #ffffff18 1px, transparent 1px), var(--bg-base); background-size: 24px 24px; overscroll-behavior: none; }
-.map-viewport.dragging, .dragging .recipe-node { cursor: grabbing; }
+.map-viewport.dragging, .dragging :deep(.recipe-node) { cursor: grabbing; }
 .map-canvas { position: absolute; transform-origin: top left; }
 .connections { position: absolute; inset: 0; pointer-events: none; }
 .connections path { stroke: #67615b; stroke-width: 2; fill: none; }
 .connections path.highlight { stroke: var(--primary); stroke-width: 3; }
-.recipe-node { position: absolute; box-sizing: border-box; border: 1px solid #827566; border-radius: .65rem; color: var(--text); background: #29241e; display: flex; gap: .6rem; align-items: center; text-align: left; padding: .75rem; cursor: pointer; }
-.recipe-node.ready { border-color: #69b686; background: #203329; }
-.recipe-node.locked { background: var(--bg-surface); border-style: dashed; }
-.recipe-node.selected { border: 2px solid var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
-.recipe-node:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
-.recipe-node.muted { opacity: .4; }
-.node-icon { width: 26px; height: 26px; color: #d6b685; flex-shrink: 0; }
-.node-text { display: grid; gap: .2rem; min-width: 0; flex: 1; }
-.node-text strong { font-size: 13px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.node-frame { position:absolute; display:grid; grid-template-columns:minmax(0,1fr); }
+:deep(.recipe-node) { position:relative; box-sizing: border-box; border: 1px solid #827566; border-radius: .65rem; color: var(--text); background: #29241e; display:grid; grid-template-columns:minmax(0,1fr); align-content:center; gap:2px; padding:2px 6px; cursor: pointer; }
+:deep(.recipe-node.ready) { border-color: #69b686; background: #203329; }
+:deep(.recipe-node.locked) { background: var(--bg-surface); border-style: dashed; }
+:deep(.recipe-node.selected) { border: 2px solid var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+:deep(.recipe-node:focus-visible) { outline: 3px solid var(--primary); outline-offset: 3px; }
+:deep(.recipe-node.muted) { opacity: .4; }
+.node-text { display:flex; gap:.6rem; justify-content:center; }
 .node-text small { font-size: 11px; color: #c4bdb4; }
 .node-status { position: absolute; top: 4px; left: 5px; display: flex; gap: 4px; color: #97d9af; font-size: 10px; }
-.node-equipment { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 26px; max-height: 80px; overflow-y: auto; flex-shrink: 0; }.equipment-badge { flex-shrink: 0; }
+.node-equipment { position:absolute; top:19px; left:3px; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 26px; max-height: 80px; overflow-y: auto; flex-shrink: 0; }.equipment-badge { flex-shrink: 0; }
 .equipment-badge { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 4px; border: 1px solid #69b686; color: #97d9af; background: #203329; }
 .equipment-badge.missing { color: #ff9595; border-color: #e56d6d; background: #572b2b; }
 </style>

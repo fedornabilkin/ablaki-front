@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
@@ -10,10 +11,12 @@ import { objects, type Build, type SimpleNode } from '@/services/api/simpleWorld
 import { loadStorageList, loadStorageContents, type StorageHeader, type StorageView } from '@/services/api/worldStorage';
 import { loadHousing } from '@/services/api/worldHousing';
 import { loadNights } from '@/services/api/worldNights';
+import { nodeIcons, type NodeType } from '@/entities/world/types';
 import WorldCharacterProgress from './WorldCharacterProgress.vue';
 import WorldCredits from './WorldCredits.vue';
 import WorldQuotaNotice from './WorldQuotaNotice.vue';
 
+function propertyIcon(type: string) { return nodeIcons[type as NodeType] || 'cube'; }
 const auth = useStore(), route = useRoute();
 const owner = computed(() => Number(auth.getters['auth/user']?.id ?? 0)), session = computed(() => Number(auth.state.auth.revision));
 const name = computed(() => auth.getters['auth/user']?.username ?? auth.getters['auth/user']?.login ?? `Персонаж №${owner.value}`);
@@ -112,7 +115,12 @@ section.container.character-page(aria-label="Сведения о персона�
     section.character-card(v-if="mvp")
       h2 Еда и здоровье
       p(v-if="!mvp.health.foods.length") В рюкзаке пока нет доступных блюд.
-      p(v-for="food in mvp.health.foods" :key="food.code") {{ food.name }} × {{ food.quantity }} · +{{ food.restore }} здоровья{{ food.repeatRemaining === null ? '' : ` · осталось повторов: ${food.repeatRemaining}` }}
+      .character-property-list
+        item-cell-content(
+          v-for="food in mvp.health.foods" :key="food.code" :name="food.name" :code="food.code"
+          icon="utensils" :quantity="food.quantity" :description="'Восстанавливает ' + food.restore + ' HP'"
+        )
+          small +{{ food.restore }} здоровья{{ food.repeatRemaining === null ? '' : ` · осталось повторов: ${food.repeatRemaining}` }}
       router-link(to="/world/workspace/inventory") Открыть рюкзак и поесть
     section.character-card
       h2 Текущая стройка
@@ -132,8 +140,11 @@ section.container.character-page(aria-label="Сведения о персона�
       n-spin(v-if="propertyLoading" size="small")
     n-alert(v-if="propertyError" type="warning") {{ propertyError }}
     .character-property-list
-      router-link(v-for="item in property" :key="item.id" :to="`/world/nodes/${item.id}`")
-        strong {{ item.name }}
+      item-cell-content(
+        v-for="item in property" :key="item.id" as="router-link" :to="`/world/nodes/${item.id}`"
+        :name="item.name" :icon="propertyIcon(item.node_type)"
+        :description="labels[item.status] ?? item.status"
+      )
         small {{ labels[item.status] ?? item.status }} · №{{ item.id }}
     p(v-if="!propertyLoading && !property.length") Объектов пока нет.
     nav.character-actions(v-if="total > pageSize" aria-label="Страницы объектов")
@@ -148,8 +159,10 @@ section.container.character-page(aria-label="Сведения о персона�
       p {{ storageError }}
       n-button(size="small" @click="loadItems") Обновить вещи
     .character-property-list(v-if="contents")
-      div(v-for="item in contents.items" :key="item.id")
-        strong {{ item.name }} × {{ item.quantity }}
+      item-cell-content(
+        v-for="item in contents.items" :key="item.id" :name="item.name" :icon="item.icon"
+        :code="item.item_code" :quantity="item.quantity" :description="contents.storage.name"
+      )
         small(v-for="unit in item.instances" :key="unit.id") Прочность {{ unit.durability }} / {{ unit.max_durability }}
       p(v-if="!contents.items.length") Хранилище пусто.
     router-link(v-if="selectedStorage" :to="`/world/storage/${selectedStorage}`") Открыть хранилище
@@ -171,8 +184,8 @@ section.container.character-page(aria-label="Сведения о персона�
 .character-card p { margin: 0; font-size: .85rem; }
 .character-card details { font-size: .85rem; }
 .character-card details p { margin-top: .4rem; }
-.character-property-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .5rem; }
-.character-property-list > a, .character-property-list > div { display: grid; gap: .25rem; border: 1px solid var(--border); border-radius: .45rem; padding: .65rem; font-size: .85rem; }
+.character-property-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%,7.5rem), 1fr)); gap: .5rem; }
+.character-property-list > .item-card { display: grid; gap: .25rem; border: 1px solid var(--border); border-radius: .45rem; padding: .65rem; font-size: .85rem; }
 .character-property-list small { color: var(--text-muted); }
 @media(max-width: 650px) { .character-grid { grid-template-columns: 1fr; } }
 @media(min-width: 64rem) {

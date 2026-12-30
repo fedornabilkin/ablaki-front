@@ -16,6 +16,7 @@ describe('market prices and offers', () => {
     const response = { market: { city_id: 4, profile_version: 7, max_quantity: 10, next_delivery_at: 1900, buyback_available_cr: '200.0000', fees: { delivery_bps: 1500, city_bps: 500, owner_bps: 500, sell_burn_bps: 1000 } }, buy: { items: [item], limits: { remaining: 20 } }, sell: { items: [item], limits: { remaining: 19 } } };
     expect(parseMarket(response)).toMatchObject({ version: 7, sellRemaining: 19, sell: [{ sell: '1.3500', quantity: 2 }] });
     expect(() => parseMarket({ ...response, buy: { ...response.buy, items: [{ ...item, prices: { ...item.prices, buy_cr: '-3.7500' } }] } })).toThrow();
+    expect(parseMarket({ ...response, buy: { ...response.buy, items: [{ ...item, item_code: 'classic-stone' }] } }).buy[0]).toMatchObject({ inventoryId: 12, item_code: 'classic-stone' });
     expect(() => parseMarket({ ...response, market: { ...response.market, max_quantity: 101 } })).toThrow();
   });
 });
