@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
 import { describeAttention } from '@/entities/world/mapSignals';
+import WorldGround from './WorldGround.vue';
 import MarketStand from './MarketStand.vue';
 import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
 import { useAtlasStorage } from '@/hooks/useAtlasStorage';
@@ -337,6 +338,7 @@ const marketNode = computed(() => {
 });
 const directTrade = computed(() => !!marketNode.value?.extensions?.includes('depot_trade'));
 const tradeLabel = computed(() => directTrade.value ? 'Торговать на складе без доставки' : 'Открыть рынок');
+const showGround = ref(false);
 const marketOpen = ref(false), marketRevision = ref(0);
 const marketBudget = computed(() => {
   const target = marketNode.value;
@@ -1072,6 +1074,9 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
               font-awesome-icon(icon="map")
               span Вернуться к карте
+          details(v-if="owner && here(node) && !gap && !subdivision && screen.capabilities.storage_v2 && presence.groundEnabled.value" :key="'ground'+node.id" @toggle="showGround = $event.target.open")
+            summary Предметы на земле
+            world-ground(v-if="showGround" :key="owner + ':' + node.id" :owner="owner" :session="session" :node-id="node.id" @changed="load(true)" compact)
           template(v-if="civicSelected && owner && !gap")
             world-kitchen-panel(v-if="civicSelected === 'kitchen'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :session="session" @changed="load(true)")
             router-link(v-if="civicSelected === 'workshop' && screen.capabilities.storage_v2" :to="'/world/workspace/' + node.id") Открыть мастерскую

@@ -182,7 +182,7 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
             small Выход: {{ r.output_quantity }} шт.
             router-link(:to="{ path: craftHref, query: { recipe_id: r.id } }") Изготовить →
         p(v-if="!filtered.length") Рецептов по этому фильтру нет.
-      craft-inventory.workshop-content(:demo-layout="demoLayout" v-if="tab === 'inventory'" :key="session" :state="inventoryState" :blocked="blocked" :slot-command="slotCommand" :session="session" :slot-revision="slotRevision" :slot-writable="slotWritable" @command="command" @submit="craft.submit")
+      craft-inventory.workshop-content(:owner="Number(store.getters['auth/user']?.id)" @changed="craft.refresh()" :demo-layout="demoLayout" v-if="tab === 'inventory'" :key="session" :state="inventoryState" :blocked="blocked" :slot-command="slotCommand" :session="session" :slot-revision="slotRevision" :slot-writable="slotWritable" @command="command" @submit="craft.submit")
         template(#starter)
           button.starter(v-if="demoLayout && state.starter_available" type="button" :disabled="blocked" @click="command('starter')") Стартовый набор
       section.workshop-content(v-if="tab === 'history'" aria-label="История крафта")

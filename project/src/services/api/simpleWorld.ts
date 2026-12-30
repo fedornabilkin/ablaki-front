@@ -163,7 +163,7 @@ export async function command(path: string, body: Record<string, unknown>, key: 
   checkWorkCommand(path, body, result);
   checkDirectReceipt(path, body, result);
   confirmed(result);
-  if (path.startsWith('markets/')) announceInventoryChange();
+  if (path.startsWith('markets/') || path.includes('/ground-')) announceInventoryChange();
   return result;
 }
 export async function startState() {
