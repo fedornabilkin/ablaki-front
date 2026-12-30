@@ -47,6 +47,8 @@ const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue
 provide(landscapeKey, useLandscapeLoader());
 const props = defineProps<{ spectator?: boolean; publicRevision?: number }>();
 const spectator = !!props.spectator;
+const emit = defineEmits<{ 'public-denied': [id: number]; 'public-open': [id: number] }>();
+const publicNotice = ref('');
 const readScreen = (id: number | null) => spectator
   ? import('@/services/api/publicAtlas').then(api => api.loadPublicAtlas(id))
   : loadWorldScreen(id, false, true);
@@ -57,7 +59,7 @@ const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNod
 const {
   tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport,
   neighbourInfo, status, searching, otherPair, prepare, show, reset, read, refreshTile,
-} = useAtlas(() => mark.value?.object ? mark.value.tile : undefined, readScreen);
+} = useAtlas(() => mark.value?.object ? mark.value.tile : undefined, readScreen, !spectator);
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
@@ -540,7 +542,7 @@ let transition: { from: number; to: number; pivot?: MapPoint } | undefined;
 function visit(id: number, pivot?: MapPoint) {
   if (loading.value || !node.value) return;
   const tile = tiles.value.find(t => !t.survey && t.node.id === id);
-  if (tile) { centre(tile); return; }
+  if (tile && !spectator) { centre(tile); return; }
   if (Number(atlasId.value) === id && !route.query?.edge) { void load(); return; }
   clearTimeout(pendingAddress);
   transition = { from: node.value.id, to: id, pivot };
@@ -565,11 +567,13 @@ async function load(refresh = false) {
   const deny = () => {
     if (turn === request || (source && (space.value ? geography.value : tiles.value).includes(source))) accessLost();
   };
+  const id = source?.node.id ?? (atlasId.value ? Number(atlasId.value) : null);
+  if (spectator && node.value) publicNotice.value = '';
   loading.value = true; error.value = '';
   try {
-    const id = source?.node.id ?? (atlasId.value ? Number(atlasId.value) : null);
     if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw new Error('invalid-node');
-    let page = id === null || refresh ? await readScreen(id) : await read(id);
+    // A preloaded screen is not a current permission check for a public URL.
+    let page = spectator || id === null || refresh ? await readScreen(id) : await read(id);
     if (accessRevoked(page)) { deny(); return; }
     if (turn !== request) return;
     if (spectator && !page.navigation) {
@@ -591,10 +595,11 @@ async function load(refresh = false) {
     if (!tile) { error.value = 'Карта недоступна.'; return; }
     refreshing = undefined;
     if (refresh) reset();
+    if (spectator) emit('public-open', tile.node.id);
     clear();
     const edge = route.query?.edge;
     requestedEdge = typeof edge === 'string' && /^[1-9]\d*$/.test(edge) ? Number(edge) : undefined;
-    show(tile, spectator && id === null);
+    show(tile, spectator);
     anchor.value = tile.node.id;
     const arrival = previous?.to === tile.node.id ? previous : undefined;
     const returning = arrival && tile.map.items.find(n => n.id === arrival.from);
@@ -605,8 +610,22 @@ async function load(refresh = false) {
     if (spectator && turn === request && route.hash === '#atlas' && !refresh) container.value?.scrollIntoView?.({ block: 'start' });
     if (turn === request) board.value?.frameAt(arrival?.pivot, arrival || requestedEdge ? undefined : resume?.camera ?? decodeCamera(route.query?.camera));
   } catch (reason) {
-    if (accessDenied(reason)) deny();
-    else if (turn === request) error.value = worldError(reason);
+    if (accessDenied(reason)) {
+      if (spectator && turn === request && id) {
+        emit('public-denied', id);
+        const prior = node.value?.id;
+        if (prior && prior !== id && !refresh) {
+          // Drop the whole snapshot (including a possibly revoked child).
+          // Re-open the previous level only through another authorised GET.
+          const camera = board.value?.readCamera?.();
+          reset(); clear(); anchor.value = null;
+          publicNotice.value = 'Место из ссылки больше недоступно.';
+          await router.replace(address(prior, camera && encodeCamera(camera)));
+          return;
+        }
+      }
+      deny();
+    } else if (turn === request) error.value = worldError(reason);
   } finally { if (turn === request) loading.value = false; }
 }
 watch(() => auth.state.auth.revision, () => {
@@ -875,6 +894,7 @@ main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ 
           p Двигайте карту дальше или отдалите её, чтобы увидеть окрестности.
           button(@click="load()") Вернуться к исходному объекту
         section.card(v-else-if="spectator" aria-live="polite")
+          p.warning(v-if="publicNotice" role="status") {{ publicNotice }}
           h2 {{ selected?.label ?? node.label }}
           p(v-if="selected") {{ kind(selected) }} · Внутри {{ selected.presence_count }}
           p(v-else) Объектов на карте · {{ map.items.length }}
@@ -1054,7 +1074,7 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
 .worksite { display: grid; gap: .6rem; min-width: 0; }
 @media (max-width: 640px) { .back-to-map span, .atlas-action span { display:none; } }
-.camp.spectator { grid-column: 1 / -1; padding: 0; min-width: 0; max-width: 100%; margin: 0; }
+.camp.spectator { scroll-margin-block-start: calc(max(4rem, var(--site-header-height, 4rem)) + .5rem); grid-column: 1 / -1; padding: 0; min-width: 0; max-width: 100%; margin: 0; }
 .spectator .layout { gap: .5rem; }
 .spectator .card h2 { font-size: 1.1rem; }
 </style>

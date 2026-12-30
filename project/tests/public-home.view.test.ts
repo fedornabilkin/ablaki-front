@@ -10,12 +10,12 @@ import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
 
 
 vi.mock('../src/hooks/useToasts', () => ({ useToasts: () => ({}) }));
-const mocks = vi.hoisted(() => ({ route: null as any, auth: null as any, read: vi.fn(), position: null as any }));
+const mocks = vi.hoisted(() => ({ route: null as any, auth: null as any, read: vi.fn(), position: null as any, replace: vi.fn() }));
 vi.mock('../src/components/pages/world/AtlasChronicle.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/hooks/useWorldPresence', () => ({
   useWorldPresence: () => ({ counts: { value: {} }, enabled: { value: true }, get current() { return mocks.position; } }),
 }));
-vi.mock('vue-router', () => ({ useRoute: () => mocks.route, useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('vue-router', () => ({ useRoute: () => mocks.route, useRouter: () => ({ push: vi.fn(), replace: mocks.replace }) }));
 vi.mock('vuex', () => ({ useStore: () => mocks.auth }));
 vi.mock('../src/services/api/world', () => ({ loadWorldScreen: mocks.read, worldError: () => 'Ошибка' }));
 
@@ -69,6 +69,18 @@ it('opens the actual home map, keeps a guest transport across login and logout a
     expect(viewText(root)).toContain('Север');
     // Initial world, two session changes and the country, no repeated parent.
     expect(get).toHaveBeenCalledTimes(4);
+    // Even the just-seeded root needs a fresh decision when opened by URL.
+    // A denial restores the last allowed location and drops the old snapshot.
+    get.mockResolvedValueOnce({ ok: false, status: 404 } as any);
+    mocks.route.query = { atlas: '1', utm_source: 'story' };
+    mocks.route.fullPath = '/?atlas=1&utm_source=story#atlas';
+    await vi.waitFor(() => expect(mocks.replace).toHaveBeenCalledTimes(1));
+    const previous = mocks.replace.mock.calls[0][0];
+    expect(previous.query).toMatchObject({ atlas: '2', utm_source: 'story' });
+    mocks.route.query = previous.query;
+    mocks.route.fullPath = '/?atlas=2&utm_source=story#atlas';
+    await vi.waitFor(() => expect(viewText(root)).toContain('Север'));
+    expect(viewText(root)).toContain('Место из ссылки больше недоступно');
     expect(mocks.read).not.toHaveBeenCalled();
     for (const call of get.mock.calls as unknown as [string, RequestInit][]) {
       expect(call[1].credentials).toBe('omit');

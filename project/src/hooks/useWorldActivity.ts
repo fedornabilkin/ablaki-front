@@ -34,7 +34,7 @@ export function useWorldActivity(scope: Ref<ActivityScope>, node: Ref<number | n
   }
   async function start() {
     const version = ++generation;
-    unsubscribe(); controller.abort(); clearTimeout(timer);
+    unsubscribe(); controller.abort(); clearTimeout(timer); timer = undefined;
     controller = new AbortController();
     const signal = controller.signal, selectedScope = scope.value, selectedNode = node.value;
     clear(); error.value = ''; connected.value = false; loading.value = false;
@@ -44,36 +44,59 @@ export function useWorldActivity(scope: Ref<ActivityScope>, node: Ref<number | n
       if (page.reset) { void start(); return; }
       error.value = ''; accept(page, true);
     }
-    async function poll() {
-      if (!current() || connected.value) return;
-      if (document.visibilityState !== 'hidden') {
-        try {
-          const page = await activityHistory(selectedScope, selectedNode, signal, undefined, cursor);
-          if (current() && !connected.value) receive(page);
-        } catch (cause) {
-          if (current() && !connected.value) {
-            if ([401, 403, 404].includes(Number((cause as {response?: {status: number}})?.response?.status))) clear();
-            error.value = 'Не удалось обновить события.';
-          }
-        }
-      }
-      if (current() && !connected.value) schedulePoll();
+    const guest = selectedScope === 'chronicle';
+    let inFlight = false, revoked = false;
+    let delay = guest ? 5000 : 30000;
+    const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    function schedulePoll(wait = delay) {
+      // Repeated socket failures must not move an existing deadline forward.
+      if (!current() || connected.value || revoked || inFlight || timer !== undefined) return;
+      timer = setTimeout(poll, wait);
     }
-    function schedulePoll() { clearTimeout(timer); timer = setTimeout(poll, 30000); }
+    async function poll() {
+      timer = undefined;
+      if (!current() || connected.value || revoked) return;
+      if (!visible()) {
+        if (!guest) schedulePoll();
+        return;
+      }
+      inFlight = true;
+      try {
+        const page = await activityHistory(selectedScope, selectedNode, signal, undefined, cursor);
+        if (current() && !connected.value && !revoked) receive(page);
+      } catch (cause) {
+        if (current() && !connected.value && !revoked) {
+          if ([401, 403, 404].includes(Number((cause as {response?: {status: number}})?.response?.status))) clear();
+          error.value = 'Не удалось обновить события.';
+        }
+      } finally {
+        inFlight = false;
+        if (!connected.value && guest) delay = Math.min(delay * 2, 30000);
+        schedulePoll();
+      }
+    }
     loading.value = true;
     try {
       const page = await activityHistory(selectedScope, selectedNode, signal);
       if (!current()) return;
       accept(page, false); next.value = page.next_cursor;
+      if (guest && typeof document !== 'undefined') {
+        const resume = () => { if (visible()) schedulePoll(1000); };
+        document.addEventListener('visibilitychange', resume);
+        signal.addEventListener('abort', () => document.removeEventListener('visibilitychange', resume), { once: true });
+      }
       schedulePoll();
       unsubscribe = subscribeSocket(selectedScope, () => selectedNode === null || selectedScope === 'personal' ? { after: cursor } : { node: selectedNode, after: cursor }, raw => {
         if (!current()) return;
         const batch = parseActivityPage(raw);
-        connected.value = true; clearTimeout(timer); receive(batch);
-      }, revoked => {
+        connected.value = true; clearTimeout(timer); timer = undefined;
+        if (guest) delay = 5000;
+        receive(batch);
+      }, denied => {
         if (!current()) return;
         connected.value = false;
-        if (revoked) { clear(); error.value = 'Доступ к событиям изменился.'; }
+        revoked = denied;
+        if (revoked) { clearTimeout(timer); timer = undefined; clear(); error.value = 'Доступ к событиям изменился.'; }
         else schedulePoll();
       });
     } catch {
@@ -93,6 +116,6 @@ export function useWorldActivity(scope: Ref<ActivityScope>, node: Ref<number | n
     finally { if (version === generation) loading.value = false; }
   }
   watch([scope, node, session, owner], start, { immediate: true });
-  onScopeDispose(() => { generation++; unsubscribe(); controller.abort(); clearTimeout(timer); });
+  onScopeDispose(() => { generation++; unsubscribe(); controller.abort(); clearTimeout(timer); timer = undefined; });
   return { items, freshIds, next, loading, error, connected, more, markSeen, reload: start };
 }

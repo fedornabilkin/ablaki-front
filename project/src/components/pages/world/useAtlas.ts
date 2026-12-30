@@ -17,7 +17,7 @@ export function accessRevoked(page: WorldScreen) {
 
 const playerScreen = (id: number) => loadWorldScreen(id, false, true);
 
-export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen = playerScreen) {
+export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen = playerScreen, preloadDetails = true) {
   const pool = () => atlasScreens(fetchScreen);
   let screens = pool();
   const local = shallowRef<AtlasTile[]>([]);
@@ -56,7 +56,7 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen
 
   function prepare(id?: number, immediate = false) {
     clearTimeout(intent);
-    if (!id || camera.cached(id)) return;
+    if (!preloadDetails || !id || camera.cached(id)) return;
     if (immediate) { screens.preload(id); return; }
     intent = setTimeout(() => screens.preload(id), 85);
   }
@@ -102,7 +102,7 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen
     if (container?.map?.node_id !== tile.node.parent_id) warmParent(tile);
     else extend();
     // In continuous space only user intent (hover, selection or zoom) warms an interior.
-    if (camera.space.value) return;
+    if (!preloadDetails || camera.space.value) return;
     const child = zoomTarget(tile.node, tile.map, 1.8, 1, { x: 0, y: 0 });
     if (child && !camera.cached(child)) screens.preload(child);
   }, { flush: 'post' });

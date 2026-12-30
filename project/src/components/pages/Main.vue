@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref } from 'vue';
+import { defineAsyncComponent, ref, watch } from 'vue';
 import { NCard } from 'naive-ui';
 import { useStore } from 'vuex';
 import WorldActivityPanel from './world/WorldActivityPanel.vue';
@@ -13,6 +13,8 @@ import UserList from '@/components/user/UserList.vue';
 const WorldAtlas = defineAsyncComponent(() => import('./world/WorldAtlas.vue'));
 const publicRevision = ref(0);
 const store = useStore();
+const unavailable = ref(new Set<number>());
+watch(() => store.state.auth.revision, () => unavailable.value.clear());
 const forum = usePageRequest(() => list('forum-theme', 1, { sort: '-last_comment_created_at', 'per-page': 5 }), emptyPage(), [() => store.state.auth.revision]);
 const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-page': 7 }), emptyPage());
 </script>
@@ -23,9 +25,9 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
     router-link.enter-world(to="/world")
       font-awesome-icon(icon="compass" aria-hidden="true")
       | Войти в мир
-  world-atlas(spectator :public-revision="publicRevision")
+  world-atlas(spectator :public-revision="publicRevision" @public-denied="unavailable.add($event)" @public-open="unavailable.delete($event)")
   .home-main.stack
-    world-activity-panel(public-feed @public-change="publicRevision++" :session="store.state.auth.revision")
+    world-activity-panel(public-feed :unavailable="unavailable" @public-change="publicRevision++" :session="store.state.auth.revision")
     n-card.discussions
       template(#header)
         h2.section-title

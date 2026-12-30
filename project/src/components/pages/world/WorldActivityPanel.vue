@@ -6,7 +6,7 @@ import { useWorldActivity } from '@/hooks/useWorldActivity';
 import type { ActivityScope } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
 
-const props = defineProps<{ nodeId?: number; world?: boolean; publicFeed?: boolean; session: number; owner?: number }>();
+const props = defineProps<{ nodeId?: number; world?: boolean; publicFeed?: boolean; unavailable?: ReadonlySet<number>; session: number; owner?: number }>();
 const personal = ref(false);
 const title = computed(() => personal.value ? 'Личная хроника' : props.world || props.publicFeed ? 'Хроника мира' : 'Хроника объекта');
 const scope = computed<ActivityScope>(() => props.publicFeed ? 'chronicle' : personal.value ? 'personal' : props.world ? 'world' : 'object');
@@ -102,7 +102,7 @@ section.world-activity(:aria-label="title")
           font-awesome-icon(icon="clock" aria-hidden="true")
       span.event-story
         | {{ narrateActivity(item) }}
-        router-link.event-map(v-if="publicFeed && item.node_id" :to="{ path: '/', query: { atlas: String(item.node_id) }, hash: '#atlas' }" :aria-label="'На карте · ' + item.node_name") На карте
+        router-link.event-map(v-if="publicFeed && item.map_node_id && !unavailable?.has(item.map_node_id)" :to="{ path: '/', query: { atlas: String(item.map_node_id) }, hash: '#atlas' }" :aria-label="'На карте · ' + item.node_name") На карте
   n-button(v-if="next" :loading="loading" @click="more") Показать ещё
 </template>
 <style scoped>
