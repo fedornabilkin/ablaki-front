@@ -76,7 +76,7 @@ defineExpose({reveal});
         as="button" type="button"
         :class="[statuses.get(node.recipe.id), {selected: selected === node.recipe.id, muted: category && node.recipe.category_id !== category}]"
         :name="items.get(node.recipe.item_id)?.name" :code="items.get(node.recipe.item_id)?.code"
-        :icon="items.get(node.recipe.item_id)?.icon" :description="node.recipe.description"
+        :icon="items.get(node.recipe.item_id)?.icon" :description="items.get(node.recipe.item_id)?.description"
         :quantity="node.recipe.output_quantity" count-label="За партию" :lines="1"
         :aria-pressed="selected === node.recipe.id" @click="emit('select', node.recipe.id)"
       )

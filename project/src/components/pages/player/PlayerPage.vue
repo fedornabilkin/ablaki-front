@@ -19,7 +19,8 @@ const components = {
 <template lang="pug">
 world-character-page(v-if="showObjects")
 section.container.player-page(v-else :class="{ 'demo-page': layout }" :data-screen="page" :aria-label="screen.title")
-  header.demo-head
+  h1.screen-name(v-if="!layout && page !== 'craft'") {{ screen.title }}
+  header.demo-head(v-else)
     .demo-name
       h1 {{ screen.title }}
       small(v-if="layout") Демо · действия меняют данные игры
@@ -32,6 +33,7 @@ section.container.player-page(v-else :class="{ 'demo-page': layout }" :data-scre
 <style scoped>
 .player-page { --ink:var(--primary); --wash:var(--primary-soft); --edge:#79502b; --muted:var(--text-muted); --card:var(--bg-surface); --good:#7de3bc; --thin:var(--border); color:var(--text); padding-block:.7rem 1.5rem; max-width:60rem; overflow-wrap:anywhere; }
 .player-page:not(.demo-page)[data-screen=character] { max-width:44rem; }
+.screen-name { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; white-space:nowrap; clip-path:inset(50%); }
 .demo-head { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.65rem; }
 .demo-name h1 { margin:0; font-size:clamp(1.18rem, 5vw, 1.5rem); line-height:1.2; letter-spacing:-.03em; }
 .demo-name small { color:var(--muted); font-size:.72rem; }

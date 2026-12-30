@@ -1,3 +1,4 @@
+import { descriptionField } from '@/entities/craft/itemDescription';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
@@ -18,7 +19,7 @@ export async function loadHarvest(node: number) {
   if (id(r.node_id) !== node || !Array.isArray(r.items) || r.items.length > capacity) invalid();
   const items = r.items.map(value => {
     const i = record(value);
-    return { inventory_id: id(i.inventory_id), position: integer(i.position, 1, capacity), name: text(i.name), ...(i.item_code == null ? {} : { item_code: text(i.item_code) }), icon: text(i.icon), quantity: integer(i.quantity, 0, 10000),
+    return { ...descriptionField(i.description), inventory_id: id(i.inventory_id), position: integer(i.position, 1, capacity), name: text(i.name), ...(i.item_code == null ? {} : { item_code: text(i.item_code) }), icon: text(i.icon), quantity: integer(i.quantity, 0, 10000),
       price: i.price === null ? null : creditAmount(i.price), harvested_at: integer(i.harvested_at), fresh_until: integer(i.fresh_until), spoiled: bool(i.spoiled) };
   });
   if (new Set(items.map(i => i.position)).size !== items.length) invalid();

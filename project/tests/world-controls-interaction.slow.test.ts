@@ -2009,7 +2009,7 @@ describe('world construction, character and compact controls', () => {
     mocks.storageList.mockResolvedValue([]); mocks.nights.mockRejectedValue(new Error('offline'));
     const view = mount(WorldCharacterPage); await flushView();
     expect(viewText(findView(view.root, n => n.props['aria-label'] === 'Здоровье')!)).toContain('75 / 100'); expect(viewText(view.root)).toContain('Моя шахта'); expect(viewText(view.root)).toContain('Ночи: Ошибка запроса');
-    expect(mocks.objects).toHaveBeenCalledWith({owner_user_id: 1,page: 1,'per-page': 20}); expect(mocks.runner.submit).not.toHaveBeenCalled();
+    expect(mocks.objects).toHaveBeenCalledWith({descriptions: 1,owner_user_id: 1,page: 1,'per-page': 20}); expect(mocks.runner.submit).not.toHaveBeenCalled();
     expect(mocks.character).toHaveBeenCalledOnce(); expect(mocks.progression).not.toHaveBeenCalled(); expect(mocks.activeBuild).not.toHaveBeenCalled();
   });
 });

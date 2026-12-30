@@ -63,7 +63,7 @@ atlas-object-dialog.atlas-storage-dialog(icon="box" title="Перенос вещ
           small {{ col.view.total }}/{{ col.view.storage.capacity }}
         .rows(:key="col.view.storage.id")
           item-cell-content.tile(v-for="i in col.view.items" :key="i.id" as="button" type="button" draggable="false"
-            :disabled="disabled" :data-row="i.id" :name="i.name" :quantity="i.quantity" :icon="i.icon" :code="i.item_code"
+            :disabled="disabled" :data-row="i.id" :name="i.name" :description="i.description" :quantity="i.quantity" :icon="i.icon" :code="i.item_code"
             :aria-label="i.name + ', ' + i.quantity + ' шт. ' + (col.bag ? 'На склад' : 'В рюкзак')"
             :class="{ lifting: drag?.moving && drag.item.id === i.id }" @dragstart.prevent
             @pointerdown="start($event, col.bag, i)" @pointermove="move" @pointerup="end" @pointercancel="cancel" @lostpointercapture="cancel"

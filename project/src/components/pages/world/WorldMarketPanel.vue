@@ -72,7 +72,7 @@ world-panel.market-panel(aria-label="Городской рынок")
       app-popover(v-for="item in rows" :key="`${direction}:${item.inventoryId}`" trigger="manual" placement="bottom" :show="selected === item.inventoryId" width="19rem" @clickoutside="selected = null" @keydown.esc="selected = null")
         template(#trigger)
           item-cell-content.market-tile(
-            as="button" :name="item.name" :code="item.item_code" :icon="item.icon" :quantity="item.quantity"
+            as="button" :name="item.name" :description="item.description" :code="item.item_code" :icon="item.icon" :quantity="item.quantity"
             type="button" :class="{ selected: selected === item.inventoryId }"
             :aria-expanded="selected === item.inventoryId" @click="select(item)"
           )

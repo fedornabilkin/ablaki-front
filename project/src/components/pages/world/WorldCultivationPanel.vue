@@ -169,7 +169,7 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
       template(v-else-if="state.owner || state.shared")
         world-slot-grid.crop-tiles(label="Культуры для посадки")
           item-cell-content.crop-tile(
-            as="button" :name="entry.name" :code="entry.item_code" icon="seedling"
+            as="button" :name="entry.name" :description="entry.description" :code="entry.item_code" icon="seedling"
             :quantity="entry.seed_quantity" count-label="Семян для посева" v-for="entry in crops"
             :key="entry.id" type="button" :class="{ selected: selected === entry.id }"
             :aria-pressed="selected === entry.id" :disabled="locked" :draggable="!locked"

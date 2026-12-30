@@ -1,3 +1,4 @@
+import { descriptionField } from '@/entities/craft/itemDescription';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
@@ -6,7 +7,7 @@ import { parseEmployment, parseMining } from './worldMining';
 import { checkDirectReceipt } from './worldCommandReceipt';
 import { checkWorkReceipt } from './worldWorkReceipt';
 
-export interface SimpleNode { id: number; parent_id: number | null; name: string; hierarchy_level: number; node_type: string; building_kind: string | null; owner_user_id: number | null; status: string; revision: number }
+export interface SimpleNode { description?: string; id: number; parent_id: number | null; name: string; hierarchy_level: number; node_type: string; building_kind: string | null; owner_user_id: number | null; status: string; revision: number }
 export interface BuildResult { finished_at: number; participants: { user_id: number; name: string; owner: boolean; seconds: number; paid_cr: string }[]; labor_budget_cr: string; paid_cr: string; released_cr: string; object_price_cr: string; spent_cr: string; material_refund_percent: number }
 export interface Build { result?: BuildResult; id: number; node_id: number; owner_user_id: number; status: string; required_seconds: number; worked_seconds: number; labor_budget: string; parent_id?: number; can_reduce_budget?: boolean; minimum_labor_budget?: string; builder_limit?: number | null; job_kind?: string; initial_condition?: number; max_condition?: number; condition?: number; funding_node_id?: number; budget_available?: string; world_time_rate?: number; server_time?: number; live_work?: { accounted_at: number; last_seen_at: number }[] }
 export interface Template { map_kind?: string; id: number; name: string; description?: string; build_seconds: number; minimum_labor_budget?: string; material_summary: string; kind?: string; available?: boolean; compatible?: boolean; unavailable_reason?: string; builder_elixir_used?: boolean; world_build_seconds?: number; world_time_rate?: number; economy?: { profile_version: number; price_cr: string; terms_digest: string } }
@@ -18,7 +19,7 @@ const number = (value: unknown): number => {
 const text = (value: unknown): string => { if (typeof value !== 'string') throw new Error('invalid-world-response'); return value; };
 export function node(value: unknown): SimpleNode {
   const row = record(value);
-  return { id: number(row.id), parent_id: row.parent_id === null ? null : number(row.parent_id), name: text(row.name), hierarchy_level: number(row.hierarchy_level),
+  return { ...descriptionField(row.description), id: number(row.id), parent_id: row.parent_id === null ? null : number(row.parent_id), name: text(row.name), hierarchy_level: number(row.hierarchy_level),
     node_type: text(row.node_type), building_kind: row.building_kind === null ? null : text(row.building_kind), owner_user_id: row.owner_user_id === null ? null : number(row.owner_user_id), status: text(row.status), revision: number(row.revision) };
 }
 export function build(value: unknown): Build {
@@ -184,7 +185,7 @@ export async function gatherState(id: number) {
   if (typeof row.gather_available !== 'boolean') throw new Error('invalid-world-response');
   if (row.gather_exhausted !== undefined && typeof row.gather_exhausted !== 'boolean') throw new Error('invalid-world-response');
   if (row.gather_minimum !== undefined && typeof row.gather_minimum !== 'boolean') throw new Error('invalid-world-response');
-  return { gather_can_claim: row.gather_can_claim ?? row.gather_available, gather_reason: row.gather_reason == null ? null : text(row.gather_reason), gather_items: Array.isArray(row.gather_items) ? row.gather_items.map(value => { const item = record(value); return { name: text(item.name), ...(typeof item.code === 'string' ? { code: item.code } : {}), quantity: number(item.quantity), icon: typeof item.icon === 'string' ? item.icon : undefined }; }) : [], gather_available: row.gather_available, gather_available_at: number(row.gather_available_at), server_time: number(row.server_time),
+  return { gather_can_claim: row.gather_can_claim ?? row.gather_available, gather_reason: row.gather_reason == null ? null : text(row.gather_reason), gather_items: Array.isArray(row.gather_items) ? row.gather_items.map(value => { const item = record(value); return { ...descriptionField(item.description), name: text(item.name), ...(typeof item.code === 'string' ? { code: item.code } : {}), quantity: number(item.quantity), icon: typeof item.icon === 'string' ? item.icon : undefined }; }) : [], gather_available: row.gather_available, gather_available_at: number(row.gather_available_at), server_time: number(row.server_time),
     ...(row.gather_remaining === undefined ? {} : { gather_remaining: number(row.gather_remaining) }),
     ...(row.gather_limit === undefined ? {} : { gather_limit: number(row.gather_limit) }),
     ...(row.gather_exhausted === undefined ? {} : { gather_exhausted: row.gather_exhausted }),

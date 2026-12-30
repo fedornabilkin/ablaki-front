@@ -37,9 +37,12 @@ describe('craft view with server state', () => {
       const html = await renderToString(app);
       expect(html).toContain('art-materials');
       expect(html).toContain('Бревно: 4 шт.');
-      expect(html.includes('Категории вещей')).toBe(demoLayout === 2);
+      expect(html).toContain('Категории вещей');
+      expect(html.includes('class="bag-groups"')).toBe(demoLayout === 2);
+      expect(html).toContain('aria-label="Свободные слоты"');
       expect(html.includes('Описание предмета и сундук')).toBe(demoLayout === 3);
-      expect(html.match(/role="listitem"/g)).toHaveLength(1);
+      expect(html.match(/role="listitem"/g)).toHaveLength(20);
+      expect(html.match(/class="empty-slot"/g)).toHaveLength(19);
     }
     expect(inventory.inventory_slots).toEqual([{id: 10, item_id: 1, quantity: 4}]);
   });

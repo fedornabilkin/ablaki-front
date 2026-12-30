@@ -1,3 +1,4 @@
+import { descriptionField } from '@/entities/craft/itemDescription';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
@@ -11,7 +12,7 @@ const boolean = (value: unknown) => typeof value === 'boolean' ? value : invalid
 const list = <T>(value: unknown, parse: (entry: unknown) => T, max = 100): T[] => Array.isArray(value) && value.length <= max ? value.map(parse) : invalid();
 const reasons = (value: unknown) => list(value, entry => text(entry, 1000));
 function artwork(row: Record<string, unknown>) {
-  return row.item_code == null ? {} : { item_code: text(row.item_code, 120) };
+  return { ...descriptionField(row.description), ...(row.item_code == null ? {} : { item_code: text(row.item_code, 120) }) };
 }
 function material(value: unknown) {
   const row = record(value);

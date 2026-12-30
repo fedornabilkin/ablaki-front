@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { itemDescription } from '@/entities/craft/itemDescription';
 import AppPopover from './AppPopover.vue';
 import ItemArt from './ItemArt.vue';
 
@@ -12,6 +13,7 @@ const props = withDefaults(defineProps<{
   lines?: number; infoLabel?: string; hideInfo?: boolean;
 }>(), { as: 'div', lines: 2, countLabel: 'В наличии' });
 const open = ref(false);
+const details = computed(() => itemDescription(props.description));
 watch(() => [props.name, props.code, props.hideInfo], () => { open.value = false; });
 const count = computed(() => props.required === undefined ? '×' + props.quantity : props.quantity + ' / ' + props.required);
 const amount = computed(() => props.required === undefined ? props.countLabel + ': ' + props.quantity + ' шт.' : 'Есть / нужно: ' + count.value);
@@ -34,8 +36,8 @@ const amount = computed(() => props.required === undefined ? props.countLabel + 
         font-awesome-icon(icon="info-circle" aria-hidden="true")
     .item-details
       strong {{ name }}
+      p(v-if="details && details !== name") {{ details }}
       span(v-if="quantity !== undefined") {{ amount }}
-      p(v-if="description && description !== name") {{ description }}
       slot(name="info")
 </template>
 <style scoped>
@@ -51,6 +53,6 @@ const amount = computed(() => props.required === undefined ? props.countLabel + 
 .item-info { position:absolute; top:0; right:0; z-index:1; display:grid; place-items:center; width:2rem; height:2rem; padding:0; border:0; border-radius:50%; font-size:1rem; color:var(--text-muted); background:transparent; cursor:pointer; touch-action:manipulation; }
 .item-info:hover,.item-info[aria-expanded=true] { color:var(--primary); }
 .item-info:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
-.item-details { display:grid; gap:.35rem; font-size:.875rem; overflow-wrap:anywhere; }
+.item-details { display:grid; gap:.35rem; font-size:.875rem; overflow-wrap:anywhere; max-height:50svh; overflow-y:auto; }
 .item-details p,.item-details :slotted(p) { margin:0; }
 </style>

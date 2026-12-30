@@ -364,6 +364,17 @@ describe('complete storage grids', () => {
     expect((await loadStorageContents(1)).items.map(item => item.position)).toEqual([1, 2]);
     expect(get).toHaveBeenCalledTimes(2);
   });
+  it('keeps item descriptions optional and separate from stack identity across pages', async () => {
+    const first = page(1);
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValueOnce({
+      data: {...first, items: [{...first.items[0], description: '  Из бревна получают доски.  '}]},
+    }).mockResolvedValueOnce({data: page(2)});
+    const {items} = await loadStorageContents(1);
+    expect(items[0]).toMatchObject({id: 1, item_id: 1, description: 'Из бревна получают доски.'});
+    expect(items[1]).toMatchObject({id: 2, item_id: 1});
+    expect(items[1].description).toBeUndefined();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
   it('rejects mixed storage revisions instead of displaying stale empty cells', async () => {
     vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ data: page(1) }).mockResolvedValueOnce({ data: page(2, 4) });
     await expect(loadStorageContents(1)).rejects.toThrow('storage-changed');
@@ -394,8 +405,8 @@ describe('workspace tile icons', () => {
     expect(() => parseWorkspace({ ...workspace, recipes: [{ ...workspace.recipes[0], icon: {} }] })).toThrow('invalid-workspace-response');
   });
   it('reads stable artwork codes separately from recipe, material and station IDs', () => {
-    const material = { item_id: 2, item_code: 'classic-ingot', name: 'Слиток', quantity: 3, have: 1, available: false };
-    const station = { item_id: 7, item_code: 'classic-anvil', name: 'Наковальня', is_station: true, candidates: [] };
+    const material = { item_id: 2, item_code: 'classic-ingot', name: 'Слиток', description: 'Для ковки.', quantity: 3, have: 1, available: false };
+    const station = { item_id: 7, item_code: 'classic-anvil', name: 'Наковальня', description: 'Для кузнечных работ.', is_station: true, candidates: [] };
     const data = parseWorkspace({ ...workspace, recipes: [{ ...workspace.recipes[0], item_code: 'classic-pickaxe', materials: [material] }], equipment: [station] });
     expect(data.recipes[0].item_code).toBe('classic-pickaxe');
     expect(data.recipes[0].materials[0]).toMatchObject(material);

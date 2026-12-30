@@ -106,16 +106,54 @@ describe('economy panel load recovery', () => {
 
   it('selects a progressive backpack total locally and confirms it through the shared storage endpoint', async () => {
     mocks.storage.mockResolvedValue({id: 5, kind: 'backpack', capacity: 20, writable: true, options: Array.from({length: 30}, (_, i) => ({code: `backpack-${i + 1}`, slots: i + 1, after: i + 21, price: `${5 * (i + 1) * (i + 2)}.0000`}))});
-    const quote = {quote_id: 'a'.repeat(32), expected_revisions: {}, terms: {capacity_after: 30, slots: 10, price_cr: '550.0000'}, server_time: 1, expires_at: 100};
+    const quote = {quote_id: 'a'.repeat(32), expected_revisions: {}, terms: {storage_id: 5, code: 'backpack-10', capacity_before: 20, capacity_after: 30, slots: 10, price_cr: '550.0000', payer: 'personal_wallet'}, server_time: 1, expires_at: 100};
     mocks.storagePreview.mockResolvedValue(quote); mocks.runner.submit.mockResolvedValue({capacity_after: 30});
     const view = mountView(WorldStorageExpansion, () => ({storage: 5, session: 1, revision: 1, writable: true, command: mocks.runner})); app = view.app; await flushView();
     const input = findView(view.root, n => n.tag === 'input' && n.props['aria-label'] === 'Количество покупаемых слотов')!;
     input.props['onUpdate:value'](10); await flushView(); expect(mocks.storagePreview).not.toHaveBeenCalled();
-    findView(view.root, n => n.tag === 'button' && viewText(n).includes('Рассчитать покупку'))!.props.onClick(); await flushView();
+    const buy = findView(view.root, n => n.tag === 'button' && viewText(n).includes('Купить'))!;
+    buy.props.onClick(); buy.props.onClick(); await flushView();
+    expect(mocks.storagePreview).toHaveBeenCalledTimes(1);
+    expect(mocks.runner.submit).toHaveBeenCalledTimes(1);
     expect(mocks.storagePreview).toHaveBeenCalledWith(5, 'backpack-10');
-    findView(view.root, n => n.tag === 'button' && viewText(n).includes('Оплатить расширение'))!.props.onClick(); await flushView();
     expect(mocks.runner.submit).toHaveBeenCalledWith('/economy/storage/5/expand', {code: 'backpack-10'}, quote);
     expect(viewText(view.root)).toContain('Добавлено постоянных мест: 10.');
+  });
+  it.each([{price_cr:'11.0000'}, {capacity_before:21, capacity_after:22}, {storage_id:9},
+    {slots:2}, {code:'backpack-2'}, {payer:'object_budget'}])('requires a fresh click after a change to %o', async change => {
+    const option = { code:'backpack-1', slots:1, price:'10.0000', after:21 };
+    const state = { id:5, capacity:20, kind:'backpack', options:[option], writable:true };
+    mocks.storage.mockResolvedValueOnce(state).mockResolvedValue({ ...state, capacity:21, options:[{...option, after:22, price:'20.0000'}] });
+    const terms = { storage_id:5, code:option.code, slots:1, capacity_before:20, capacity_after:21, price_cr:option.price, payer:'personal_wallet' };
+    mocks.storagePreview.mockResolvedValueOnce({terms:{...terms,...change}, server_time:1, expires_at:9});
+    const view = mountView(WorldStorageExpansion, () => ({storage:5, session:1, revision:1, writable:true, command:mocks.runner}));
+    app = view.app; await flushView();
+    const click = () => findView(view.root, n => n.tag === 'button' && viewText(n).includes('Купить'))!.props.onClick();
+    click(); await flushView();
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+    expect(viewText(view.root)).toContain('Условия изменились');
+    expect(viewText(view.root)).toContain('21 → 22');
+    mocks.storagePreview.mockResolvedValueOnce({terms:{...terms, capacity_before:21, capacity_after:22, price_cr:'20.0000'},server_time:1,expires_at:9});
+    mocks.runner.submit.mockResolvedValueOnce({});
+    click(); await flushView();
+    expect(mocks.runner.submit).toHaveBeenCalledTimes(1);
+  });
+  it('never submits a late preview after the dialog closes or access is withdrawn', async () => {
+    const option = { code:'backpack-1', slots:1, price:'10.0000', after:21 };
+    mocks.storage.mockResolvedValue({id:5,capacity:20,kind:'backpack',options:[option],writable:true});
+    const props = reactive({active:true, writable:true});
+    const view = mountView(WorldStorageExpansion, () => ({...props,storage:5,session:1,revision:1,command:mocks.runner}));
+    app = view.app; await flushView();
+    for (const field of ['active','writable'] as const) {
+      let finish!: (value: unknown) => void;
+      mocks.storagePreview.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+      findView(view.root, n => n.tag === 'button' && viewText(n).includes('Купить'))!.props.onClick();
+      props[field] = false; await flushView();
+      finish({terms:{storage_id:5,code:option.code,slots:1,capacity_before:20,capacity_after:21,price_cr:option.price,payer:'personal_wallet'}, server_time:1,expires_at:9});
+      await flushView();
+      props[field] = true; await flushView();
+    }
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
   });
   it('discards a late warehouse quote when another session has no access to the building', async () => {
     const props = reactive({ nodeId: 7, session: 1 });
