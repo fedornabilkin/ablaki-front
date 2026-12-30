@@ -150,9 +150,8 @@ def facades(http):
                 assert all(0 <= item[k] - bounds[k] < 5 for k in ('x', 'y'))
                 shown += int('kind' in item)
                 masked += int('kind' not in item)
-            if yard['items']:
-                sites.append((city['id'], '%d,%d' % point(row), len(yard['items'])))
-    print('Coverage pages', len(visited), 'occupied yards', len(sites), 'typed', shown, 'anonymous', masked)
+            sites.append((city['id'], '%d,%d' % point(row), len(yard['items'])))
+    print('Coverage pages', len(visited), 'yards', len(sites), 'occupied', sum(site[2] > 0 for site in sites), 'typed', shown, 'anonymous', masked)
     assert len(sites) >= 2 and shown and masked
     return sites
 
@@ -177,6 +176,10 @@ def check_site(p, board, site):
     assert campaign(p.url)['yard'] == [point]
     objects = p.locator('.landmark[data-node-id^="-"][tabindex="0"]')
     print('Outdoor landmarks expected and rendered', count, objects.count())
+    if not count:
+        assert objects.count() == 0
+        assert p.locator('main.spectator section.card').filter(has_text='Объектов на карте · 0').count()
+        return
     assert 0 < objects.count() <= count
     objects.first.focus()
     p.keyboard.press('Space')
