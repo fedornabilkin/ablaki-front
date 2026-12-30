@@ -46,7 +46,7 @@ const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
 provide(landscapeKey, useLandscapeLoader());
-const props = defineProps<{ spectator?: boolean; publicRevision?: number }>();
+const props = defineProps<{ home?: boolean; spectator?: boolean; publicRevision?: number }>();
 const spectator = !!props.spectator;
 const emit = defineEmits<{ 'public-denied': [id: number]; 'public-open': [id: number] }>();
 const publicNotice = ref('');
@@ -55,7 +55,12 @@ const readScreen = (id: number | null) => spectator
   ? import('@/services/api/publicAtlas').then(api => api.loadPublicAtlas(id, exterior))
   : loadWorldScreen(id, false, true);
 const route = useRoute(), router = useRouter(), auth = useStore();
-const atlasId = computed(() => spectator ? exterior.from(route.query) : route.params.id);
+const atlasId = computed(() => {
+  if (!props.home && !spectator) return route.params.id;
+  const id = exterior.from(route.query);
+  // Old yard links contain a local key, never send it to player navigation.
+  return !spectator && id && id < 0 ? exterior.yard(id)?.parent : id;
+});
 // Only the original, still loaded tile can supply details and actions to the card.
 const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode; path?: MapPoint[] }>();
 const {
@@ -493,7 +498,7 @@ const removeAfter = router.afterEach?.((to, from, failure) => {
 });
 function encodeFromRoute() { const view = decodeCamera(route.query?.camera); return view && encodeCamera(view); }
 function address(id: number, camera?: string) {
-  if (spectator) return { path: '/', query: exterior.query(id, route.query, camera), hash: route.hash };
+  if (props.home || spectator) return { path: '/', query: exterior.query(id, route.query, camera), hash: route.hash };
   const query = { ...route.query };
   delete query.edge;
   if (camera) query.camera = camera;
@@ -534,7 +539,8 @@ function rememberCamera() {
     if (route.fullPath === expected) return;
     ownAddress = expected;
     try {
-      if (atlasId.value && Number(atlasId.value) !== id) await router.push(to);
+      // Canonicalising a legacy yard must not trap Back on its old address.
+      if (atlasId.value && Number(atlasId.value) !== id && !exterior.yard(Number(atlasId.value))) await router.push(to);
       else await router.replace(to);
     } finally { if (ownAddress === expected) ownAddress = ''; }
   }, 260);
@@ -569,7 +575,7 @@ async function load(refresh = false) {
   const deny = () => {
     if (turn === request || (source && (space.value ? geography.value : tiles.value).includes(source))) accessLost();
   };
-  const id = source?.node.id ?? (atlasId.value ? Number(atlasId.value) : null);
+  const id = source?.node.id ?? (atlasId.value == null ? null : Number(atlasId.value));
   if (spectator && node.value) publicNotice.value = '';
   loading.value = true; error.value = '';
   try {
@@ -586,6 +592,13 @@ async function load(refresh = false) {
       if (!match) { error.value = 'Страна недоступна.'; return; }
       await router.replace(address(match.id, encodeFromRoute()));
       return;
+    }
+    if (props.home && !spectator && !refresh && route.query.yard && page.navigation?.node.type === 'SETTLEMENT') {
+      const matches = page.map?.items.filter(n => campsite(n) && n.coordinates.x + ',' + n.coordinates.y === route.query.yard);
+      if (matches?.length === 1) {
+        await router.replace(address(matches[0].id, encodeFromRoute()));
+        return;
+      }
     }
     const first = id === null && page.camps?.[0];
     if (first && page.navigation?.node.id !== first.id) {
@@ -609,7 +622,7 @@ async function load(refresh = false) {
     if (returning) select(returning);
     else if (resume?.selection && active.value) mark.value = restoreSelection(active.value, resume.selection, ownProject);
     await nextTick();
-    if (spectator && turn === request && route.hash === '#atlas' && !refresh) container.value?.scrollIntoView?.({ block: 'start' });
+    if ((props.home || spectator) && turn === request && route.hash === '#atlas' && !refresh) container.value?.scrollIntoView?.({ block: 'start' });
     if (turn === request) board.value?.frameAt(arrival?.pivot, arrival || requestedEdge ? undefined : resume?.camera ?? decodeCamera(route.query?.camera));
   } catch (reason) {
     if (accessDenied(reason)) {
@@ -635,7 +648,8 @@ watch(() => auth.state.auth.revision, () => {
   anchor.value = null;
   reset();
   clear();
-  void load();
+  // The home page remounts with a new transport on login or logout.
+  if (!props.home) void load();
 }, { flush: 'sync' });
 watch(() => route.fullPath, path => {
   if (ownAddress && path === ownAddress) { ownAddress = ''; return; }
@@ -775,14 +789,16 @@ watch([active, gap, subdivision], () => { closeTools(); people.value = false; })
 </script>
 
 <template lang="pug">
-main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
+section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atlas': home }" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
   p(v-if="loading && !node" role="status" aria-label="Загрузка карты")
     font-awesome-icon(icon="spinner" spin)
   div(v-if="error && !node" :role="spectator ? 'status' : 'alert'")
     p {{ error }}
     button(:disabled="loading" @click="retry") Повторить
     router-link(v-if="spectator && atlasId" :to="{ path: '/', query: publicAtlasQuery(null, route.query) }") Весь мир
+    router-link(v-else-if="home && atlasId" :to="{ path: '/', query: publicAtlasQuery(null, route.query) }") Моя карта
     router-link(v-else-if="!spectator" to="/world") К миру
+  slot(v-if="spectator && error && !node" name="chronicle")
   template(v-if="node && map && map.bounds && screen?.navigation && bounds && sceneMap")
     nav.trail(data-atlas-trail ref="trail" aria-label="Уровни карты")
       span(v-if="!gap && screen.navigation.breadcrumbs.length === 1" aria-current="page") {{ node.label }}
@@ -794,7 +810,9 @@ main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ 
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
         header.toolbar
           .facts
-            span(v-if="spectator && !gap") {{ node.details.exterior ? 'Внешний вид' : 'Внутри · ' + count }}
+            span.occupants(v-if="spectator && !gap" :aria-label="players(count)")
+              font-awesome-icon(icon="users" aria-hidden="true")
+              | {{ count }}
             button.occupants(v-if="!spectator" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
               font-awesome-icon(icon="users" aria-hidden="true")
               | {{ count }}
@@ -898,6 +916,9 @@ main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ 
           p Двигайте карту дальше или отдалите её, чтобы увидеть окрестности.
           button(@click="load()") Вернуться к исходному объекту
         section.card(v-else-if="spectator" aria-live="polite")
+          .kicker
+            font-awesome-icon(:icon="selected ? sceneIcon(selected, objectKind(selected)) : 'map'")
+            | {{ selected ? 'Выбрано на карте' : 'Обзор' }}
           p.warning(v-if="publicNotice" role="status") {{ publicNotice }}
           h2 {{ selected?.label ?? node.label }}
           p(v-if="selected?.details.exterior") {{ canOpen ? 'Внешний вид стоянки' : 'Без доступа внутрь' }}
@@ -960,6 +981,7 @@ main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ 
           atlas-forum(v-if="forumSelected" :key="node.id + ':' + session")
           router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") {{ forumSelected ? 'Все темы форума' : 'Доска объявлений · Форум' }}
           button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
+        slot(v-if="spectator" name="chronicle")
         atlas-chronicle(v-if="owner && !gap && accessible(node)" :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>
@@ -1079,13 +1101,16 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
 .worksite { display: grid; gap: .6rem; min-width: 0; }
 @media (max-width: 640px) { .back-to-map span, .atlas-action span { display:none; } }
-.camp.spectator { display: flex; flex-direction: column; scroll-margin-block-start: var(--site-header-height, 3rem); grid-column: 1 / -1; padding: 0; min-width: 0; max-width: 100%; margin: 0; }
-.spectator .layout { gap: .5rem; }
-.spectator .trail { order: 1; max-width: 100%; margin: 0; }
-.spectator .canvas { display: flex; flex-direction: column; }
-.spectator .viewport { order: -1; }
-.spectator .toolbar { border: 0; border-top: 1px solid var(--border); padding-block: 0; }
-.spectator .objects { top: auto; bottom: 3rem; }
-.spectator .canvas :deep(.pan-map) { height: clamp(12rem, calc(100svh - var(--site-header-height, 3rem) - 8rem), 46rem); }
-.spectator .card h2 { font-size: 1.1rem; }
+/* The breadcrumbs scroll away. Keep the board below the measured header
+   through the compact transition, then allow the rest of the page to scroll. */
+.home-atlas { scroll-margin-block-start: var(--site-header-height, 4rem); }
+.home-atlas .layout { position: sticky; top: var(--site-header-height, 4rem); }
+.home-atlas:has(.layout)::after { content: ''; display: block; height: 9rem; }
+.spectator .occupants { display: inline-flex; gap: .6rem; align-items: center; }
+.home-atlas .canvas :deep(.pan-map) {
+  max-height: calc(100dvh - var(--site-header-height, 4rem) - var(--bottom-bar, 0px) - 5.75rem);
+}
+@media (max-width: 63.99rem) {
+  .home-atlas { --bottom-bar: var(--mobile-nav-height); }
+}
 </style>

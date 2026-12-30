@@ -16,7 +16,7 @@ const guest = computed(() => ['guest', 'error'].includes(store.getters['auth/aut
 const links = computed(() => navigation.filter(link => !link.account || user.value));
 const activeSection = computed(() => activeNavigation(route.path));
 const worldSection = computed(() => route.path === '/world' || route.path.startsWith('/world/'));
-const atlas = computed(() => user.value && (route.path.startsWith('/world/atlas/') || playerTabs.some(tab => tab.to === route.path)));
+const atlas = computed(() => user.value && (route.path === '/' || route.path.startsWith('/world/atlas/') || playerTabs.some(tab => tab.to === route.path)));
 const menuOpen = ref(false);
 const menuToggle = ref<HTMLButtonElement>();
 watch(() => route.fullPath, () => { menuOpen.value = false; });
@@ -34,7 +34,7 @@ const header = ref<HTMLElement>();
 let headerObserver: ResizeObserver | undefined;
 function updateCompact() {
   if (menuOpen.value) return;
-  const trail = atlas.value && document.querySelector('[data-atlas-trail]');
+  const trail = (atlas.value || route.path === '/') && document.querySelector('[data-atlas-trail]');
   if (trail && header.value) {
     // Both edges move by the same amount when the sticky bar changes height.
     const visible = trail.getBoundingClientRect().bottom - header.value.getBoundingClientRect().bottom;

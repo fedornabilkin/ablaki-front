@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { NCard } from 'naive-ui';
 import { useStore } from 'vuex';
 import WorldActivityPanel from './world/WorldActivityPanel.vue';
@@ -13,20 +13,24 @@ import UserList from '@/components/user/UserList.vue';
 const WorldAtlas = defineAsyncComponent(() => import('./world/WorldAtlas.vue'));
 const publicRevision = ref(0);
 const store = useStore();
+const player = computed(() => store.getters['auth/isAuthenticated'] && store.getters['auth/user']?.id);
+const restoring = computed(() => store.getters['auth/isAuthorized'] && store.getters['auth/authStatus'] === 'loading');
 const unavailable = ref(new Set<number>());
 watch(() => store.state.auth.revision, () => unavailable.value.clear());
 const forum = usePageRequest(() => list('forum-theme', 1, { sort: '-last_comment_created_at', 'per-page': 5 }), emptyPage(), [() => store.state.auth.revision]);
 const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-page': 7 }), emptyPage());
 </script>
 <template lang="pug">
+world-atlas(v-if="!restoring" home :key="[player || 'guest', store.state.auth.revision].join(':')" :spectator="!player" :public-revision="publicRevision"
+  @public-denied="unavailable.add($event)" @public-open="unavailable.delete($event)")
+  template(#chronicle)
+    world-activity-panel(v-if="!player" public-feed :unavailable="unavailable" @public-change="publicRevision++" :session="store.state.auth.revision")
 .container.page.home
-  world-atlas(spectator :public-revision="publicRevision" @public-denied="unavailable.add($event)" @public-open="unavailable.delete($event)")
-  .entry
+  .entry(v-if="!player")
     router-link.enter-world(to="/world")
       font-awesome-icon(icon="compass" aria-hidden="true")
       | Войти в мир
   .home-main.stack
-    world-activity-panel(public-feed :unavailable="unavailable" @public-change="publicRevision++" :session="store.state.auth.revision")
     n-card.discussions
       template(#header)
         h2.section-title
