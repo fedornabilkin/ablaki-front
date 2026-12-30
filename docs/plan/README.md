@@ -1,5 +1,7 @@
 # Планы frontend
 
+30 декабря 2026 на test опубликована [гостевая карта мира](2026-12-30-public-world-map.md). До решения о production остаётся проверка D4 для возврата на 320 px.
+
 На 2 декабря 2026 в работе шесть планов. Прикладная версия production — [frontend `50dd8c9`](https://github.com/fedornabilkin/ablaki-front/actions/runs/46869071777). [Архив](done/)
 
 | План | Следующий результат |
