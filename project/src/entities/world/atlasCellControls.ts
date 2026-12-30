@@ -64,9 +64,9 @@ export function cellControls(options: ReturnType<typeof cellCapabilities>, state
       }
     }
   }
-  if (state.openObject) tools.push({ code: 'open', label: 'Приблизить объект', icon: 'search' });
+  if (state.openObject) tools.push({ code: 'open', label: 'Открыть карту объекта', icon: 'magnifying-glass-plus' });
   else if (state.zoom && survey?.canEnter) {
-    tools.push({ code: 'zoom', label: 'Приблизить участок', icon: 'search', disabled: state.locked || survey.busy });
+    tools.push({ code: 'zoom', label: 'Открыть карту участка', icon: 'magnifying-glass-plus', disabled: state.locked || survey.busy });
   }
   tools.push({ code: 'clear', label: 'Снять выбор', icon: 'times' });
   return tools;
