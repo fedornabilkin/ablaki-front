@@ -1,21 +1,25 @@
-# Бюджет, склад и рюкзак. Проверка перед выпуском 30 декабря 2026
+# Бюджет, склад и рюкзак. Выпуск 30 декабря 2026
 
-**На test опубликован интерфейс [85cab5c](https://github.com/fedornabilkin/ablaki-front/actions/runs/52749073238/job/163261785515).** Обновлена [панель переноса](#мобильная-панель-переноса). Сохранены [значки атласа](#значки-атласа), [восстановление платежей и компактный рюкзак](../plan/done/2026-12-30-backpack.md). Дождаться ручной приёмки и отдельного разрешения на production.
+**Выпуск 30 декабря завершён.** В production опубликованы [API 1df1132](https://github.com/fedornabilkin/ablaki/actions/runs/52757734521/job/163290530329) и [интерфейс 31427ff](https://github.com/fedornabilkin/ablaki-front/actions/runs/52758270865/job/163292613011). Доступны [перенос вещей](#мобильная-панель-переноса), [разные значки исследования и перехода](#значки-атласа), [восстановление платежей и компактный рюкзак](../plan/done/2026-12-30-backpack.md).
+
+- [До выпуска](https://github.com/fedornabilkin/ablaki/actions/runs/52755601674/job/163283202434) записали версию и хеш входного файла. [Резерв PostgreSQL 16](https://github.com/fedornabilkin/ablaki/actions/runs/52757331805/job/163288992594) с необходимым WAL проверили через pg_verifybackup и запуск отдельной копии без сети. Сжатый архив остался на сервере. На время восстановления проверяли остаток от 1,5 ГиБ, перед переключением более 2 ГиБ. Непрерывное архивирование WAL выключено. Восстановление на произвольный момент не подтверждено.
+- Сначала обновили API. [Повторная сверка](https://github.com/fedornabilkin/ablaki/actions/runs/52758090379/job/163291564912) подтвердила SHA, работающие PHP, cron, обработчик и WebSocket. Новых миграций нет. Мир не переинициализировали.
+- После переключения клиента [независимая проверка по HTTPS](https://github.com/fedornabilkin/ablaki/actions/runs/52758558316/job/163293174927) подтвердила версию, загрузку страниц и ресурсов атласа, бюджета, склада, рюкзака и архива, сохранность прежнего входного файла и доступность старых модулей атласа и ноды. Получены ответы статистики, гостевой хроники и маршрута WebSocket. На production не входили в игровые аккаунты, не проводили платежей и не перемещали вещи. Интерактивные сценарии ниже проверяли в изоляции.
 
 [Планы и варианты следующего шага](../plan/README.md#что-выбрать-дальше) · [Порядок выпуска](#порядок-выпуска) · [Все различия](#состав-пакета)
 
 ## Какие версии сравнивали
 
-Сверены удалённые ветки, SHA и результаты заданий GitHub Actions. Ссылки в первых двух строках ведут на успешные публикации. Новой диагностики production не проводили. Перед выпуском нужно ещё раз подтвердить фактическую версию, отсутствие ручных изменений и состояние служб.
+Сравнение с предыдущей версией production сохранено для проверки состава и отката. Рабочие версии опубликованы без слияния test в master.
 
 | Состояние | API | Интерфейс |
 | --- | --- | --- |
-| Последняя подтверждённая публикация production | [4ba5b74](https://github.com/fedornabilkin/ablaki/actions/runs/52700312713/job/163097991376) | [566f8c6](https://github.com/fedornabilkin/ablaki-front/actions/runs/52700653636/job/163099286132) |
+| Production до выпуска | [4ba5b74](https://github.com/fedornabilkin/ablaki/actions/runs/52700312713/job/163097991376) | [566f8c6](https://github.com/fedornabilkin/ablaki-front/actions/runs/52700653636/job/163099286132) |
 | Текущий test | [34d44ce](https://github.com/fedornabilkin/ablaki/actions/runs/52736994647/job/163221726301) | [85cab5c](https://github.com/fedornabilkin/ablaki-front/actions/runs/52749073238/job/163261785515) · [расширенные проверки](https://github.com/fedornabilkin/ablaki-front/actions/runs/52749073238/job/163262138171) |
-| Кандидат в production | [1df1132](https://github.com/fedornabilkin/ablaki/commit/1df11327ba03bb9350bbb328ad7abcf474d4bedd) · [CI](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709) | [31427ff](https://github.com/fedornabilkin/ablaki-front/commit/31427ffb99146f69150ab5c386778885dcd59cee) · [CI](https://github.com/fedornabilkin/ablaki-front/actions/runs/52748626059) |
+| Production после выпуска | [1df1132](https://github.com/fedornabilkin/ablaki/commit/1df11327ba03bb9350bbb328ad7abcf474d4bedd) · [CI](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709) | [31427ff](https://github.com/fedornabilkin/ablaki-front/commit/31427ffb99146f69150ab5c386778885dcd59cee) · [CI](https://github.com/fedornabilkin/ablaki-front/actions/runs/52748626059) |
 | Прежняя проверенная основа рюкзака | `1df1132` | [6b549e7](https://github.com/fedornabilkin/ablaki-front/commit/6b549e700990073a3e3e48d0bf9bb200474a786b) · [прежний test f552c7b](https://github.com/fedornabilkin/ablaki-front/actions/runs/52737739568/job/163223550950) |
 
-В `feature/18-storage-panel` над прежней основой находятся [восстановление платежей](https://github.com/fedornabilkin/ablaki-front/commit/df7413510d0482b2573dff2f1df6981e81b0d468), [компоновка](https://github.com/fedornabilkin/ablaki-front/commit/66923c5bf192da8b052f1ce1035cd5d938aec666), [границы подписей](https://github.com/fedornabilkin/ablaki-front/commit/b1f1dff30f371d6e045fe3894834e5074ba2269d), [значки атласа](https://github.com/fedornabilkin/ablaki-front/commit/3ae4b5639b378023ef47a3c99b5dd4de46aabcf7) и [панель переноса](https://github.com/fedornabilkin/ablaki-front/commit/31427ffb99146f69150ab5c386778885dcd59cee). Отдельно подготовлены [пакет test](https://github.com/fedornabilkin/ablaki-front/actions/runs/52748626059/job/163259656599) и [пакет production](https://github.com/fedornabilkin/ablaki-front/actions/runs/52748626059/job/163259656035). Подготовка пакета production не переключала сайт.
+В `31427ff` над прежней основой находятся [восстановление платежей](https://github.com/fedornabilkin/ablaki-front/commit/df7413510d0482b2573dff2f1df6981e81b0d468), [компоновка](https://github.com/fedornabilkin/ablaki-front/commit/66923c5bf192da8b052f1ce1035cd5d938aec666), [границы подписей](https://github.com/fedornabilkin/ablaki-front/commit/b1f1dff30f371d6e045fe3894834e5074ba2269d), [значки атласа](https://github.com/fedornabilkin/ablaki-front/commit/3ae4b5639b378023ef47a3c99b5dd4de46aabcf7) и [панель переноса](https://github.com/fedornabilkin/ablaki-front/commit/31427ffb99146f69150ab5c386778885dcd59cee). Отдельно подготовлены [пакет test](https://github.com/fedornabilkin/ablaki-front/actions/runs/52748626059/job/163259656599) и [пакет production](https://github.com/fedornabilkin/ablaki-front/actions/runs/52748626059/job/163259656035). Подготовка пакета production не переключала сайт.
 
 ## Что проверено
 
@@ -76,7 +80,7 @@
 
 ## Состав пакета
 
-В API из 60 различий с production в пакет входят 26. Исключены 34 отличия, включая механизмы выпуска, защиту записи, перенос дворов, тестовую установку, документацию и проверки. В интерфейсе из 83 отличий входят 80. Все файлы приложения и тестов клиента совпадают с test. Три различия процедур выкладки и документации исключены. Для каждого файла сравнение выполнено по содержимому Git.
+Сравнение с предыдущей версией API в production показало 60 отличий. В выпуск вошли 26. Исключены 34 отличия, включая механизмы выпуска, защиту записи, перенос дворов, тестовую установку, документацию и проверки. В интерфейсе из 83 отличий входят 80. Все файлы приложения и тестов клиента совпадают с test. Три различия процедур выкладки и документации исключены. Для каждого файла сравнение выполнено по содержимому Git.
 
 Не сливать test целиком. В кандидате нет новых страниц прототипов, эксперимента с десятью персонажами и изменений отдельного стенда. В списках ниже A означает добавление, M — изменение, D — отсутствие файла в test относительно production. При выпуске исключённых путей сохраняется содержимое production.
 
