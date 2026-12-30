@@ -164,7 +164,7 @@ describe('new economy command recovery', () => {
     expect(completed).not.toHaveBeenCalled();
     respond({});
     await run.retry();
-    expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(receipt));
+    expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(receipt), path);
     expect(transport.apiClient.post.mock.calls).toEqual(Array(5).fill(first));
     expect(run.pending.value).toBeNull();
   });

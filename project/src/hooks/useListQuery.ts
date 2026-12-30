@@ -11,13 +11,16 @@ export function queryPage(value: unknown): number {
 }
 
 /** URL is the applied state; only the search input keeps a short-lived draft. */
-export function useListQuery(defaultFilters: Record<string, string> = {}, options: { prefix?: string; defaultSort?: string } = {}) {
+export function useListQuery(defaultFilters: Record<string, string> = {}, options: { prefix?: string; defaultSort?: string; local?: boolean } = {}) {
   const route = useRoute();
   const router = useRouter();
   const prefix = options.prefix ? `${options.prefix}_` : '';
   const key = (name: string) => prefix + name;
   const defaultSort = options.defaultSort || '-id';
-  const appliedSearch = computed(() => queryText(route.query[key('q')]));
+  // An embedded list can share the same debounce, filtering and pagination without navigating its host.
+  const localQuery = ref<LocationQueryRaw>({});
+  const currentQuery = computed(() => options.local ? localQuery.value : route.query);
+  const appliedSearch = computed(() => queryText(currentQuery.value[key('q')]));
   const search = ref(appliedSearch.value);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -29,7 +32,7 @@ export function useListQuery(defaultFilters: Record<string, string> = {}, option
   function update(changes: Record<string, string | number | undefined>) {
     if (disposed) return;
     // Merge updates made by multiple controls in the same event before navigating.
-    if (!pending || pendingPath !== route.path) { pending = { ...route.query }; pendingPath = route.path; }
+    if (!pending || pendingPath !== route.path) { pending = { ...currentQuery.value }; pendingPath = route.path; }
     for (const [name, value] of Object.entries(changes)) {
       if (value === undefined || value === '') delete pending[key(name)];
       else pending[key(name)] = String(value);
@@ -39,21 +42,22 @@ export function useListQuery(defaultFilters: Record<string, string> = {}, option
       if (disposed || current !== revision || pendingPath !== route.path || !pending) return;
       const query = pending;
       pending = null;
+      if (options.local) { localQuery.value = query; return; }
       void router.push({ path: route.path, query, hash: route.hash }).catch(() => { /* Navigation cancellation preserves the current URL. */ });
     });
   }
 
   const page = computed({
-    get: () => queryPage(route.query[key('page')]),
+    get: () => queryPage(currentQuery.value[key('page')]),
     set: (value: number) => update({ page: value > 1 && Number.isSafeInteger(value) ? value : undefined }),
   });
-  const filterSignature = computed(() => JSON.stringify(Object.fromEntries(Object.entries(defaultFilters).map(([name, fallback]) => [name, queryText(route.query[key(name)]) || fallback]))));
+  const filterSignature = computed(() => JSON.stringify(Object.fromEntries(Object.entries(defaultFilters).map(([name, fallback]) => [name, queryText(currentQuery.value[key(name)]) || fallback]))));
   const filters = computed<Record<string, string>>({
     get: () => JSON.parse(filterSignature.value),
     set: values => update({ ...Object.fromEntries(Object.keys(defaultFilters).map(name => [name, queryText(values[name]) === defaultFilters[name] ? undefined : queryText(values[name])])), page: undefined }),
   });
   const sort = computed({
-    get: () => queryText(route.query[key('sort')]) || defaultSort,
+    get: () => queryText(currentQuery.value[key('sort')]) || defaultSort,
     set: (value: string) => update({ sort: value === defaultSort ? undefined : queryText(value), page: undefined }),
   });
   const params = computed<Record<string, unknown>>(() => ({
@@ -68,7 +72,7 @@ export function useListQuery(defaultFilters: Record<string, string> = {}, option
     const path = route.path;
     timer = setTimeout(() => { if (path === route.path) update({ q: queryText(value), page: undefined }); }, 350);
   });
-  watch(() => JSON.stringify(['q', 'page', 'sort', ...Object.keys(defaultFilters)].map(name => route.query[key(name)])), () => {
+  watch(() => JSON.stringify(['q', 'page', 'sort', ...Object.keys(defaultFilters)].map(name => currentQuery.value[key(name)])), () => {
     clearTimer(); search.value = appliedSearch.value;
   });
   watch(() => route.path, () => { clearTimer(); pending = null; revision++; search.value = appliedSearch.value; });

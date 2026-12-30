@@ -1,11 +1,14 @@
 import { expect, it, vi } from 'vitest';
-import { h, reactive, ref } from 'vue';
+import { effectScope, h, reactive, ref } from 'vue';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import WorldEconomyPanel from '../src/components/pages/world/WorldEconomyPanel.vue';
 import WorldBudgetGrant from '../src/components/pages/world/WorldBudgetGrant.vue';
 import WorldBudgetCollection from '../src/components/pages/world/WorldBudgetCollection.vue';
 import WorldFinanceReport from '../src/components/pages/world/WorldFinanceReport.vue';
 import { budgetBranch } from '../src/entities/world/budgetTree';
+import AtlasBudgetSummary from '../src/components/pages/world/AtlasBudgetSummary.vue';
+import WorldTransferForm from '../src/components/pages/world/WorldTransferForm.vue';
+import { useListQuery } from '../src/hooks/useListQuery';
 
 const api = vi.hoisted(() => ({ economy: vi.fn(), report: vi.fn(), preview: vi.fn() }));
 const route = reactive({ hash: '#finance-report', query: {} as Record<string, string> });
@@ -113,4 +116,98 @@ it.each(['visitor', 'denied'])('preserves branch totals across report pages and 
     expect(viewText(root)).not.toContain('19.0001');
     expect(api.report).toHaveBeenCalledTimes(2);
   } finally { app.unmount(); }
+});
+
+clientView(AtlasBudgetSummary, 'components/pages/world/AtlasBudgetSummary.vue');
+clientView(WorldTransferForm, 'components/pages/world/WorldTransferForm.vue');
+
+function atlasAccount(available: string) {
+  const tree = { id: 1, name: 'Дом', budget: '12.0000', available, can_receive: false,
+    children: [{ id: 2, name: 'Склад', budget: '0.0000', available: '0.0000', can_receive: true, children: [] }] };
+  const branch = budgetBranch(tree, tree.id, tree);
+  return { node_id: 1, unified: true, branch, others: [], children: branch.children,
+    wallet_ready: true, can_invest: true, can_grant: true,
+    balances: { budget: tree.budget, available, reserved: '2.0000', treasury: '0.0000' } };
+}
+
+it('opens one atlas operation at a time, ignores archive links and discards late private reads', async () => {
+  route.hash = '#finance-report';
+  route.query = { camera: '1,2,3', finance_page: '17' };
+  const command = { busy: ref(false), pending: ref(null), submitTransfer: vi.fn(), submit: vi.fn() };
+  const session = ref(1), paymentRevision = ref(0), writable = ref(true), onBalance = vi.fn();
+  api.economy.mockReset().mockResolvedValueOnce(atlasAccount('10.0000')).mockResolvedValueOnce(atlasAccount('10.0001'));
+  api.report.mockReset().mockResolvedValue({ items: [], flows: [], balances: [], now: 1 });
+  const { root, app } = mountView(WorldEconomyPanel, () => ({ atlas: true, writable: writable.value,
+    session: session.value, nodeId: 1, command, revision: 1, paymentRevision: paymentRevision.value, onBalance }));
+  const button = (label: string) => findView(root, n => n.tag === 'button' && n.props['aria-label'] === label);
+  const input = () => findView(root, n => n.tag === 'input');
+  try {
+    await flushView();
+    expect(input()).toBeUndefined();
+    expect(api.report).not.toHaveBeenCalled();
+    expect(onBalance).toHaveBeenLastCalledWith('10.0000');
+    button('Пополнить')!.props.onClick(); await flushView();
+    expect(input()).toBeDefined();
+    button('Передать')!.props.onClick(); await flushView();
+    expect(viewText(root)).toContain('Склад');
+    expect(viewText(root)).not.toContain('Из личного кошелька');
+    button('Финансовый отчёт')!.props.onClick(); await flushView();
+    expect(api.report).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({ page: 1 }));
+    expect(viewText(root)).not.toContain('Склад');
+    writable.value = false; paymentRevision.value++; await flushView();
+    expect(onBalance).toHaveBeenLastCalledWith('10.0001');
+    expect(viewText(root)).toContain('10.0001');
+    expect(button('Передать')).toBeUndefined();
+    expect(button('Собрать')).toBeUndefined();
+    expect(button('Пополнить')).toBeUndefined();
+    let done!: (value: unknown) => void;
+    api.economy.mockImplementationOnce(() => new Promise(resolve => { done = resolve; }))
+      .mockResolvedValueOnce({ balances: null, wallet_ready: true });
+    button('Обновить счета')!.props.onClick(); await flushView();
+    session.value++; await flushView();
+    done(atlasAccount('11.0000')); await flushView();
+    expect(onBalance).toHaveBeenLastCalledWith(null);
+    expect(button('Финансовый отчёт')).toBeUndefined();
+    expect(viewText(root)).not.toContain('11');
+    expect(command.submitTransfer).not.toHaveBeenCalled();
+    expect(command.submit).not.toHaveBeenCalled();
+    expect(route.query).toEqual({ camera: '1,2,3', finance_page: '17' });
+  } finally { app.unmount(); }
+});
+
+it('only reconciles a pending payment of this budget on explicit request, once', async () => {
+  const command = { busy: ref(false), pending: ref({ path: '/nodes/11/invest' }), retry: vi.fn().mockResolvedValue({}) };
+  const writable = ref(true);
+  api.economy.mockResolvedValueOnce(atlasAccount('0.0000'));
+  const { root, app } = mountView(WorldEconomyPanel, () => ({ atlas: true, writable: writable.value,
+    session: 1, nodeId: 1, command, revision: 1 }));
+  const check = () => findView(root, n => n.tag === 'button' && viewText(n).trim() === 'Проверить результат');
+  try {
+    await flushView();
+    expect(check()).toBeUndefined();
+    command.pending.value = { path: '/nodes/1/map-purchase' }; await flushView();
+    expect(check()).toBeUndefined();
+    writable.value = false;
+    command.pending.value = { path: '/nodes/1/invest' }; await flushView();
+    expect(check()).toBeUndefined();
+    writable.value = true; await flushView();
+    expect(command.retry).not.toHaveBeenCalled();
+    check()!.props.onClick(); check()!.props.onClick(); await flushView();
+    expect(command.retry).toHaveBeenCalledTimes(1);
+  } finally { app.unmount(); }
+});
+
+it('keeps pages and filters local to the budget without replacing the atlas URL', async () => {
+  route.query = { camera: '2,3,1', utm_source: 'game', finance_q: 'outside' };
+  const scope = effectScope();
+  try {
+    const list = scope.run(() => useListQuery({ direction: '' }, { prefix: 'finance', local: true }))!;
+    expect(list.search.value).toBe('');
+    list.page.value = 3; await flushView();
+    expect(list.page.value).toBe(3);
+    list.filters.value = { direction: 'incoming' }; await flushView();
+    expect(list.page.value).toBe(1);
+    expect(list.params.value['filter[direction]']).toBe('incoming');
+    expect(route.query).toEqual({ camera: '2,3,1', utm_source: 'game', finance_q: 'outside' });
+  } finally { scope.stop(); }
 });

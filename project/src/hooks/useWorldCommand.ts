@@ -14,7 +14,7 @@ import { equipmentExpansionInput } from '@/services/api/worldEquipmentExpansion'
 
 interface PendingCommand { path: string; body: Record<string, unknown> & { request_key: string; quote_id?: string; expected_revisions?: Record<string, number> } }
 /** A retry resends the immutable snapshot, never a newly calculated price or key. */
-export function useWorldCommand(session: Ref<number>, owner: Ref<number>, completed: (result: WorldCommandResult) => void) {
+export function useWorldCommand(session: Ref<number>, owner: Ref<number>, completed: (result: WorldCommandResult, path: string) => void) {
   const busy = ref(false), error = ref(''), pending = shallowRef<PendingCommand | null>(null);
   let epoch = 0, disposed = false;
   const key = () => owner.value ? `ablaki.world.pending.${owner.value}` : '';
@@ -114,7 +114,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
       const result = await sendWorldCommand(command.path, command.body);
       if (disposed || current !== epoch) return;
       if (result.request_key !== command.body.request_key) throw new Error('mismatched-command-result');
-      pending.value = null; persist(null); completed(result);
+      pending.value = null; persist(null); completed(result, command.path);
       return result;
     } catch (cause) {
       if (disposed || current !== epoch) return;
