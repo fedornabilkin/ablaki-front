@@ -11,6 +11,8 @@ const page = { items: [], cursor: 5, reset: false, next_cursor: null, stream_ena
 it('only links a positive public destination confirmed by the server', () => {
   expect(api.parseActivity({ ...story, node_id: 7, map_node_id: 7 }).map_node_id).toBe(7);
   expect(api.parseActivity({ ...story, map_node_id: null })).toMatchObject({ node_name: 'Город', node_id: undefined });
+  expect(api.parseActivity({ ...story, node_id: story.world_id, map_node_id: null }))
+    .toMatchObject({ node_name: 'Город', node_id: undefined });
   for (const map_node_id of [undefined, '7', 8, -1, 0, 1.5]) {
     expect(api.parseActivity({ ...story, node_id: 7, map_node_id }).map_node_id).toBeUndefined();
   }
@@ -45,5 +47,24 @@ it('preserves the first fallback deadline across socket errors, suspends in the 
     expect(history).toHaveBeenCalledTimes(3);
   } finally {
     scope.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
+  }
+});
+
+it('never downgrades a missing public feed to an unprojected subscription', async () => {
+  vi.useFakeTimers();
+  const history = vi.spyOn(api, 'activityHistory').mockRejectedValueOnce({ response: { status: 404 } }).mockResolvedValue(page);
+  const sub = vi.spyOn(socket, 'subscribeSocket').mockReturnValue(() => {});
+  const scope = effectScope();
+  try {
+    const feed = scope.run(() => useWorldActivity(ref('chronicle'), ref(null), ref(1), ref(0)))!;
+    await vi.advanceTimersByTimeAsync(90000);
+    expect(history).toHaveBeenCalledTimes(1);
+    expect(sub).not.toHaveBeenCalled();
+    expect(feed.error.value).toContain('Публичная хроника пока недоступна');
+    await feed.reload();
+    expect(sub).toHaveBeenCalledTimes(1);
+    expect(feed.error.value).toBe('');
+  } finally {
+    scope.stop(); vi.restoreAllMocks(); vi.useRealTimers();
   }
 });

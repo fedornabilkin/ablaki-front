@@ -160,7 +160,7 @@ function accessLost(id?: number) {
   anchor.value = null;
   reset();
   clear();
-  error.value = 'Доступ к карте изменился. Откройте её заново.';
+  error.value = spectator ? 'Публичная карта сейчас недоступна.' : 'Доступ к карте изменился. Откройте её заново.';
 }
 const { reconcile, committed } = useAtlasUpdates(
   () => !loading.value && !gap.value && owner.value ? active.value : undefined,
@@ -774,7 +774,7 @@ watch([active, gap, subdivision], () => { closeTools(); people.value = false; })
 main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
   p(v-if="loading && !node" role="status" aria-label="Загрузка карты")
     font-awesome-icon(icon="spinner" spin)
-  div(v-if="error && !node" role="alert")
+  div(v-if="error && !node" :role="spectator ? 'status' : 'alert'")
     p {{ error }}
     button(:disabled="loading" @click="retry") Повторить
     router-link(v-if="spectator && atlasId" to="/") Весь мир

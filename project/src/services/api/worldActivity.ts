@@ -39,9 +39,9 @@ export function parseActivity(value: unknown): Activity {
     'world.character.arrived', 'world.character.departed', 'world.character.activity', 'world.supply.gathered'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
-  // Unmapped public facts still have a story, but no address. Legacy IDs
-  // alone are not an invitation to navigate.
-  const node_id = r.map_node_id === null && r.node_id === undefined ? undefined : integer(r.node_id, 1);
+  // A plain public story carries the world ID for older readers only.
+  // Its public location is absent even when this compatibility ID is set.
+  const node_id = r.map_node_id === null ? undefined : integer(r.node_id, 1);
   const event: Activity = { ...base, node_id, world_id: integer(r.world_id, 1), node_name: text(r.node_name),
     rank: r.rank === undefined ? undefined : integer(r.rank, 1, 4),
     actor: actor ? { id: integer(actor.id, 1), name: text(actor.name) } : null,
@@ -76,7 +76,7 @@ export function parseActivityPage(value: unknown): ActivityPage {
 }
 export async function activityHistory(scope: ActivityScope, node: number | null, signal: AbortSignal, cursor?: string, after?: number) {
   const isPublic = scope === 'chronicle';
-  return parseActivityPage((await readApi(config.makeApiUrl(isPublic ? 'v1/world/chronicle' : 'v1/world/activity'),
+  return parseActivityPage((await readApi(config.makeApiUrl(isPublic ? 'v1/world/atlas/chronicle' : 'v1/world/activity'),
     { signal, params: isPublic ? { cursor, after } : { scope, node_id: node ?? undefined, cursor, after } })).data);
 }
 /** Incremental SSE decoder: handles split UTF-8, CRLF, bounded frames and cancellation. */

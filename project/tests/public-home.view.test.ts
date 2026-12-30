@@ -88,3 +88,19 @@ it('opens the actual home map, keeps a guest transport across login and logout a
     }
   } finally { app.unmount(); }
 });
+
+it('keeps the guest home available when the old backend has no atlas', async () => {
+  const get = vi.fn().mockResolvedValue({ ok: false, status: 404 });
+  vi.stubGlobal('fetch', get);
+  mocks.route = reactive({ path: '/', fullPath: '/', params: {}, query: {} });
+  mocks.auth = reactive({ state: { auth: { revision: 1 } }, getters: {} });
+  mocks.position = reactive({ value: null });
+  const { root, app } = mountView(Main);
+  try {
+    await vi.waitFor(() => expect(viewText(root)).toContain('Публичная карта сейчас недоступна.'));
+    expect(viewText(root)).toContain('Войти в мир');
+    expect(viewText(root)).not.toContain('Доступ к карте изменился');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(mocks.read).not.toHaveBeenCalled();
+  } finally { app.unmount(); }
+});

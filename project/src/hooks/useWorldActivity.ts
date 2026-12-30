@@ -99,8 +99,15 @@ export function useWorldActivity(scope: Ref<ActivityScope>, node: Ref<number | n
         if (revoked) { clearTimeout(timer); timer = undefined; clear(); error.value = 'Доступ к событиям изменился.'; }
         else schedulePoll();
       });
-    } catch {
-      if (current()) { error.value = 'Не удалось загрузить события.'; timer = setTimeout(start, 30000); }
+    } catch (cause) {
+      if (!current()) return;
+      if (guest && (cause as { response?: { status?: number } })?.response?.status === 404) {
+        // Do not retry against the unversioned endpoint on an older release.
+        error.value = 'Публичная хроника пока недоступна.';
+        return;
+      }
+      error.value = 'Не удалось загрузить события.';
+      timer = setTimeout(start, 30000);
     } finally { if (current()) loading.value = false; }
   }
   async function more() {
