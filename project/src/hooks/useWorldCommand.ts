@@ -96,6 +96,13 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
         if (!Number.isSafeInteger(body.inventory_id) || body.inventory_id < 1 || body.inventory_id > 2147483647) return;
       } else if (value.path === '/storage/chest-repair') {
         if (['storage_id', 'container_inventory_id'].some(key => !Number.isSafeInteger(body[key]) || body[key] < 1 || body[key] > 2147483647)) return;
+      } else if (value.path === '/storage/transfer' && body.mode !== undefined) {
+        if (body.mode !== 'stack' && body.mode !== 'all') return;
+        const ids = ['source_storage_id', 'destination_storage_id'];
+        if (body.mode === 'stack') ids.push('inventory_id');
+        if (ids.some(key => !Number.isSafeInteger(body[key]) || body[key] < 1 || body[key] > 2147483647)
+          || body.source_storage_id === body.destination_storage_id
+          || Object.keys(body).some(k => ![...ids, 'mode', 'request_key', 'quote_id', 'expected_revisions'].includes(k))) return;
       } else if (value.path === '/storage/transfer') {
         if (['inventory_id', 'source_storage_id', 'destination_storage_id', 'position', 'quantity'].some(key => !Number.isSafeInteger(body[key]) || body[key] < 1 || body[key] > 2147483647)) return;
         if (body.quantity > 10000 || (body.instance_id !== null && (!Number.isSafeInteger(body.instance_id) || body.instance_id < 1))) return;

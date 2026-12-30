@@ -121,6 +121,9 @@ it.each([
 it('keeps the scene mark but switches card, budget, build and storage controls at a seam and a vacant tile', async () => {
   const { app, board, root, pan, tools } = await mount();
   const storage = () => findView(root, n => n.props['aria-label'] === 'Хранилище объекта');
+  const firstFact = () => findView(root, n => n.props.class === 'facts')!.children.find(n => n.tag === 'button' || n.tag === 'div');
+  expect(firstFact()?.props.class).toBe('occupants');
+  expect(firstFact()?.props['aria-label']).toBe('0 игроков');
   expect(storage()).toBeDefined();
   board().selectMarker(shop);
   await flushView();
@@ -129,6 +132,7 @@ it('keeps the scene mark but switches card, budget, build and storage controls a
   expect(await tools('Предметы')).toBe(true);
   await pan(5);
   expect(storage()).toBeUndefined();
+  expect(firstFact()?.props.class).toBe('occupants');
   expect(board().selectedNode?.id).toBe(shop.id);
   expect(board().selection).toEqual([{ x: 0, y: 0 }]);
   expect(viewText(root)).toContain('Ручей');

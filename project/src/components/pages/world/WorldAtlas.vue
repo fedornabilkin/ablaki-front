@@ -3,7 +3,8 @@ import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/enti
 import { describeAttention } from '@/entities/world/mapSignals';
 import { civicCell, civicPlace, service } from '@/entities/world/civicArt';
 import { budgetSource } from '@/entities/world/budgetSource';
-import { faWarehouse } from '@fortawesome/free-solid-svg-icons';
+import { useAtlasStorage } from '@/hooks/useAtlasStorage';
+import { faWarehouse, faArrowLeft, faArrowRight, faBagShopping, faRightLeft } from '@fortawesome/free-solid-svg-icons';
 import { canViewBudget, nodeFeatures } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
@@ -221,15 +222,11 @@ const command = useWorldCommand(session, owner, (result, path) => {
     if (path.endsWith('/invest')) void auth.dispatch('auth/fetchData').catch(() => undefined);
     return;
   }
-  if (path === '/storage/transfer' && storageOpen.value) {
-    // Update placed items without reopening a selected construction project.
-    if (active.value && result.changed_node_ids.includes(active.value.node.id)) void updateCell(undefined, true);
-    return;
-  }
+  if (result.packed) return;
   // Profession receipts affect the player's available actions, without listing a changed map.
   if (active.value && (!result.changed_node_ids.length || result.changed_node_ids.includes(active.value.node.id))) void updateCell();
 });
-async function updateCell(placedId?: number, keepSelection = false) {
+async function updateCell(placedId?: number) {
   const tile = active.value;
   if (!tile || updating.value) return;
   const point = selection.value[0];
@@ -240,7 +237,7 @@ async function updateCell(placedId?: number, keepSelection = false) {
     // A real child's newly surveyed row can unlock the adjacent plot on its parent.
     if (tile.map.exploration?.survey?.level === 6 && tile.node.parent_id) changed.add(tile.node.parent_id);
     const next = await refreshTile(tile, changed, () => active.value === tile, () => accessLost(tile.node.id));
-    if (keepSelection || !next || key !== placementKey.value || !point) return;
+    if (!next || key !== placementKey.value || !point) return;
     palette.value = undefined;
     preview(false);
     notice.value = 'Карта обновлена';
@@ -309,7 +306,7 @@ const presence = useWorldPresence(computed(() => owner.value ? anchor.value : nu
   computed(() => auth.state.auth.revision), { readOnly: true });
 const location = computed(() => presence.enabled.value ? presence.current.value : null);
 const here = (n: WorldNode) => location.value ? location.value.node_id === n.id : n.is_here;
-const count = computed(() => node.value && (presence.counts.value[node.value.id] ?? node.value.presence_count));
+const count = computed(() => !gap.value && node.value ? presence.counts.value[node.value.id] ?? node.value.presence_count ?? 0 : 0);
 const remote = computed(() => {
   const pos = location.value;
   if (!pos || (!gap.value && pos.node_id === node.value?.id)) return;
@@ -616,13 +613,26 @@ const AtlasChronicle = defineAsyncComponent(() => import('./AtlasChronicle.vue')
 const WorldPresenceUsers = defineAsyncComponent(() => import('./WorldPresenceUsers.vue'));
 const WorldHeroFinances = defineAsyncComponent(() => import('./WorldHeroFinances.vue'));
 const AtlasStorageDialog = defineAsyncComponent(() => import('./AtlasStorageDialog.vue'));
-const storageOpen = ref(false);
 const storageNode = computed(() => {
   const n = node.value;
   return n && owner.value && !gap.value && n.owned_by_me && n.owner?.owned_by_me !== false &&
     nodeFeatures(n, screen.value?.capabilities ?? null).storage ? n.id : undefined;
 });
-watch([storageNode, owner, session], () => { storageOpen.value = false; }, { flush: 'sync' });
+const storage = useAtlasStorage({
+  command,
+  get nodeId() { return storageNode.value; },
+  get scope() { return [owner.value, session.value, storageNode.value, location.value?.node_id, !!location.value?.journey].join(':'); },
+  get selected() {
+    if (!storageNode.value || subdivision.value || !cell.value || location.value?.journey) return;
+    if (isCentre.value) return storageNode.value;
+    if (selected.value?.owned_by_me && selected.value.status === 'active') return selected.value.id;
+  },
+  get revision() { return node.value?.revision; },
+  get writable() { return !!writable.value && !updating.value && !loading.value && !!storageNode.value; },
+});
+const { open: storageOpen, selected: warehouse } = storage;
+const movingDisabled = computed(() => !storage.writable.value || storage.loading.value || storage.locked.value || !!command.pending.value);
+watch(warehouse, positionDock, { flush: 'post' });
 const people = ref(false);
 const menu = ref<HTMLDetailsElement>();
 const trail = ref<HTMLElement>();
@@ -709,22 +719,20 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
         header.toolbar
           .facts
+            button.occupants(type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
+              font-awesome-icon(icon="users" aria-hidden="true")
+              | {{ count }}
             template(v-if="!gap && owner")
               .budget(v-if="canViewBudget(node)")
                 world-hero-finances(:key="[owner, session, node.id].join(':')" :node="node" :owner="owner" :session="session" :revision="node.revision"
                 :atlas-command="command" :payment-revision="budgetRevision" :writable="!!writable && !updating" :disabled="loading")
-              button.occupants(v-if="count !== undefined" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" @click="people = true")
-                font-awesome-icon(icon="users" aria-hidden="true")
-                | {{ count }}
               world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
           template(v-if="storageNode")
             button.storage-trigger(type="button" aria-label="Хранилище объекта" title="Хранилище объекта" aria-haspopup="dialog"
-              :aria-expanded="storageOpen" :disabled="loading || updating" @click="closeTools(); storageOpen = true")
+              :aria-expanded="storageOpen" :disabled="loading || updating || storage.sending.value" @click="closeTools(); storage.show()")
               font-awesome-icon(:icon="faWarehouse" aria-hidden="true")
               span Хранилище
-            atlas-storage-dialog(v-if="storageOpen" :key="[owner, session, storageNode].join(':')" :node-id="storageNode"
-              :label="node.label" :session="session" :revision="node.revision" :command="command" :map="map" :bounds="node.map"
-              :writable="!!writable && !updating" @close="storageOpen = false")
+            atlas-storage-dialog(v-if="storageOpen" :storage="storage")
           template(v-if="!gap && !subdivision")
             button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
               font-awesome-icon(icon="house" aria-hidden="true")
@@ -755,6 +763,15 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .dock(v-if="cell" ref="dock" role="group" aria-label="Действия на карте"
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
+            template(v-if="warehouse")
+              button.bulk(type="button" title="Забрать всё в рюкзак" aria-label="Забрать всё в рюкзак" :disabled="movingDisabled" @click="storage.transfer(false)")
+                font-awesome-icon(:icon="faBagShopping" aria-hidden="true")
+                font-awesome-icon(:icon="faArrowLeft" aria-hidden="true")
+              button.bulk(type="button" title="Выгрузить всё на склад" aria-label="Выгрузить всё на склад" :disabled="movingDisabled" @click="storage.transfer(true)")
+                font-awesome-icon(:icon="faArrowRight" aria-hidden="true")
+                font-awesome-icon(:icon="faWarehouse" aria-hidden="true")
+              button(type="button" title="Перенести предметы" aria-label="Перенести предметы" aria-haspopup="dialog" :disabled="storage.locked.value" @click="storage.show(warehouse.id)")
+                font-awesome-icon(:icon="faRightLeft" aria-hidden="true")
             button(v-for="control in controls" :key="control.code" type="button" :class="{ 'clear-cell': control.code === 'clear' }"
               :title="control.label" :aria-label="control.progress || control.label" :disabled="control.disabled" :aria-expanded="control.expanded"
               :aria-busy="control.code === 'survey' ? !!control.progress : undefined" @click="useControl(control, $event)")
@@ -768,6 +785,8 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             span {{ error }}
             button(:disabled="loading" @click="retry") Повторить
           p.warning(v-if="!gap && issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
+        p.warning(v-if="!storageOpen && (storage.sending.value || storage.receipt.value || storage.error.value)" role="status")
+          | {{ storage.sending.value ? 'Переносим…' : storage.error.value || storage.receipt.value }}
         p.warning(v-if="status" role="status") {{ status }}
       aside
         details.surroundings(ref="menu" @pointerdown.capture="cancelEdge" @keydown.capture="cancelEdge" @toggle="menu?.open && (panel = undefined)")
@@ -810,7 +829,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           p.land-info(v-if="resource && !civicSelected") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
           p(v-if="notice" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
-          button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="command.retry") Проверить предыдущую операцию
+          button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="storage.ownPending.value ? storage.transfer() : command.retry()") Проверить предыдущую операцию
           p(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && (!writable || !node.permissions?.storage || node.details.plot_kind !== 'garden')") Грядка закрыта. Покупка доступна владельцу в огороде с поочерёдным открытием грядок.
           world-garden-panel(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && writable && node.permissions?.storage && node.details.plot_kind === 'garden'" :key="selected.id" existing-only :atlas-bed-id="selected.id" :node-id="node.id" :session="session" :writable="!updating" :command="command")
           atlas-cell-actions(ref="surveyTools" :revision="node.revision" docked v-if="capabilities.showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" :path="path")
@@ -888,7 +907,7 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .trail button:not(:last-child)::after { content: '›'; padding-left: .1rem; }
 .here { color: #78ebc8; font-weight: 700; gap: .45rem; }
 .facts { gap: 1rem; flex: 1; min-width: 0; min-height: 44px; flex-wrap: nowrap; }
-.facts .occupants { color: var(--text-muted); }
+.facts .occupants { color: var(--text-muted); flex:none; min-width:44px; justify-content:flex-start; font-variant-numeric:tabular-nums; }
 .budget { min-width: 0; overflow: auto; font-weight: 700; }
 .budget :deep(.hero-finances-trigger) { padding: 0; min-height: 44px; font-size: 1.05rem; background: none; }
 
@@ -899,6 +918,8 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .dock { position: absolute; left: 0; top: 0; z-index: 2; display: flex; gap: 3px; padding: 3px; background: #080909cf; border-radius: 10px; visibility: hidden; }
 .dock button { width: 44px; min-height: 44px; padding: 0; justify-content: center; background: #101214ed; color: #ffac45; border: 1px solid #ffffff52; box-shadow: 0 1px 6px #0006; touch-action: manipulation; }
 .card .alert-note { color: #ffc574; }
+.dock .bulk { gap:3px; font-size:.94rem; }
+.dock .bulk .fa-arrow-left, .dock .bulk .fa-arrow-right { font-size:.7rem; }
 .dock .clear-cell { color: white; }
 .dock button[aria-expanded=true] { color: #15110c; background: var(--primary); }
 .dock button:focus-visible { outline: 2px solid white; outline-offset: 1px; }

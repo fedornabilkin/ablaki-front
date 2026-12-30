@@ -1,16 +1,17 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { useAtlasStorage } from '../src/hooks/useAtlasStorage';
 import { ref, h, type SetupContext } from 'vue';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 import AtlasStorageDialog from '../src/components/pages/world/AtlasStorageDialog.vue';
-import { atlasStores, matchesTransfer, transferPlaces } from '../src/entities/world/atlasStorage';
-import type { StorageHeader, StorageItem, StorageView } from '../src/services/api/worldStorage';
+import { atlasStores, matchesTransfer } from '../src/entities/world/atlasStorage';
+import type { ReachableHeader as StorageHeader, StorageItem, StorageView } from '../src/services/api/worldStorage';
 
 vi.mock('naive-ui', () => ({
   NPopover: { setup: (_: unknown, { slots }: SetupContext) => () => h('aside', slots.trigger?.()) },
 }));
 const api = vi.hoisted(() => ({ list: vi.fn(), load: vi.fn(), preview: vi.fn() }));
 vi.mock('../src/services/api/worldStorage', () => ({
-  loadStorageList: api.list, loadStorageContents: api.load, previewTransfer: api.preview,
+  loadReachableStores: api.list, loadStorageContents: api.load, previewTransfer: api.preview,
 }));
 vi.mock('../src/services/api/world', () => ({ worldError: () => 'Нет доступа' }));
 vi.mock('../src/components/pages/world/AtlasObjectDialog.vue', () => ({
@@ -19,7 +20,7 @@ vi.mock('../src/components/pages/world/AtlasObjectDialog.vue', () => ({
 clientView(AtlasStorageDialog, 'components/pages/world/AtlasStorageDialog.vue');
 
 const header = (id: number, kind: StorageHeader['kind'], node_id: number | null): StorageHeader =>
-  ({ id, kind, node_id, revision: 3, name: kind, container_inventory_id: null, capacity: 2 });
+  ({ id, mini: false, kind, node_id, revision: 3, name: kind, container_inventory_id: null, capacity: 2 });
 const pack = header(8, 'backpack', null), stock = header(5, 'stockpile', 10);
 const log: StorageItem = { id: 21, item_id: 7, name: 'Бревно', quantity: 3, revision: 2, position: 1,
   instances: [], icon: 'box', inner_storage_id: null };
@@ -27,10 +28,10 @@ const view = (storage: StorageHeader, items: StorageItem[] = []): StorageView =>
   storage, items, writable: true, slots: [], total: items.length, container: null, location: null,
   currentPage: 1, pageSize: 100, pageCount: 1, server_time: 1,
 });
-const input = { inventory_id: 21, quantity: 1, instance_id: null, position: 1, source_storage_id: 8, destination_storage_id: 5 };
+const input = { mode: 'stack', inventory_id: 21, source_storage_id: 8, destination_storage_id: 5 } as const;
 const quote = { quote_id: 'a'.repeat(32), expires_at: 20, server_time: 1,
   expected_revisions: { 'inventory:21': 2, 'storage:8': 3, 'storage:5': 3 },
-  terms: { destination_storage_id: 5, quantity: 1, position: 1, instance_ids: [] } };
+  terms: { ...input, quantity: 3, remaining_quantity: 0 } };
 beforeEach(() => {
   vi.resetAllMocks();
   api.list.mockResolvedValue([pack, stock]);
@@ -38,51 +39,53 @@ beforeEach(() => {
   api.preview.mockResolvedValue(quote);
 });
 
-async function open(pending = ref<any>(null)) {
-  const session = ref(1), writable = ref(true), revision = ref(1);
-  const command = { pending, busy: ref(false), error: ref(''), retry: vi.fn(), submit: vi.fn().mockResolvedValue({}) };
-  const page = mountView(AtlasStorageDialog, () => ({ nodeId: 10, session: session.value,
-    writable: writable.value, revision: revision.value, label: 'Дом', command, map: { node_id: 10 } }));
+async function open(pending = ref<any>(null), quick = false) {
+  const session = ref(1), writable = ref(true), revision = ref(1), selected = ref(10);
+  const command = { pending, busy: ref(false), error: ref(''), retry: vi.fn(), submit: vi.fn().mockResolvedValue({ packed: { quantity: 3, remaining: 0 } }) };
+  let storage!: ReturnType<typeof useAtlasStorage>;
+  const page = mountView({ setup() {
+    storage = useAtlasStorage({ get scope() { return String(session.value); }, get selected() { return selected.value; },
+      get writable() { return writable.value; }, get revision() { return revision.value; }, nodeId: 10, command: command as any });
+    if (!quick) storage.show();
+    return () => storage.open.value ? h(AtlasStorageDialog, { storage }) : h('span');
+  } });
   const by = (label: string) => findView(page.root, n => n.props['aria-label']?.startsWith(label));
-  const form = () => findView(page.root, n => n.tag === 'form');
-  const select = async () => { by('Бревно,')!.props.onClick(); await flushView(); };
-  const send = () => form()!.props.onSubmit({ preventDefault() {} });
+  const send = () => by('Бревно,')!.props.onClick({ detail: 0 });
   await flushView();
-  return { ...page, command, by, select, send, session, writable, revision };
+  return { ...page, command, by, send, session, writable, revision, selected, storage };
 }
 
-it('prefers the object storage and never assumes that the first neighbouring store is this one', () => {
-  const map = header(4, 'placement', 10), other = header(3, 'stockpile', 12);
-  const list = [other, pack, header(1, 'chest', null), header(2, 'recovery', null), map, header(6, 'placement', 12)];
-  expect(atlasStores(list, 10)).toEqual({ pack, stores: [other, map], local: undefined });
-  expect(atlasStores([...list, stock], 10).local).toEqual(stock);
-  expect(() => atlasStores([stock], 10)).toThrow();
+it('only lists stockpiles and requires one backpack', () => {
+  const list = [pack, header(1, 'chest', null), stock, header(2, 'recovery', null), header(6, 'placement', 12)];
+  expect(atlasStores(list)).toEqual({ pack, stores: [stock] });
+  expect(() => atlasStores([stock])).toThrow();
 });
 
-it('offers a compatible stack at capacity, never an overflow slot or a reserved map cell', () => {
-  const full = view(stock, [{ ...log, id: 2, item_id: 8 }, { ...log, id: 3, position: 2 }]);
-  expect(transferPlaces(view(pack, [log]), log, full).map(p => p.position)).toEqual([2]);
-  expect(transferPlaces(view(pack), { ...log, item_id: 9 }, full)).toEqual([]);
-  const map = view(header(6, 'placement', 10));
-  map.slots = [1, 2].map(position => ({ position, available: true, type: '', exposure_class: 'outdoor' }));
-  expect(transferPlaces(view(pack, [log]), log, map)).toEqual([]);
-  const bounds = { width: 2, height: 1, x: -1, y: 0 };
-  const cells = [-1, 0].map(x => ({ x, y: 0, state: 'open' as const }));
-  const context = { bounds, map: { node_id: 10, bounds, cells, items: [], equipment_cells: [{ x: -1, y: 0 }] } };
-  expect(transferPlaces(view(pack, [log]), log, map, context).map(p => p.position)).toEqual([2]);
-});
-
-it('sends one exact row and refreshes both panes only after a receipt', async () => {
+it('moves one whole card and refreshes both panes only after a receipt', async () => {
   const t = await open();
   try {
     expect(api.load).toHaveBeenCalledTimes(2);
-    await t.select();
+    expect(findView(t.root, n => ['form', 'input', 'select'].includes(n.tag))).toBeUndefined();
+    t.by('Бревно,')!.props.onClick({ detail: 1 });
     expect(api.preview).not.toHaveBeenCalled();
     t.send(); t.send(); await flushView();
     expect(api.preview).toHaveBeenCalledExactlyOnceWith(input);
     expect(t.command.submit).toHaveBeenCalledExactlyOnceWith('/storage/transfer', input, quote);
     expect(api.load).toHaveBeenCalledTimes(4);
-    expect(viewText(t.root)).toContain('Бревно ×1');
+    expect(viewText(t.root)).toContain('Перенесено 3 шт.');
+  } finally { t.app.unmount(); }
+});
+
+it.each([true, false])('quick action is one command, no per-item reads, from bag %s', async bag => {
+  const t = await open(ref(null), true);
+  try {
+    const all = { mode: 'all', source_storage_id: bag ? 8 : 5, destination_storage_id: bag ? 5 : 8 };
+    api.preview.mockResolvedValueOnce({ ...quote, terms: { ...all, quantity: 7, remaining_quantity: 4 } });
+    t.command.submit.mockResolvedValueOnce({ packed: { quantity: 7, remaining: 4 } });
+    await Promise.all([t.storage.transfer(bag), t.storage.transfer(bag)]);
+    expect(t.command.submit).toHaveBeenCalledExactlyOnceWith('/storage/transfer', all, expect.anything());
+    expect(t.storage.receipt.value).toContain('Осталось 4 шт.');
+    expect(api.load).not.toHaveBeenCalled();
   } finally { t.app.unmount(); }
 });
 
@@ -90,7 +93,7 @@ it.each(['session', 'disabled', 'restored', 'revision', 'unmount'])('discards a 
   const t = await open();
   let resolve!: (quote: unknown) => void;
   api.preview.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
-  await t.select(); t.send();
+  t.send();
   if (mode === 'session') t.session.value++;
   if (mode === 'disabled' || mode === 'restored') t.writable.value = false;
   if (mode === 'restored') { await flushView(); t.writable.value = true; }
@@ -105,9 +108,9 @@ it('refuses a stale revision and removes all private rows after access denial', 
   const t = await open();
   try {
     api.preview.mockResolvedValueOnce({ ...quote, expected_revisions: { ...quote.expected_revisions, 'storage:8': 7 } });
-    await t.select(); t.send(); await flushView();
+    t.send(); await flushView();
     expect(t.command.submit).not.toHaveBeenCalled();
-    expect(viewText(t.root)).toContain('Содержимое изменилось');
+    expect(viewText(t.root)).toContain('Содержимое или доступ изменились');
     api.list.mockRejectedValueOnce(new Error());
     t.revision.value++; await flushView();
     expect(viewText(t.root)).not.toContain('Бревно');
@@ -115,22 +118,20 @@ it('refuses a stale revision and removes all private rows after access denial', 
   } finally { t.app.unmount(); }
 });
 
-it('rejects different quote terms, expiry and a different tool instance', () => {
-  const valid = (q: typeof quote) => matchesTransfer(q, input, log, view(pack), view(stock));
+it('rejects different terms, totals or row identity and accepts partial capacity', () => {
+  const valid = (q: typeof quote) => matchesTransfer(q, input, pack, stock, log);
   expect(valid(quote)).toBe(true);
-  for (const change of [{ position: 2 }, { quantity: 3 }, { destination_storage_id: 6 }]) {
+  for (const change of [{ inventory_id: 2 }, { quantity: 2 }, { destination_storage_id: 6 }, { remaining_quantity: -1 }, { mode: 'all' }]) {
     expect(valid({ ...quote, terms: { ...quote.terms, ...change } })).toBe(false);
   }
   expect(valid({ ...quote, expires_at: 1 })).toBe(false);
-  const tool = { ...log, instances: [1, 2].map(id => ({ id, durability: 5, max_durability: 10, exposure_class: 'carried' as const })) };
-  expect(matchesTransfer({ ...quote, terms: { ...quote.terms, instance_ids: [2] } },
-    { ...input, instance_id: 1 }, tool, view(pack), view(stock))).toBe(false);
+  expect(valid({ ...quote, terms: { ...quote.terms, quantity: 1, remaining_quantity: 2 } })).toBe(true);
 });
 
 it.each([5, 6])('only reconciles a transfer for the displayed pair (%i)', async destination => {
   const t = await open(ref({ path: '/storage/transfer', body: { ...input, destination_storage_id: destination } }));
   try {
-    const retry = findView(t.root, n => n.tag === 'button' && viewText(n).includes('Проверить результат'));
+    const retry = findView(t.root, n => n.tag === 'button' && viewText(n).includes('Проверить перенос'));
     expect(!!retry).toBe(destination === 5);
     retry?.props.onClick(); retry?.props.onClick(); await flushView();
     expect(t.command.retry).toHaveBeenCalledTimes(destination === 5 ? 1 : 0);
@@ -139,19 +140,15 @@ it.each([5, 6])('only reconciles a transfer for the displayed pair (%i)', async 
   } finally { t.app.unmount(); }
 });
 
-it('retains the confirmed receipt when the subsequent read fails and retries only the read', async () => {
+it('keeps the receipt when the subsequent read fails without resending', async () => {
   const t = await open();
   try {
     api.load.mockRejectedValueOnce(new Error());
-    await t.select(); t.send(); await flushView();
-    expect(viewText(t.root)).toContain('Бревно ×1');
+    t.send(); await flushView();
+    expect(viewText(t.root)).toContain('Перенесено 3 шт.');
     expect(viewText(t.root)).toContain('Нет доступа');
-    expect(t.by('Количество')).toBeUndefined();
-    t.by('Обновить хранилище')!.props.onClick(); await flushView();
     expect(t.command.submit).toHaveBeenCalledTimes(1);
-    expect(api.preview).toHaveBeenCalledTimes(1);
     expect(t.command.retry).not.toHaveBeenCalled();
-    expect(viewText(t.root)).not.toContain('Нет доступа');
   } finally { t.app.unmount(); }
 });
 
@@ -159,9 +156,40 @@ it('does not open a different store when the selected warehouse disappears', asy
   const t = await open();
   try {
     api.list.mockResolvedValueOnce([pack, header(6, 'stockpile', 10)]);
-    t.by('Обновить хранилище')!.props.onClick(); await flushView();
-    expect(viewText(t.root)).toContain('больше недоступно');
+    t.revision.value++; await flushView();
+    expect(viewText(t.root)).toContain('больше недоступен');
     expect(api.load).toHaveBeenCalledTimes(2);
     expect(t.by('Бревно,')).toBeUndefined();
+  } finally { t.app.unmount(); }
+});
+
+it('ignores a quick preview after map selection changes', async () => {
+  const t = await open(ref(null), true);
+  try {
+    let finish!: (value: unknown) => void;
+    api.preview.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const done = t.storage.transfer(true);
+    t.selected.value = 19;
+    finish({ ...quote, terms: { mode: 'all', source_storage_id: 8, destination_storage_id: 5, quantity: 3, remaining_quantity: 0 } });
+    await done;
+    expect(t.command.submit).not.toHaveBeenCalled();
+    expect(t.storage.selected.value).toBeUndefined();
+  } finally { t.app.unmount(); }
+});
+
+it('cancels a vertical drag and pointercancel, then accepts only a drop in the other column', async () => {
+  const t = await open();
+  try {
+    const tile = t.by('Бревно,')!.props;
+    const target = { getBoundingClientRect: () => ({ left: 100, top: 0, right: 280, bottom: 380 }) };
+    const start = () => tile.onPointerdown({ isPrimary: true, button: 0, pointerId: 7, clientX: 44, clientY: 72,
+      currentTarget: { setPointerCapture() {}, closest: () => ({ querySelector: () => target }) } });
+    const drop = { pointerId: 7, clientX: 180, clientY: 112 };
+    start(); tile.onPointerup({ ...drop, clientX: 45 });
+    start(); tile.onPointermove(drop); tile.onPointercancel(); tile.onPointerup(drop);
+    start(); tile.onPointerup({ ...drop, clientY: 501 });
+    expect(api.preview).not.toHaveBeenCalled();
+    start(); tile.onPointerup(drop); await flushView();
+    expect(t.command.submit).toHaveBeenCalledExactlyOnceWith('/storage/transfer', input, quote);
   } finally { t.app.unmount(); }
 });
