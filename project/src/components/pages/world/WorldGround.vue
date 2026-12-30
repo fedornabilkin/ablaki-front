@@ -56,6 +56,8 @@ function turnPage(next?: number) {
   void load();
 }
 async function act(action?: 'drop' | 'pick', row?: GroundStack, count = 1) {
+  if (runner.busy.value || (row && runner.pending.value)) return;
+  notice.value = '';
   const result = row && action ? await runner.submit(`nodes/${props.nodeId}/ground-${action}`, {
     inventory_id: row.id, revision: row.revision, quantity: count,
   }) : await runner.retry();
