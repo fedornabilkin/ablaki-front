@@ -17,7 +17,8 @@ onScopeDispose(() => { disposed = true; });
 async function repair(retry = false) {
   if (!props.writable || runner.busy.value || !damaged.value || props.node.details.repair_active || project.value) return;
   const id = props.node.id, session = props.session; open.value = !props.embedded;
-  const result = retry ? await runner.retry() : await runner.submit(`objects/${id}/repair`);
+  const result = retry ? await runner.retry() : await runner.submit(`objects/${id}/repair`, props.node.repairMaterials?.length
+    ? { materials:Object.fromEntries(props.node.repairMaterials.map(m=>[m.code,m.quantity])) } : {});
   if (!result || disposed || id !== props.node.id || session !== props.session) return;
   if (result.build) project.value = build(result.build);
   emit('changed');
@@ -25,6 +26,9 @@ async function repair(retry = false) {
 </script>
 <template lang="pug">
 section.world-repair(v-if="damaged && !node.details.repair_active")
+  p(v-if="node.repairMaterials?.length") При запуске спишутся материалы из доступных запасов. Расход не возвращается.
+  ul(v-if="node.repairMaterials?.length")
+    li(v-for="m in node.repairMaterials" :key="m.code") {{ m.name }}
   n-button(:class="{ embedded }" aria-label="Починить" :theme-overrides="worldActionButtonTheme" :disabled="!writable || runner.busy.value || !!runner.pending.value" @click="repair()")
     template(#icon)
       span.crossed-hammers

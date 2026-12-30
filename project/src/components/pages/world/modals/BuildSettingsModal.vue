@@ -19,12 +19,20 @@ const router = useRouter(), name = ref(''), budget = ref('0'), topUp = ref(false
 const runner = useSimpleWorldCommand(computed(() => `${props.owner}.${props.project?.id}.build-settings`), computed(() => props.session));
 const blocked = computed(() => runner.busy.value || !!runner.pending.value || !!props.creating);
 const minimum = computed(() => props.draft?.minimumBudget ?? props.project?.minimum_labor_budget ?? '0');
+const savedOffer = ref(''), hired=ref(false);
+function hire(enabled:boolean) {
+  hired.value=enabled;
+  if (!enabled) {
+    if (Number(budget.value)>0) savedOffer.value=budget.value;
+    budget.value='0';
+  } else budget.value=savedOffer.value || (Number(minimum.value)>0 ? minimum.value : '2');
+}
 const normalizedBudget = computed(() => budget.value.trim() || '0');
 const helpers = computed(() => /^(0|[1-9]\d*)(\.\d{1,4})?$/.test(normalizedBudget.value) ? String(creditUnits(normalizedBudget.value) / 20000n) : '0');
 const originalName = ref(''), initialInput = ref('');
 const nameChanged = computed(() => name.value !== initialInput.value);
 const nameError = computed(() => props.draft || nameChanged.value ? worldNameError(name.value) : '');
-const valid = computed(() => !nameError.value && /^(0|[1-9]\d{0,10})(\.\d{1,4})?$/.test(normalizedBudget.value) && (Number(normalizedBudget.value) === 0 || Number(normalizedBudget.value) >= Number(minimum.value)) && (props.project?.can_reduce_budget !== false || Number(normalizedBudget.value) >= Number(props.project.labor_budget)));
+const valid = computed(() => (!repairing.value || !hired.value || Number(normalizedBudget.value)>0) && !nameError.value && /^(0|[1-9]\d{0,10})(\.\d{1,4})?$/.test(normalizedBudget.value) && (Number(normalizedBudget.value) === 0 || Number(normalizedBudget.value) >= Number(minimum.value)) && (props.project?.can_reduce_budget !== false || Number(normalizedBudget.value) >= Number(props.project.labor_budget)));
 const available = computed(() => props.draft?.budgetAvailable ?? props.project?.budget_available ?? null);
 const needsTopUp = computed(() => valid.value && available.value !== null && creditUnits(props.draft?.price ?? '0') + creditUnits(normalizedBudget.value) - creditUnits(props.project?.labor_budget ?? '0') > creditUnits(available.value));
 const paymentPrice = computed(() => {
@@ -39,6 +47,8 @@ watch([() => props.show, () => props.project?.id], ([show]) => {
   initialInput.value = props.project ? editableWorldName(props.name, props.project.node_id) : '';
   name.value = initialInput.value;
   budget.value = props.project?.labor_budget ?? minimum.value;
+  savedOffer.value = '';
+  hired.value=Number(budget.value)>0;
   topUp.value = false;
 }, { immediate: true });
 async function save(retry = false) {
@@ -68,17 +78,19 @@ component(:is="inline ? 'section' : AppDialog" v-if="!inline || show" icon="hamm
   .build-settings-layout
     .build-settings-form
       .build-mobile-help
-        world-help-hint(label="Как настроить строительство")
+        world-help-hint(:label="repairing ? 'Как нанять для ремонта' : 'Как настроить строительство'")
           p Бюджет нужен для найма. Владелец работает бесплатно; для самостоятельной стройки укажите 0.
           p(v-if="Number(minimum) > 0") Для найма от #[world-credits(:value="minimum")]. Помощников: {{ helpers }} (2 кредита на место).
           p Оплата распределяется пропорционально вкладу. Неиспользованный бюджет освобождается.
-          p При отмене возвращается 70% материалов, цена объекта не возвращается.
+          p(v-if="repairing") Помощники получают оплату за свой вклад после завершения ремонта. После их участия отменить ремонт нельзя.
+          p(v-else) При отмене возвращается 70% материалов, цена объекта не возвращается.
       .build-settings-fields
         label Название
           n-input(v-model:value="name" :placeholder="draft ? props.name + ' №…' : props.name" :status="nameError ? 'error' : undefined" :disabled="blocked" :input-props="{ 'aria-label': 'Название объекта' }")
           small.build-name-hint(v-if="nameError" role="alert") {{ nameError }}
           small.build-name-hint(v-else) До 24 символов. Пустое поле — название по шаблону с номером объекта.
-        label {{ repairing ? 'Бюджет ремонта, кредиты' : 'Бюджет строительства, кредиты' }}
+        n-checkbox(v-if="repairing" :checked="hired" :disabled="blocked || project?.can_reduce_budget === false" @update:checked="hire") Нанять для ремонта
+        label(v-if="!repairing || hired") {{ repairing ? 'Бюджет ремонта, кредиты' : 'Бюджет строительства, кредиты' }}
           world-credit-input.build-budget-input(v-model:value="budget" exact :disabled="blocked" :input-props="{ type: 'number', min: '0', step: '0.0001', inputmode: 'decimal', 'aria-label': repairing ? 'Бюджет ремонта' : 'Бюджет строительства' }")
       p(v-if="project?.can_reduce_budget === false") Помощники уже приняли работу. Их оплату можно увеличить.
       .build-money-summary
@@ -91,7 +103,12 @@ component(:is="inline ? 'section' : AppDialog" v-if="!inline || show" icon="hamm
       n-alert(closable v-if="runner.error.value" type="error") {{ runner.error.value }}
       n-button(:theme-overrides="worldActionButtonTheme" v-if="creationPending || runner.pending.value" :disabled="blocked" @click="save(true)") Повторить запрос
       n-button(:theme-overrides="worldActionButtonTheme" v-else type="primary" :disabled="blocked || !valid || (!project && !draft) || (needsTopUp && !topUp) || (draft && available === null && Number(paymentPrice) > 0)" :loading="runner.busy.value || creating" @click="save()") Сохранить
-    aside.build-instructions(aria-label="Условия строительства")
+    aside.build-instructions(v-if="repairing" aria-label="Условия ремонта")
+      h3 Ремонт
+      p Владелец может работать самостоятельно или нанять помощников за счёт бюджета объекта.
+      p Выплата за фактическую работу поступит после завершения ремонта. Неиспользованный резерв вернётся в бюджет.
+      p Если помощники уже работали, отменить ремонт нельзя. Потраченные материалы не возвращаются.
+    aside.build-instructions(v-else aria-label="Условия строительства")
       h3 Как устроена стройка
       p Бюджет позволяет нанять строителей. Владелец работает бесплатно; для самостоятельной стройки укажите 0.
       p(v-if="Number(minimum) > 0") Для найма бюджет от #[world-credits(:value="minimum")]. Одновременно помощников: {{ helpers }} (2 кредита на место).

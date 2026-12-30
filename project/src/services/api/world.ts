@@ -22,6 +22,11 @@ export function parseWorldNode(value: unknown): WorldNode {
   const row = record(value), coordinates = record(row.coordinates), permissions = record(row.permissions);
   if (!nodeTypes.includes(row.type as NodeType) || !['public', 'private'].includes(String(row.visibility))) invalid();
   const details: WorldNode['details'] = {};
+  const data=record(row.details);
+  const repairMaterials=data.repair_cost ? Object.entries(record(data.repair_cost)).map(([code,quantity]) => {
+    if(!/^[a-z][a-z0-9-]{0,99}$/.test(code)) return invalid();
+    return { code, quantity:integer(quantity,1,10000), name:text(record(data.repair_materials)[code],240) };
+  }) : undefined;
   for (const [key, entry] of Object.entries(record(row.details))) {
     if (['map_kind', 'building_kind', 'climate', 'settlement_kind', 'plot_kind', 'resource_kind', 'exposure_class', 'operational_status'].includes(key)) details[key] = entry === null ? null : text(entry, 40);
     else if (key === 'settings_json') details[key] = entry === null ? null : text(entry, 65536);
@@ -48,6 +53,7 @@ export function parseWorldNode(value: unknown): WorldNode {
       return { x: integer(vertex.x, -1000000, 1000000), y: integer(vertex.y, -1000000, 1000000) };
     }, 32), child_count: integer(row.child_count), descendant_count: row.descendant_count === undefined ? integer(row.child_count) : integer(row.descendant_count),
     population_total: row.population_total === undefined ? integer(typeof details.population === 'number' ? details.population : 0) : integer(row.population_total),
+    ...(repairMaterials ? {repairMaterials} : {}),
     owned_by_me: row.owned_by_me === undefined ? boolean(permissions.storage ?? false) : boolean(row.owned_by_me), details,
     permissions: { manage: boolean(permissions.manage), administer: boolean(permissions.administer), storage: permissions.storage === undefined ? false : boolean(permissions.storage) },
     actions: list(row.actions, value => { const action = record(value); return { code: text(action.code, 80), allowed: boolean(action.allowed), reasons: list(action.reasons, value => { const reason = record(value); return { code: text(reason.code, 80), ...(reason.message === undefined ? {} : { message: text(reason.message) }) }; }) }; }) };

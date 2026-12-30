@@ -1110,7 +1110,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             font-awesome-icon(:icon="managingRepair ? 'wrench' : 'hammer'" aria-hidden="true")
             span {{ managingRepair ? 'К ремонту' : 'К строительству' }}
           p(v-else-if="construction && !canManageBuild" role="status") Стройка доступна только для просмотра.
-          world-repair-panel(v-if="build?.stage === 'repair' && !managingRepair && canOpen && focus?.owned_by_me && owner && screen.capabilities?.world_write" embedded :key="focus.id" :node="focus" :owner="owner" :session="session" :writable="!loading" @changed="repairCreated")
+          world-repair-panel(v-if="focus?.status === 'active' && Number(focus.details.max_condition) > Number(focus.details.condition) && !managingRepair && canOpen && focus?.owned_by_me && owner && screen.capabilities?.world_write" embedded :key="focus.id" :node="focus" :owner="owner" :session="session" :writable="!loading" @changed="repairCreated")
           section.worksite(v-if="buildOpen && focus && canManageBuild" tabindex="-1" :aria-label="focus.label")
             world-build-panel(:key="focus.id" embedded :node-id="focus.id" :revision="focus.revision" :session="session" :owner="owner" @changed="buildChanged = true")
               p Здесь сейчас нет доступной стройки.
