@@ -94,3 +94,15 @@ it('refreshes both yards from one city read, including a hidden building and a r
   expect(next.related.get(4)?.map?.items.map(item => item.id)).toEqual([a.id]);
   expect(get.mock.calls.map(c => c[0])).toEqual(Array(2).fill('/api/v1/world/atlas?id=4'));
 });
+
+it('upgrades a bookmarked exterior to its real camp on the new server', async () => {
+  const camp = { ...world, id: 22, type: 'PLOT' as const, plot_kind: 'campsite', coordinates: { x: 1, y: 0 } };
+  const keys = new ExteriorAddresses();
+  const old = keys.from({ atlas: '4', yard: '1,0' })!;
+  const get = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...data, items: [camp], exteriors: [] }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ path: [world, city, camp], items: [], cells: [] }) });
+  vi.stubGlobal('fetch', get);
+  expect((await loadPublicAtlas(old, keys)).navigation?.node.id).toBe(22);
+  expect(get.mock.calls.map(c => c[0])).toEqual(['/api/v1/world/atlas?id=4', '/api/v1/world/atlas?id=22']);
+});
