@@ -1,0 +1,31 @@
+import { marketTotal, type MarketItem, type MarketState } from '@/services/api/worldMarket';
+import { creditUnits } from './credits';
+
+export type MarketSide = 'buy' | 'sell';
+export interface MarketChoice { side: MarketSide; item: MarketItem }
+
+/** Scale the server's already rounded lines, never reapply the percentage to a basket. */
+export function marketQuote(state: MarketState, choice: MarketChoice, count: number, wallet?: string) {
+  const { side, item } = choice;
+  if (!state[side].includes(item) || !Number.isSafeInteger(count) ||
+      count < 1 || count > Math.min(item.quantity, state.maximum)) return;
+  const unit = item[side], total = marketTotal(unit, count);
+  const fees = item.fees, buy = side === 'buy';
+  const lines: [string, string][] = !fees ? [] : buy
+    ? [['Товар', item.base], ['Доставка', fees.delivery], ['Городу', fees.city], ['Владельцу рынка', fees.owner]]
+    : [['Выкуп', item.bid], ['Удержание', fees.withholding]];
+  const sum = lines.reduce((s, [, value], i) => s + (!buy && i === 1 ? -1n : 1n) * creditUnits(value), 0n);
+  let blocked = '';
+  if (!fees || sum !== creditUnits(unit)) blocked = 'Нужен новый расчёт рынка.';
+  else if (!(buy ? state.buyRemaining : state.sellRemaining)) blocked = 'На сегодня лимит сделок исчерпан.';
+  else if (buy && state.daily && creditUnits(state.daily.spent) + creditUnits(total) > creditUnits(state.daily.maximum))
+    blocked = 'Сумма выше остатка дневного лимита.';
+  else if (buy && wallet && /^\d+(\.\d{1,4})?$/.test(wallet) && creditUnits(wallet) < creditUnits(total))
+    blocked = 'Не хватает личных кредитов.';
+  else if (!buy && creditUnits(marketTotal(item.bid, count)) > creditUnits(state.reserve))
+    blocked = 'На рынке не хватает средств для выкупа.';
+  return {
+    total, blocked, lines: lines.map(([name, price], i) => ({ name, amount: marketTotal(price, count), deduct: !buy && i === 1 })),
+    input: { direction: side, inventory_id: item.inventoryId, quantity: count, unit_price_cr: unit, profile_version: state.version },
+  };
+}

@@ -39,7 +39,7 @@ const WorldPlacementPalette = defineAsyncComponent(() => import('./WorldPlacemen
 const WorldGardenPanel = defineAsyncComponent(() => import('./WorldGardenPanel.vue'));
 const WorldRepairPanel = defineAsyncComponent(() => import('./WorldRepairPanel.vue'));
 
-const WorldMarketPanel = defineAsyncComponent(() => import('./WorldMarketPanel.vue'));
+const AtlasMarketDialog = defineAsyncComponent(() => import('./AtlasMarketDialog.vue'));
 const WorldKitchenPanel = defineAsyncComponent(() => import('./WorldKitchenPanel.vue'));
 const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
 
@@ -322,6 +322,14 @@ const visibleLocation = computed(() => location.value?.map_path?.length === 0 &&
 const pinLocation = computed(() => visibleLocation.value ?? presence.pendingPin?.value);
 const playerMark = computed(() => pinLocation.value && atlasPosition(tiles.value, pinLocation.value));
 const here = (n: WorldNode) => location.value ? visibleLocation.value?.node_id === n.id : n.is_here;
+// Trade belongs to a reachable market service, independent of who owns the plot.
+const marketNode = computed(() => {
+  const target = selected.value ?? node.value;
+  if (owner.value && !gap.value && screen.value?.capabilities?.storage_v2 && target?.status === 'active' && accessible(target)
+    && target.extensions?.includes('market')) return target;
+});
+const marketOpen = ref(false);
+watch([owner, session, () => marketNode.value?.id], () => { marketOpen.value = false; });
 const count = computed(() => !gap.value && node.value ? presence.counts.value[node.value.id] ?? node.value.presence_count ?? 0 : 0);
 const remote = computed(() => {
   const pos = visibleLocation.value;
@@ -520,7 +528,7 @@ function positionDock() {
   el.style.visibility = p.x < 0 || p.x > p.width || p.y < 0 || p.y > p.height ? 'hidden' : 'visible';
   el.style.transform = 'translate3d(' + Math.round(x - half) + 'px,' + Math.round(y) + 'px,0)';
 }
-watch([board, dock, () => selection.value[0], () => controls.value.length, selected, civicSelected], positionDock, { flush: 'post' });
+watch([board, dock, () => selection.value[0], () => controls.value.length, selected, civicSelected, marketNode], positionDock, { flush: 'post' });
 function rememberCamera() {
   positionDock();
   clearTimeout(pendingAddress);
@@ -824,6 +832,10 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
                 world-hero-finances(:key="[owner, session, node.id].join(':')" :node="node" :owner="owner" :session="session" :revision="node.revision"
                 :atlas-command="budgetCommand" :payment-revision="budgetRevision" :writable="!!writable && !updating" :disabled="loading")
               world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
+          button.storage-trigger(v-if="marketNode && !cell" type="button" aria-label="Открыть рынок" title="Открыть рынок" aria-haspopup="dialog"
+            :disabled="loading || locked" @click="closeTools(); marketOpen = true")
+            font-awesome-icon(icon="store" aria-hidden="true")
+            span Рынок
           template(v-if="storageNode")
             button.storage-trigger(type="button" aria-label="Хранилище объекта" title="Хранилище объекта" aria-haspopup="dialog"
               :aria-expanded="storageOpen" :disabled="loading || updating || storage.sending.value" @click="closeTools(); storage.show()")
@@ -832,6 +844,9 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             atlas-storage-dialog(v-if="storageOpen" :storage="storage")
           button.info-trigger(ref="info" type="button" aria-label="Сведения о карте" :title="title" aria-controls="atlas-info" :aria-expanded="!!panel" @click="panel ? closeTools() : togglePanel('info')")
             font-awesome-icon(:icon="faCircleInfo" aria-hidden="true")
+        atlas-market-dialog(v-if="marketOpen && marketNode" :key="[owner, session, marketNode.id].join(':')" :owner="owner" :session="session"
+          :node-id="marketNode.id" :wallet="String(auth.getters['auth/credits'] ?? '')" :position="location?.revision"
+          :is-here="!!here(marketNode) && !location?.journey" :writable="!!screen.capabilities?.world_write && !locked && !loading" @close="marketOpen = false")
         .objects#atlas-info(v-if="panel" role="region" aria-label="Сведения о карте")
           strong {{ title }}
           button.away(v-if="remote?.id" type="button" :disabled="loading" :aria-label="remote.label + '. Показать на карте'" @click="visit(remote.id); closeTools()")
@@ -868,6 +883,9 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           .dock(v-if="!spectator && cell" ref="dock" role="group" aria-label="Действия на карте"
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
+            button(v-if="marketNode" type="button" title="Открыть рынок" aria-label="Открыть рынок" aria-haspopup="dialog"
+              :disabled="loading || locked" @click="closeTools(); marketOpen = true")
+              font-awesome-icon(icon="store" aria-hidden="true")
             template(v-if="warehouse")
               button.bulk(type="button" title="Забрать всё в рюкзак" aria-label="Забрать всё в рюкзак" :disabled="movingDisabled" @click="storage.transfer(false)")
                 font-awesome-icon(:icon="faBagShopping" aria-hidden="true")
@@ -979,7 +997,6 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
               font-awesome-icon(icon="map")
               span Вернуться к карте
           template(v-if="civicSelected && owner && !gap")
-            world-market-panel(v-if="civicSelected === 'market'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :is-here="here(node)" :session="session" @changed="load(true)")
             world-kitchen-panel(v-if="civicSelected === 'kitchen'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :session="session" @changed="load(true)")
             router-link(v-if="civicSelected === 'workshop' && screen.capabilities.storage_v2" :to="'/world/workspace/' + node.id") Открыть мастерскую
           atlas-forum(v-if="forumSelected" :key="node.id + ':' + session")

@@ -1,3 +1,4 @@
+import { announceInventoryChange } from '../inventorySignals';
 import { beginWorldPayment } from '../balanceSignals';
 import { descriptionField } from '@/entities/craft/itemDescription';
 import type { MapPoint } from '@/entities/world/coordinates';
@@ -162,6 +163,7 @@ export async function command(path: string, body: Record<string, unknown>, key: 
   checkWorkCommand(path, body, result);
   checkDirectReceipt(path, body, result);
   confirmed(result);
+  if (path.startsWith('markets/')) announceInventoryChange();
   return result;
 }
 export async function startState() {
