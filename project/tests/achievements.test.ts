@@ -3,6 +3,7 @@ import { effectScope, nextTick } from 'vue';
 import { parseAchievements } from '@/services/api/achievements';
 import { useAchievements } from '@/hooks/useAchievements';
 import { parseNotification } from '@/services/api/notificationCenter';
+import { breadcrumbs } from '@/services/breadcrumbs';
 import { readApi } from '@/services/httpClient';
 
 vi.mock('@/services/httpClient', () => ({ readApi: vi.fn() }));
@@ -55,4 +56,10 @@ it('uses an exact-login lookup for legacy walls without a private catalogue requ
   expect(read.mock.calls[0][0]).toMatch(/referral\/wall$/);
   expect(read.mock.calls[0][1]?.params).toEqual({name:'Anna',lookup:'login',achievements_page:1});
   scope.stop();
+});
+
+it('labels both public achievement wall routes as profiles, without matching unknown URLs', () => {
+  const params = { login: 'Анна' };
+  expect(breadcrumbs('/u/Анна', params)).toEqual(breadcrumbs('/wall/Анна', params));
+  expect(breadcrumbs('/u/extra/path').at(-1)?.title).toBe('Страница не найдена');
 });
