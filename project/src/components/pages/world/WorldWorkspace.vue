@@ -26,7 +26,7 @@ import { useCampsiteCraft } from '@/hooks/useCampsiteCraft';
 import { loadWorkspace, previewWorkspace, type WorkspaceInput } from '@/services/api/worldWorkspace';
 import type { DemoLayout } from '@/entities/world/demoScreens';
 const route = useRoute(), router = useRouter(), auth = useStore();
-const props = withDefaults(defineProps<{ demoLayout?: DemoLayout; embedded?: boolean; contextNodeId?: number; active?: boolean; revision?: number; command?: WorldCommandRunner }>(), { embedded: false, active: true });
+const props = withDefaults(defineProps<{ demoLayout?: DemoLayout; tradeGrid?: boolean; embedded?: boolean; contextNodeId?: number; active?: boolean; revision?: number; command?: WorldCommandRunner }>(), { embedded: false, active: true });
 const emit = defineEmits<{ changed: [] }>();
 const actionTheme = computed(() => route.path.startsWith('/world/') ? worldActionButtonTheme : undefined);
 const nodeId = computed(() => props.contextNodeId ?? Number(route.params.id ?? route.query.node));
@@ -38,6 +38,7 @@ const recipe = ref<number | null>(null), quantity = ref<number | null>(1), sourc
 const search = ref('');
 const category = ref('all'), availability = ref('all');
 const categoryIcons: Record<string, string> = { 'Деревообработка': 'tree', 'Ткачество': 'shirt', 'Каменное дело': 'mountain', 'Кузнечное дело': 'hammer', 'Алхимия': 'flask', 'Огород': 'seedling' };
+const showTrades = computed(() => props.tradeGrid || props.demoLayout === 2);
 const categories = computed(() => [{value: 'all', label: 'Все группы', icon: 'cubes'}, ...[...new Set(state.value?.recipes.map(r => r.category ?? 'Прочее') ?? [])].map(name => ({value: name, label: name, icon: categoryIcons[name] || state.value?.recipes.find(r => (r.category ?? 'Прочее') === name)?.icon || 'cube'}))]);
 const lastResult = ref<CraftResult | null>(null);
 const useObjectBudget = ref(false);
@@ -89,7 +90,7 @@ async function load(selected?: number) {
   finally { if (generation === current && !disposed) { loading.value = false; if (!error.value) schedulePreview(); } }
 }
 function materialRecipe(item: number) { return selectedRecipe.value?.materials?.find(material => material.item_id === item)?.recipe_id ?? null; }
-function recipeLink(value: number) { return { path: route.path, query: { ...route.query, recipe_id: String(value) }, hash: props.embedded ? '#craft' : route.hash }; }
+function recipeLink(value: number) { return { path: route.path, query: { ...route.query, recipe_id: String(value) }, hash: props.embedded && !props.demoLayout ? '#craft' : route.hash }; }
 function changeRecipe(value: number) { if (busy.value || loading.value) return; void router.push(recipeLink(value)); }
 async function retryPending() {
   const context = nodeId.value, revision = session.value;
@@ -141,12 +142,13 @@ watch([() => props.active, () => props.revision], () => {
 onScopeDispose(() => { disposed = true; generation++; invalidate(); });
 </script>
 <template lang="pug">
-.workspace(:class="[{'workspace-embedded': embedded, container: !embedded}, demoLayout && 'forge forge-' + demoLayout]")
+.workspace(:class="[{'trade-grid': tradeGrid, 'workspace-embedded': embedded, container: !embedded}, demoLayout && 'forge forge-' + demoLayout]")
   world-workspace-hero(v-if="!embedded" :title="state ? `Изготовление: ${state.name}` : 'Изготовление в объекте'" :parent-to="`/world/nodes/${nodeId}`")
     router-link(v-if="!state && craftHref !== route.path" :to="{ path: craftHref, query: route.query }") Изготовление на своей стоянке
   .workspace-navigation(v-if="!embedded")
     world-workspace-nav(:node-id="nodeId" manufacturing)
   n-alert(closable v-if="commandError || error" type="error" role="alert") {{ commandError || error }}
+  router-link(v-if="tradeGrid && error && !state" to="/world/workspace/catalog") Все рецепты
   n-alert(v-if="pending && !busy" type="info" role="status")
     p Предыдущее действие не подтверждено. Проверьте его результат, чтобы продолжить изготовление. Повтор использует тот же запрос и не дублирует результат.
     n-button(:theme-overrides="actionTheme" :loading="busy" @click="retryPending") Проверить предыдущее действие
@@ -157,9 +159,11 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
       router-link(:to="'/world/atlas/' + nodeId")
         font-awesome-icon(icon="tent" aria-hidden="true")
         |  {{ state.name }}
+      router-link.demo-tool(v-if="tradeGrid" :to="{ path:'/world/workspace/catalog', query:{ node:nodeId } }" title="Все рецепты" aria-label="Все рецепты")
+        font-awesome-icon(icon="scroll")
       router-link.demo-tool(:to="{ path:'/world/workspace/map', query:{ node:nodeId } }" title="Карта рецептов" aria-label="Карта рецептов")
         font-awesome-icon(icon="map")
-      router-link.demo-tool(to="/world/workspace/history" title="История" aria-label="История")
+      router-link.demo-tool(:to="{ path:'/world/workspace/history', query:{ node:nodeId } }" title="История" aria-label="История")
         font-awesome-icon(icon="calendar-days")
     .workspace-layout
       world-panel.recipe-catalog(aria-label="Рецепты мастерской")
@@ -167,7 +171,7 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
           label
             font-awesome-icon(icon="search" aria-hidden="true")
             input(v-model="search" type="search" placeholder="Рецепт" aria-label="Поиск рецепта")
-          select(v-if="demoLayout !== 2" v-model="category" aria-label="Ремесло")
+          select(v-if="!showTrades" v-model="category" aria-label="Ремесло")
             option(v-for="group in categories" :key="group.value" :value="group.value") {{ group.label }}
           button.demo-tool(type="button" aria-label="Только доступные" title="Только доступные" :aria-pressed="availability === 'ready'" @click="availability = availability === 'ready' ? 'all' : 'ready'")
             font-awesome-icon(icon="check")
@@ -175,10 +179,10 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
           world-help-hint(label="Как изготовить предмет")
             p Выберите рецепт. Материалы и оборудование подберутся автоматически. Проверьте расход ресурсов и нажмите «Изготовить».
         world-catalog-filters(v-if="!demoLayout" v-model:search="search" v-model:group="category" :ready="availability === 'ready'" @update:ready="availability = $event ? 'ready' : 'all'" :groups="categories" :count="filteredRecipes.length" :total="state.recipes.length")
-        nav.trades(v-if="demoLayout === 2" aria-label="Ремёсла")
+        nav.trades(v-if="showTrades" aria-label="Ремёсла")
           button(v-for="group in categories" :key="group.value" type="button" :aria-pressed="group.value === category" @click="category = group.value")
             font-awesome-icon(:icon="group.icon" aria-hidden="true")
-            | {{ group.label }}
+            | {{ tradeGrid && group.value === 'all' ? 'Все' : group.label }}
         world-catalog-grid.recipe-tiles(label="Рецепты объекта")
           .recipe-tile-wrap.catalog-tile-wrap(v-for="entry in filteredRecipes" :key="entry.id")
             button.recipe-tile.catalog-tile(type="button" :class="{ selected: recipe === entry.id, ready: entry.available && !entry.locked_reasons.length, shortage: !entry.available && !entry.locked_reasons.length, locked: entry.locked_reasons.length }" :aria-pressed="recipe === entry.id" :disabled="busy || loading" @click="changeRecipe(entry.id)")
@@ -337,7 +341,19 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
 .trades { display:flex; gap:.35rem; min-width:0; overflow:auto; scrollbar-width:thin; }
 .trades button { flex:none; min-width:5rem; border-radius:.6rem; display:grid; justify-items:center; align-content:center; text-align:center; gap:.35rem; overflow-wrap:anywhere; hyphens:auto; padding:.35rem .7rem; color:inherit; font-size:.75rem; background:var(--card); border:1px solid var(--thin); min-height:54px; cursor:pointer; }
 .trades button[aria-pressed=true] { border-color:var(--edge); color:var(--ink); background:var(--wash); }
-.forge-2 .recipe-catalog { grid-template-columns:minmax(0,1fr); }
+.forge .recipe-catalog { grid-template-columns:minmax(0,1fr); }
+.trade-grid .trades { scroll-snap-type:x proximity; padding:2px; }
+.trade-grid .trades button { min-height:44px; scroll-snap-align:start; }
+@media(max-width:47.99rem) {
+  .trade-grid .trades button { padding:.28rem .47rem; min-width:3.35rem; gap:.2rem; white-space:nowrap; }
+  .trade-grid .recipe-catalog,.trade-grid .craft-command { padding:.5rem; gap:.38rem; }
+  .trade-grid .recipe-tiles { grid-template-columns:repeat(auto-fill,minmax(min(100%,4.85rem),1fr)); max-height:12.75rem; }
+  .trade-grid .recipe-tiles .recipe-tile { --art-size:2.35rem; padding:.32rem .15rem; gap:.15rem; }
+  .trade-grid .craft-command { --art-size:2.25rem; }
+  .trade-grid .material-tile { padding:.28rem; gap:.15rem; }
+  .trade-grid .craft-command > .n-button { justify-self:stretch; }
+  .trade-grid .quota-details summary { line-height:2rem; }
+}
 .forge-2 .recipe-tiles { display:flex; overflow:auto; scroll-snap-type:x proximity; max-height:none; }
 .forge-2 .recipe-tiles .recipe-tile-wrap { flex:0 0 6rem; scroll-snap-align:start; }
 .forge-3 .craft-command { order:-1; }
@@ -349,6 +365,8 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
 }
 @media(min-width:48rem) {
   .forge .recipe-tiles { max-height:57svh; }
+  .trade-grid .trades { flex-wrap:wrap; }
+  .trade-grid .recipe-tiles { grid-template-columns:repeat(auto-fill,minmax(6.2rem,1fr)); }
   .forge-2 .workspace-layout { grid-template-columns:minmax(0,1fr); }
   .forge-2 .recipe-catalog,.forge-2 .craft-command,.forge-2 .recipe-shortcuts { grid-column:auto; grid-row:auto; }
   .forge-1 .workspace-layout { grid-template-columns:minmax(0,1.65fr) minmax(18rem,1fr); }

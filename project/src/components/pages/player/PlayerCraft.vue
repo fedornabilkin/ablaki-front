@@ -6,7 +6,7 @@ import { workspaceNode } from '@/entities/world/workspaceNavigation';
 import { startState } from '@/services/api/simpleWorld';
 import { worldError } from '@/services/api/world';
 import WorldWorkspace from '../world/WorldWorkspace.vue';
-defineProps<{ demoLayout: DemoLayout }>();
+defineProps<{ demoLayout?: DemoLayout }>();
 const route = useRoute();
 const node = ref<number>(), loading = ref(false), error = ref(''), retry = ref(0);
 const requested = computed(() => route.query.node);
@@ -34,11 +34,12 @@ p(v-else-if="error" role="alert")
   | {{ error }}
   button.demo-tool(type="button" aria-label="Повторить" @click="retry++")
     font-awesome-icon(icon="rotate")
-world-workspace(v-else-if="node" :context-node-id="node" embedded :demo-layout="demoLayout")
+  router-link(to="/world/workspace/catalog") Все рецепты
+world-workspace(v-else-if="node" :context-node-id="node" embedded :demo-layout="demoLayout ?? 1" :trade-grid="!demoLayout")
 section(v-else)
   p Для изготовления нужна своя стоянка.
   router-link(to="/world") Выбрать место
-  router-link(to="/world/workspace/recipes") Рецепты
+  router-link(to="/world/workspace/catalog") Рецепты
 </template>
 <style scoped>
 a,button { margin:.4rem; }

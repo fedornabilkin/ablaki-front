@@ -5,7 +5,7 @@ import { useStore } from 'vuex';
 import { NButton } from 'naive-ui';
 import { faUserPlus } from '@fortawesome/free-solid-svg-icons';
 import { faTelegram } from '@fortawesome/free-brands-svg-icons';
-import { navigation, activeNavigation, playerTabs } from '@/config/navigation';
+import { navigation, activeNavigation, activeMobileTab, playerTabs } from '@/config/navigation';
 import HeaderAccount from './HeaderAccount.vue';
 import DailyRewards from './DailyRewards.vue';
 import OnlineUsers from './OnlineUsers.vue';
@@ -16,7 +16,7 @@ const guest = computed(() => ['guest', 'error'].includes(store.getters['auth/aut
 const links = computed(() => navigation.filter(link => !link.account || user.value));
 const activeSection = computed(() => activeNavigation(route.path));
 const worldSection = computed(() => route.path === '/world' || route.path.startsWith('/world/'));
-const atlas = computed(() => user.value && (route.path === '/world/camp' || route.path.startsWith('/world/atlas/')));
+const atlas = computed(() => user.value && (route.path.startsWith('/world/atlas/') || playerTabs.some(tab => tab.to === route.path)));
 const menuOpen = ref(false);
 const menuToggle = ref<HTMLButtonElement>();
 watch(() => route.fullPath, () => { menuOpen.value = false; });
@@ -62,7 +62,7 @@ header.site-header(ref="header" :class="{ compact, atlas, 'world-section': world
       img.brand-logo(src="/ablakin-fire-logo.png" alt="" width="40" height="40" decoding="async")
       span.brand-name(v-show="!compact") ablakin
     nav.atlas-tabs(v-if="atlas && !menuOpen" aria-label="Разделы игры")
-      router-link(v-for="link in playerTabs" :key="link.to" :to="link.to" :aria-current="link.to === '/world/camp' ? 'page' : undefined")
+      router-link(v-for="link in playerTabs" :key="link.to" :to="link.to" :aria-current="link.to === activeMobileTab(route.path, true) ? 'page' : undefined")
         font-awesome-icon(:icon="link.icon" aria-hidden="true")
         | {{ link.title }}
     .nav-account(@click="menuOpen = false")

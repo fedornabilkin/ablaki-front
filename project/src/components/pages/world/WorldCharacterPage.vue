@@ -69,13 +69,15 @@ watch(selectedStorage, loadItems);
 onScopeDispose(() => {generation++; storageGeneration++; propertyGeneration++;});
 </script>
 <template lang="pug">
-main.container.character-page
+section.container.character-page(aria-label="Сведения о персонаже")
   header.character-hero
     div
       h1
         font-awesome-icon(icon="user" aria-hidden="true")
         |  {{ name }}
     .character-actions
+      router-link.icon-link(to="/world/character" title="Профиль" aria-label="Профиль")
+        font-awesome-icon(icon="user" aria-hidden="true")
       router-link.icon-link(:to="homeHref" title="К стоянке" aria-label="К стоянке")
         font-awesome-icon(icon="tent" aria-hidden="true")
       router-link.icon-link(to="/world" title="Карта мира" aria-label="Карта мира")

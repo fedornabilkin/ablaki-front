@@ -1,6 +1,8 @@
 import { demoPath, layouts, screens } from './entities/world/demoScreens';
 import type { RouteRecordRaw } from 'vue-router';
 import { legacyCraftLocation, workspaceSections } from './entities/world/workspaceNavigation';
+const playerPage = () => import('./components/pages/player/PlayerPage.vue');
+const workshop = () => import('./components/pages/craft/Workshop.vue');
 const gameLobby = () => import('./components/pages/games/GameLobby.vue');
 const history = () => import('./components/pages/user/History.vue');
 const unavailable = () => import('./components/pages/Unavailable.vue');
@@ -55,16 +57,25 @@ export const routes: RouteRecordRaw[] = [
   { path: '/world/atlas/:id/:country?', component: () => import('./components/pages/world/WorldAtlas.vue'), meta: { requiresAuth: true, hideBreadcrumbs: true } },
   ...screens.flatMap(screen => layouts.map(layout => ({
     path: demoPath(screen.id, layout.id),
-    component: () => import('./components/pages/demo/DemoPage.vue'),
+    component: playerPage,
     props: { page: screen.id, layout: layout.id },
     meta: { requiresAuth: true, hideBreadcrumbs: true, workspaceSection: screen.id === 'backpack' ? 'inventory' : undefined },
   }))),
-  { path: '/world/character', component: () => import('./components/pages/world/WorldCharacterPage.vue'), meta: { requiresAuth: true } },
+  { path: '/world/character', component: playerPage, props: { page: 'character' }, meta: { requiresAuth: true, hideBreadcrumbs: true } },
   { path: '/world/nodes/:id', children: casinoRoutes, component: () => import('./components/pages/world/WorldPage.vue'), meta: { requiresAuth: true } },
     { path: '/world/storage/:id', component: () => import('./components/pages/world/WorldStoragePage.vue'), meta: { requiresAuth: true } },
     { path: '/world/equipment/:id/wear', component: () => import('./components/pages/world/WorldEquipmentWearPage.vue'), meta: { requiresAuth: true } },
     { path: '/world/workspace', redirect: to => ({ path: '/world/workspace/recipes', query: to.query, hash: to.hash }), meta: { requiresAuth: true } },
-    ...workspaceSections.map(section => ({ path: `/world/workspace/${section.id}`, component: () => import('./components/pages/craft/Workshop.vue'), meta: { requiresAuth: true, workspaceSection: section.id } })),
+    { path: '/world/workspace/catalog', component: workshop, meta: { requiresAuth: true, workspaceSection: 'recipes' } },
+    ...workspaceSections.map((section): RouteRecordRaw => {
+      const page = section.id === 'inventory' ? 'backpack' : section.id === 'recipes' ? 'craft' : undefined;
+      return {
+        path: `/world/workspace/${section.id}`,
+        component: page ? playerPage : workshop,
+        props: page ? { page } : false,
+        meta: { requiresAuth: true, workspaceSection: section.id, hideBreadcrumbs: !!page },
+      };
+    }),
     { path: '/world/workspace/:id(\\d+)', component: () => import('./components/pages/world/WorldWorkspace.vue'), meta: { requiresAuth: true } },
     { path: '/world/recovery', component: () => import('./components/pages/world/WorldRecovery.vue'), meta: { requiresAuth: true } },
   { path: '/chat/:rest(.*)*', component: unavailable },

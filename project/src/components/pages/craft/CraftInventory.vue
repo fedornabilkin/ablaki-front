@@ -234,6 +234,7 @@ watch(() => props.state, cancel);
 .bag :deep(.item-cell-top svg) { color:var(--ink); font-size:1.35rem; }
 .bag :deep(.item-cell-top strong) { font-size:.75rem; overflow-wrap:anywhere; }
 .bag .inventory-details { gap:.6rem; }
+.bag-1:not(:has(.inventory-details)) .inventory-scroll :deep(.inventory-grid) { max-height:clamp(10rem,100svh - 19rem,36rem); }
 .bag-1 :deep(.slot-item:not(.selected)) { background:linear-gradient(145deg,#322821,#1e1d1b 65%); }
 .bag-1 :deep(.inventory-cell) { min-height:4.85rem; }
 .bag-1 :deep(.item-cell-name), .bag-3 :deep(.item-cell-name) { hyphens:auto; }
