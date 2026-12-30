@@ -29,7 +29,7 @@ const exposure: Record<string, string> = { outdoor: 'На улице', covered: 
           as="button" :code="cell.item?.item_code" :hide-info="!cell.item && !cell.object"
           :icon="cell.item?.icon || (cell.object ? nodeIcons[cell.object.type] : cell.purchase ? 'bag-shopping' : cell.available ? undefined : 'lock')"
           :quantity="cell.item?.quantity" :marker="cell.object ? undefined : cell.position"
-          :name="cell.item?.name || cell.object?.label || (cell.purchase ? 'К покупке' : cell.available ? undefined : 'Закрыто')"
+          :description="cell.item?.description" :name="cell.item?.name || cell.object?.label || (cell.purchase ? 'К покупке' : cell.available ? undefined : 'Закрыто')"
           type="button" :data-storage="view.storage.id" :data-position="cell.position"
           :data-drop="(cell.available && destinations.includes(cell.position)) ? 'true' : undefined"
           :class="{ selected: cell.item?.id === selected, locked: !cell.available, purchase: cell.purchase, occupied: !!cell.object, destination: (cell.available && destinations.includes(cell.position)), dragging: dragging === cell.item?.id, 'drop-target': target === `${view.storage.id}:${cell.position}` }"

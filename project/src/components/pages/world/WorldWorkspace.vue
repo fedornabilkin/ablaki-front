@@ -185,7 +185,7 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
         world-catalog-grid.recipe-tiles(label="Рецепты объекта")
           .recipe-tile-wrap.catalog-tile-wrap(v-for="entry in filteredRecipes" :key="entry.id")
             item-cell-content.recipe-tile.catalog-tile(
-              as="button" :name="entry.name" :code="entry.item_code" :icon="entry.icon"
+              as="button" :name="entry.name" :description="entry.description" :code="entry.item_code" :icon="entry.icon"
               :quantity="entry.quantity" count-label="За партию"
               :info-label="entry.locked_reasons.length ? 'Как открыть ' + entry.name : undefined" type="button"
               :class="{ selected: recipe === entry.id, ready: entry.available && !entry.locked_reasons.length, shortage: !entry.available && !entry.locked_reasons.length, locked: entry.locked_reasons.length }"
@@ -216,7 +216,7 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
           .selected-heading
             .product
               item-cell-content(
-                :code="selectedRecipe.item_code" :icon="selectedRecipe.icon" :name="selectedRecipe.name"
+                :code="selectedRecipe.item_code" :icon="selectedRecipe.icon" :name="selectedRecipe.name" :description="selectedRecipe.description"
                 :quantity="selectedRecipe.quantity" count-label="За партию" :lines="0" role="heading"
                 aria-level="2"
               )
@@ -233,6 +233,7 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
               item-cell-content.material-tile(
                 v-for="material in displayedTerms.materials" :key="material.item_id"
                 :class="{ missing: !material.available }" :name="material.name"
+                :description="selectedRecipe.materials?.find(m => m.item_id === material.item_id)?.description"
                 :code="selectedRecipe.materials?.find(m => m.item_id === material.item_id)?.item_code"
                 icon="cubes" :quantity="material.have" :required="material.quantity"
               )
@@ -250,7 +251,7 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
             .material-tiles(v-if="selectedRecipe.materials?.length")
               item-cell-content.material-tile(
                 v-for="material in selectedRecipe.materials" :key="material.item_id"
-                :class="{ missing: !material.available }" :name="material.name" :code="material.item_code"
+                :class="{ missing: !material.available }" :name="material.name" :description="material.description" :code="material.item_code"
                 icon="cubes" :quantity="material.have" :required="material.quantity * (quantity ?? 1)"
               )
                 template(#info)
@@ -261,7 +262,7 @@ onScopeDispose(() => { disposed = true; generation++; invalidate(); });
           .material-tiles(v-if="state.equipment.length" aria-label="Оборудование")
             item-cell-content.material-tile(
               v-for="role in state.equipment" :key="role.item_id" :class="{ missing: !equipment[role.item_id] }"
-              :name="role.name" :code="role.item_code" :icon="role.is_station ? 'industry' : 'wrench'"
+              :name="role.name" :description="role.description" :code="role.item_code" :icon="role.is_station ? 'industry' : 'wrench'"
               :quantity="role.candidates.length" count-label="Доступно"
             )
               template(#info)

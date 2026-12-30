@@ -107,7 +107,7 @@ world-panel.harvest-panel(:inset="embedded" :class="{ 'harvest-panel--embedded':
     app-popover(v-for="cell in cells" :key="cell.position" trigger="manual" placement="bottom" @clickoutside="showOffer(false, cell.item?.inventory_id ?? null)" @keydown.esc="showOffer(false, cell.item?.inventory_id ?? null)" width="20rem" :show="Boolean(cell.item && cell.item.inventory_id === selected)" @update:show="showOffer($event, cell.item?.inventory_id ?? null)")
       template(#trigger)
         item-cell-content.harvest-cell(
-          as="button" :name="cell.item?.name"
+          as="button" :name="cell.item?.name" :description="cell.item?.description"
           :icon="cell.item?.icon || (cell.item ? 'seedling' : undefined)" :code="cell.item?.item_code"
           :quantity="cell.item?.quantity" type="button"
           @click="showOffer(selected !== cell.item?.inventory_id, cell.item?.inventory_id ?? null)"

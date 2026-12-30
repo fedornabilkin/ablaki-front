@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 import type { CraftState } from '@/services/api/classicCraft';
 
-export interface GatherItem { code?: string; name: string; quantity: number; icon?: string }
+export interface GatherItem { description?: string; code?: string; name: string; quantity: number; icon?: string }
 export type GatherState = Pick<CraftState, 'gather_available' | 'gather_available_at' | 'server_time'> & { gather_remaining?: number; gather_limit?: number; gather_exhausted?: boolean; gather_minimum?: boolean; gather_can_claim?: boolean; gather_reason?: string | null; gather_items?: GatherItem[] };
 export function useGatherCountdown(state: Ref<GatherState | null>, refresh: () => Promise<unknown>) {
   const remaining = ref(0);

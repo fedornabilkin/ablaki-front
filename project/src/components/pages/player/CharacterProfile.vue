@@ -133,7 +133,7 @@ article.sheet(:class="'profile-' + layout")
             item-cell-content.food(
               v-for="food in profile.health.foods.filter(f => f.quantity)" :key="food.code" :code="food.code"
               icon="utensils" :name="food.name" :quantity="food.quantity"
-              :description="'Восстанавливает ' + food.restore + ' HP'"
+              :description="food.description || 'Восстанавливает ' + food.restore + ' HP'"
             )
               small +{{ food.restore }} HP
               button.eat(type="button" :disabled="locked || !food.canEat || !food.quantity" :aria-label="'Съесть ' + food.name" @click="act('food', food.code)") Съесть

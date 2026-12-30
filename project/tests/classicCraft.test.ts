@@ -5,6 +5,12 @@ import { craftRequirements, craftRoadmap, maxCraftQuantity, craftEquipment, road
 const recipe: CraftRecipe = {id: 1, code: 'plank', name: 'Plank', description: '', category_id: 1, item_id: 2, station_id: null, output_quantity: 2, cost_credits: 3, experience: 20, min_level: 1, crafted: 0, ingredients: [{item_id: 1, quantity: 2}], tools: [1], requires: [], locked_reasons: []};
 export const fixture: CraftState = {items: [1, 2].map(id => ({id, code: 'item' + id, name: 'Item ' + id, description: '', category_id: 1, kind: 'material', rarity: 'common', icon: 'cube', stack_size: 100, destroyable: 1, active: 1, use_xp: 0, gather_quantity: 0})), recipes: [recipe], categories: [{id: 1, name: 'Wood', code: 'wood', description: 'Woodworking'}], stations: [], skills: [], inventory: [{item_id: 1, quantity: 5}], inventory_slots: [{id: 10, item_id: 1, quantity: 5}], credit: 6, charge_credits: true, starter_available: false, gather_available: false, slot_limit: 100, slots_used: 1};
 describe('classic craft contract and roadmap', () => {
+  it('accepts legacy or missing item descriptions without guessing categories from the art', () => {
+    for (const description of [undefined, null, {}, 'Материал.', 'Изделие мастерской', 'Материал или изделие мастерской']) {
+      const {items} = parseCraftState({...fixture, items: fixture.items.map(item => ({...item, description, icon: 'bed'}))});
+      expect(items[0]).toMatchObject({description: '', category_id: fixture.items[0].category_id, icon: 'bed'});
+    }
+  });
   it('validates chest ownership, stable positions and active inventory capacity', () => {
     const state = {...fixture,
       items: [...fixture.items, {...fixture.items[0], id: 3, code: 'chest', storage_kind: 'chest' as const, stack_size: 1}],

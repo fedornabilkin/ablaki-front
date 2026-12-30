@@ -1,3 +1,4 @@
+import { descriptionField } from '@/entities/craft/itemDescription';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
@@ -22,7 +23,7 @@ export async function loadCrops(page = 1) {
   if (!Array.isArray(row.items) || row.items.length > 20) invalid();
   return { pageCount: integer(meta.pageCount), items: row.items.map(value => {
     const c = record(value);
-    return { id: integer(c.id, 1), name: text(c.name), ...(c.item_code == null ? {} : { item_code: text(c.item_code) }), seed_quantity: integer(c.seed_quantity, 1), yield_quantity: integer(c.yield_quantity, 1),
+    return { ...descriptionField(c.description), id: integer(c.id, 1), name: text(c.name), ...(c.item_code == null ? {} : { item_code: text(c.item_code) }), seed_quantity: integer(c.seed_quantity, 1), yield_quantity: integer(c.yield_quantity, 1),
       grow_seconds: integer(c.grow_seconds, 1), water_quantity: integer(c.water_quantity), water_interval_seconds: integer(c.water_interval_seconds),
       water_window_seconds: integer(c.water_window_seconds, 1), harvest_window_seconds: integer(c.harvest_window_seconds, 1) };
   }) };

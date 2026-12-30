@@ -1,3 +1,4 @@
+import { descriptionField } from '@/entities/craft/itemDescription';
 import { readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record } from './world';
@@ -14,7 +15,7 @@ export function parseHealth(value: unknown) {
   return { hp, maximum, canEat: bool(health.can_eat), revision: integer(health.revision),
     disorderUntil: health.disorder_until == null ? null : integer(health.disorder_until),
     foods: list(health.foods).map(value => {
-      const food = record(value); return { code: text(food.code), name: text(food.name), restore: integer(food.restore_hp, 1, 100), quantity: integer(food.quantity),
+      const food = record(value); return { ...descriptionField(food.description), code: text(food.code), name: text(food.name), restore: integer(food.restore_hp, 1, 100), quantity: integer(food.quantity),
         canEat: bool(food.can_eat),
         kitchenRestore: integer(food.kitchen_restore_hp, 1, 100),
         repeatLimit: integer(food.repeat_limit, 1, 10),

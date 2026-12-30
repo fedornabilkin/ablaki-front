@@ -35,7 +35,7 @@ const date = (value: number | null | undefined) => value ? new Date(value * 1000
 let generation = 0, storageGeneration = 0, propertyGeneration = 0;
 async function loadProperty() {
   const current = ++propertyGeneration, actor = owner.value; propertyLoading.value = true; propertyError.value = '';
-  try { const result = await objects({owner_user_id: actor, page: page.value, 'per-page': 20}); if (current === propertyGeneration) { property.value = result.items; total.value = result.total; pageSize.value = result.pageSize; } }
+  try { const result = await objects({descriptions: 1, owner_user_id: actor, page: page.value, 'per-page': 20}); if (current === propertyGeneration) { property.value = result.items; total.value = result.total; pageSize.value = result.pageSize; } }
   catch (cause) { if (current === propertyGeneration) propertyError.value = worldError(cause); }
   finally { if (current === propertyGeneration) propertyLoading.value = false; }
 }
@@ -118,7 +118,7 @@ section.container.character-page(aria-label="Сведения о персона�
       .character-property-list
         item-cell-content(
           v-for="food in mvp.health.foods" :key="food.code" :name="food.name" :code="food.code"
-          icon="utensils" :quantity="food.quantity" :description="'Восстанавливает ' + food.restore + ' HP'"
+          icon="utensils" :quantity="food.quantity" :description="food.description || 'Восстанавливает ' + food.restore + ' HP'"
         )
           small +{{ food.restore }} здоровья{{ food.repeatRemaining === null ? '' : ` · осталось повторов: ${food.repeatRemaining}` }}
       router-link(to="/world/workspace/inventory") Открыть рюкзак и поесть
@@ -143,7 +143,7 @@ section.container.character-page(aria-label="Сведения о персона�
       item-cell-content(
         v-for="item in property" :key="item.id" as="router-link" :to="`/world/nodes/${item.id}`"
         :name="item.name" :icon="propertyIcon(item.node_type)"
-        :description="labels[item.status] ?? item.status"
+        :description="item.description || labels[item.status] || item.status"
       )
         small {{ labels[item.status] ?? item.status }} · №{{ item.id }}
     p(v-if="!propertyLoading && !property.length") Объектов пока нет.
@@ -161,7 +161,7 @@ section.container.character-page(aria-label="Сведения о персона�
     .character-property-list(v-if="contents")
       item-cell-content(
         v-for="item in contents.items" :key="item.id" :name="item.name" :icon="item.icon"
-        :code="item.item_code" :quantity="item.quantity" :description="contents.storage.name"
+        :code="item.item_code" :quantity="item.quantity" :description="item.description || contents.storage.name"
       )
         small(v-for="unit in item.instances" :key="unit.id") Прочность {{ unit.durability }} / {{ unit.max_durability }}
       p(v-if="!contents.items.length") Хранилище пусто.

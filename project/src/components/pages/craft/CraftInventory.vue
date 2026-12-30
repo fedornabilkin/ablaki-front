@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { faLayerGroup } from '@fortawesome/free-solid-svg-icons';
 import ItemCellContent from '@/components/ItemCellContent.vue';
 import ItemArt from '@/components/ItemArt.vue';
 import AppDialog from '@/components/AppDialog.vue';
@@ -23,14 +24,19 @@ const groups = computed(() => props.state.categories.flatMap(group => {
 }));
 watch(groups, list => { if (!list.some(g => g.id === category.value)) category.value = 0; });
 const active = computed(() => props.state.active_slots ?? 20);
-const query = ref(''), showEmpty = ref(false);
+const query = ref(''), showEmpty = ref(true);
 const filter = computed(() => query.value.trim().toLocaleLowerCase());
 const shown = computed(() => Math.min(INVENTORY_CELLS, Math.max(active.value,
   ...props.state.inventory_slots.map((s, i) => s.position ?? i + 1))));
-const match = computed(() => props.state.inventory_slots.some(s => (!category.value || items.value.get(s.item_id)?.category_id === category.value) && items.value.get(s.item_id)?.name.toLocaleLowerCase().includes(filter.value)));
+const matches = (slot: CraftSlot) => {
+  const item = items.value.get(slot.item_id);
+  return (!category.value || item?.category_id === category.value) && item?.name.toLocaleLowerCase().includes(filter.value);
+};
+const match = computed(() => props.state.inventory_slots.some(matches));
+const emptyVisible = computed(() => showEmpty.value && !category.value && !filter.value);
 const permanent = computed(() => props.state.permanent_slots ?? 20);
 const allSlots = computed(() => [...props.state.inventory_slots, ...(props.state.containers ?? []).flatMap(c => c.slots)]);
-const overflow = computed(() => props.state.inventory_slots.filter((s, index) => (s.position ?? index + 1) > INVENTORY_CELLS));
+const overflow = computed(() => props.state.inventory_slots.filter((s, index) => (s.position ?? index + 1) > INVENTORY_CELLS && matches(s)));
 const selectedId = ref<number | null>(null), chestId = ref<number | null>(null);
 const selected = computed(() => allSlots.value.find(s => s.id === selectedId.value));
 const chest = computed(() => props.state.containers?.find(c => c.id === chestId.value));
@@ -53,7 +59,7 @@ const showBuy = ref(false), buyQuantity = ref<number | null>(1), quotedBase = re
 const quotedPrice = computed(() => slotPurchaseCost(quotedPermanent.value, 1, quotedBase.value, quotedLinear.value));
 const quotedTotal = computed(() => slotPurchaseCost(quotedPermanent.value, Number(buyQuantity.value), quotedBase.value, quotedLinear.value));
 const validBuy = computed(() => !props.blocked && Number.isSafeInteger(buyQuantity.value) && Number(buyQuantity.value) >= 1 && Number(buyQuantity.value) <= 50 - permanent.value && Number.isFinite(quotedTotal.value) && quotedTotal.value <= props.state.credit);
-function requestBuy() { if (!props.blocked && props.state.inventory_settings && permanent.value < 50) { quotedBase.value = props.state.inventory_settings.slot_price; quotedPermanent.value = permanent.value; quotedLinear.value = props.state.slot_pricing === 'linear'; buyQuantity.value = 1; showBuy.value = true; } }
+function requestBuy() { if (!props.blocked && (props.demoLayout ? props.state.backpack_storage_id && props.slotCommand : props.state.inventory_settings) && permanent.value < 50) { quotedBase.value = props.state.inventory_settings?.slot_price ?? 0; quotedPermanent.value = permanent.value; quotedLinear.value = props.state.slot_pricing === 'linear'; buyQuantity.value = 1; showBuy.value = true; } }
 function buy() { if (!validBuy.value) return false; emit('submit', {action: 'buy_slots', id: 0, quantity: buyQuantity.value!, unit_price: quotedPrice.value, total_price: quotedTotal.value}); showBuy.value = false; }
 type Destination = {container: number; position: number};
 const drag = ref<{slotId: number; pointerId: number; startX: number; startY: number; x: number; y: number; moving: boolean} | null>(null);
@@ -120,26 +126,33 @@ watch(() => props.state, cancel);
 <template lang="pug">
 .craft-inventory(:class="demoLayout ? ['bag', 'bag-' + demoLayout] : []")
   .inventory-scroll
-    .bag-controls(v-if="demoLayout")
+    template(v-if="demoLayout")
       label.bag-search
         font-awesome-icon(icon="search" aria-hidden="true")
         input(v-model="query" type="search" aria-label="Поиск в рюкзаке" placeholder="Найти вещь" maxlength="100")
-      button.demo-tool(type="button" :aria-pressed="showEmpty" title="Свободные слоты" aria-label="Свободные слоты" @click="showEmpty = !showEmpty; query = ''; category = 0")
-        font-awesome-icon(icon="cubes")
-      button.demo-tool(v-if="permanent < 50" type="button" aria-label="Открыть слоты" title="Открыть слоты" :disabled="blocked" @click="requestBuy")
-        font-awesome-icon(icon="plus")
+      .bag-controls
+        nav.quick-groups(v-if="demoLayout !== 2" aria-label="Категории вещей")
+          button.demo-tool(type="button" title="Все предметы" aria-label="Все предметы" :aria-pressed="!category" @click="category = 0")
+            font-awesome-icon(:icon="faLayerGroup" aria-hidden="true")
+          button.demo-tool(v-for="group in groups" :key="group.id" type="button" :title="group.name" :aria-label="group.name" :aria-pressed="category === group.id" @click="category = category === group.id ? 0 : group.id")
+            item-art(:code="group.image")
+            span {{ group.name }}
+        button.demo-tool.empty-toggle(type="button" :aria-pressed="emptyVisible" title="Свободные слоты" aria-label="Свободные слоты" @click="showEmpty = !emptyVisible; query = ''; category = 0")
+          font-awesome-icon(icon="cubes" aria-hidden="true")
+        button.demo-tool.buy-slots(v-if="permanent < 50 && state.backpack_storage_id && slotCommand" type="button" aria-label="Открыть слоты" title="Купить постоянные слоты" :disabled="blocked" @click="requestBuy")
+          font-awesome-icon(icon="plus" aria-hidden="true")
     .inventory-status(v-else)
       span Активно {{ active }} / 50 · постоянно {{ permanent }}
       n-button(:theme-overrides="worldActionButtonTheme" v-if="permanent < 50" size="small" :disabled="blocked" @click="requestBuy") Открыть слоты
     p.muted(v-if="!demoLayout") Ненужные вещи можно оставить на общественной свалке в Северограде.
     p.muted(v-if="state.slots_expire_at") Временные слоты до {{ new Date(state.slots_expire_at * 1000).toLocaleString('ru-RU') }}
-    p.muted(v-if="demoLayout && !match && (!showEmpty || filter)") {{ filter || category ? 'Ничего не найдено' : 'Рюкзак пуст' }}
+    p.muted(v-if="demoLayout && !match && !emptyVisible") {{ filter || category ? 'Ничего не найдено' : 'Рюкзак пуст' }}
     .compartments(:class="{ grouped: demoLayout === 2 }")
       nav.bag-groups(v-if="demoLayout === 2" aria-label="Категории вещей")
         button(type="button" :aria-pressed="!category" @click="category = 0")
           font-awesome-icon(icon="cubes")
           | Все
-        button(v-for="group in groups" :key="group.id" type="button" :aria-pressed="category === group.id" @click="category = group.id; showEmpty = false")
+        button(v-for="group in groups" :key="group.id" type="button" :aria-pressed="category === group.id" @click="category = group.id")
           item-art(:code="group.image")
           | {{ group.name }}
       craft-slot-grid(:category-id="category" :slots="state.inventory_slots" :count="demoLayout ? shown : 50" :filter="demoLayout ? filter : ''" :swipe="!!demoLayout" :filled-only="!!demoLayout && !showEmpty" :active="active" :items="items" :selected="selected" :blocked="blocked" :target="overSlot?.container === 0 ? overSlot.position : undefined" :dragging="drag?.moving ? drag.slotId : undefined" label="Инвентарь" @element="(position, element) => slotElement(0, position, element)" @choose="select" @down="down" @move="move" @up="up" @cancel="cancel" @destination="position => destination(0, position)" @unlock="requestBuy")
@@ -162,10 +175,8 @@ watch(() => props.state, cancel);
       .item-meta
         item-cell-content(
           :code="items.get(selected.item_id)?.code" :icon="items.get(selected.item_id)?.icon"
-          :name="items.get(selected.item_id)?.name" :quantity="selected.quantity" :lines="0"
+          :name="items.get(selected.item_id)?.name" :description="items.get(selected.item_id)?.description" :quantity="selected.quantity" :lines="0"
         )
-          template(#info)
-            p {{ items.get(selected.item_id)?.description }}
           small {{ rarities[items.get(selected.item_id)?.rarity || 'common'] }}
       p {{ items.get(selected.item_id)?.description }}
       p(v-if="items.get(selected.item_id)?.storage_kind === 'elixir'") +{{ state.inventory_settings?.elixir_slots }} слотов на {{ state.inventory_settings?.elixir_days }} дней
@@ -202,8 +213,8 @@ watch(() => props.state, cancel);
         n-button(:theme-overrides="worldActionButtonTheme" size="small" :disabled="blocked || !!repair.reasons.length" @click="repairChest") Починить (+{{ repair.restore }})
   .drag-preview(v-if="drag?.moving" :style="{left: drag.x + 12 + 'px', top: drag.y + 12 + 'px'}" aria-hidden="true")
     font-awesome-icon(icon="cube")
-  app-dialog(icon="box" v-if="state.backpack_storage_id && slotCommand" v-model:show="showBuy" title="Открыть постоянные слоты" :style="{width: 'min(32rem, 94vw)'}")
-    world-storage-expansion(:storage="state.backpack_storage_id" :session="session ?? 0" :revision="slotRevision ?? 0" :writable="slotWritable !== false" :command="slotCommand")
+  app-dialog(icon="box" v-if="state.backpack_storage_id && slotCommand" v-model:show="showBuy" title="Постоянные слоты" :style="{width: 'min(22rem, 94vw)'}")
+    world-storage-expansion(:storage="state.backpack_storage_id" :session="session ?? 0" :revision="slotRevision ?? 0" :writable="slotWritable !== false" :command="slotCommand" :active="showBuy")
   n-modal(v-else :theme-overrides="worldModalTheme" v-model:show="showBuy" preset="dialog" title="Открыть постоянные слоты" positive-text="Купить" negative-text="Отмена" :positive-button-props="{disabled: !validBuy, themeOverrides: worldActionButtonTheme}" :negative-button-props="{themeOverrides: worldActionButtonTheme}" @positive-click="buy")
     p Следующий слот: #[world-credits(:value="quotedPrice")]
     p(v-if="quotedLinear && quotedBase") Каждый следующий слот дороже на #[world-credits(:value="quotedBase")] .
@@ -234,8 +245,16 @@ watch(() => props.state, cancel);
 </style>
 <style scoped>
 .bag { min-width:0; gap:.6rem; }
-.bag-controls { display:flex; gap:.5rem; align-items:center; margin-bottom:.55rem; }
-.bag-search { display:flex; flex:1; min-width:0; align-items:center; gap:.65rem; padding:.6rem .8rem; background:var(--card); border:1px solid var(--thin); border-radius:.8rem; height:44px; }
+.bag-controls { display:flex; gap:.35rem; align-items:center; margin:.45rem 0 .55rem; min-width:0; }
+.quick-groups { display:flex; flex:1; min-width:0; gap:.3rem; overflow-x:auto; scrollbar-width:thin; overscroll-behavior-inline:contain; }
+.quick-groups .demo-tool { display:flex; flex:none; align-items:center; justify-content:center; padding:.25rem; gap:.35rem; --art-size:2rem; }
+.quick-groups span { font-size:.78rem; padding-right:.35rem; }
+.empty-toggle { margin-left:auto; }
+.buy-slots { color:var(--ink); }
+@media(max-width:44rem) {
+  .quick-groups button > span:not(.item-art) { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+}
+.bag-search { display:flex; box-sizing:border-box; min-width:0; align-items:center; gap:.65rem; padding:.6rem .8rem; background:var(--card); border:1px solid var(--thin); border-radius:.8rem; height:44px; }
 .bag-search svg { color:var(--muted); }
 .bag-search input { font:inherit; font-size:1rem; border:0; background:none; color:inherit; width:100%; min-width:0; }
 .bag-controls [aria-pressed=true] { border-color:var(--ink); background:var(--wash); }

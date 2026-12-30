@@ -33,7 +33,8 @@ async function gather() {
   if (!result || disposed || current !== props.session || id !== props.nodeId) return;
   receipt.value = Array.isArray(result.gathered_items) ? result.gathered_items.map(item => {
     const row = item as GatherItem;
-    return { ...row, icon: row.icon ?? state.value?.gather_items?.find(resource => resource.name === row.name)?.icon };
+    const source = state.value?.gather_items?.find(resource => row.code ? resource.code === row.code : resource.name === row.name);
+    return { ...row, icon: row.icon ?? source?.icon, description: row.description ?? source?.description };
   }) : [];
   if (typeof result.gather_available === 'boolean') state.value = { gather_available: result.gather_available, gather_available_at: Number(result.gather_available_at), server_time: Number(result.server_time),
     ...(typeof result.gather_remaining === 'number' ? {gather_remaining: result.gather_remaining} : {}),
@@ -64,7 +65,7 @@ onScopeDispose(() => { disposed = true; generation++; });
     n-progress(v-if="!state?.gather_minimum" type="line" :percentage="progress" :show-indicator="false")
     ul.gather-items(:aria-label="receipt ? 'Полученные ресурсы' : 'Ресурсы для сбора'")
       li(v-for="item in shownItems" :key="item.name" :aria-label="item.name + ' ×' + item.quantity")
-        item-cell-content(:name="item.name" :code="item.code" :icon="item.icon || 'cube'" :quantity="item.quantity" :count-label="receipt ? 'Получено' : 'Можно собрать'")
+        item-cell-content(:name="item.name" :description="item.description" :code="item.code" :icon="item.icon || 'cube'" :quantity="item.quantity" :count-label="receipt ? 'Получено' : 'Можно собрать'")
     n-alert(v-if="runner.error.value || error || state?.gather_reason" type="warning" role="alert") {{ runner.error.value || error || state?.gather_reason }}
     n-button(:theme-overrides="worldActionButtonTheme" type="primary" :title="claimLabel" :aria-label="claimLabel" :loading="runner.busy.value" :disabled="!writable || runner.busy.value || (!runner.pending.value && (!state?.gather_available || state?.gather_can_claim === false))" @click="gather")
       template(#icon)

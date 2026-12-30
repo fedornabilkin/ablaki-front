@@ -1,3 +1,4 @@
+import { descriptionField } from '@/entities/craft/itemDescription';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
@@ -5,7 +6,7 @@ import { parseRepair } from './classicCraft';
 const kinds = ['backpack', 'chest', 'placement', 'recovery', 'stockpile'] as const;
 export interface StorageHeader { id: number; kind: typeof kinds[number]; name: string; node_id: number | null; container_inventory_id: number | null; capacity: number; revision: number }
 export interface EquipmentUnit { id: number; durability: number; max_durability: number; exposure_class: 'outdoor' | 'covered' | 'indoor' | 'carried' }
-export interface StorageItem { id: number; item_id: number; name: string; item_code?: string; icon: string; quantity: number; position: number; revision: number; instances: EquipmentUnit[]; inner_storage_id: number | null }
+export interface StorageItem { description?: string; id: number; item_id: number; name: string; item_code?: string; icon: string; quantity: number; position: number; revision: number; instances: EquipmentUnit[]; inner_storage_id: number | null }
 export interface StorageView { storage: StorageHeader; items: StorageItem[]; slots: { position: number; type: string; exposure_class: string; available: boolean }[]; container: { durability: number; max_durability: number } | null; location: { node_id: number; name: string } | null; total: number; currentPage: number; pageCount: number; pageSize: number; server_time: number; writable: boolean }
 export type PackInput = { source_storage_id: number; destination_storage_id: number } &
   ({ mode: 'stack'; inventory_id: number } | { mode: 'all' });
@@ -40,7 +41,7 @@ export function parseStorageView(value: unknown): StorageView {
     const i = record(value);
     const instances = list(i.instances, value => { const e = record(value); return { id: id(e.id), max_durability: integer(e.max_durability, 1), durability: integer(e.durability, 0, integer(e.max_durability, 1)), exposure_class: exposure(e.exposure_class) }; }, 10000);
     const quantity = integer(i.quantity, 1); if (instances.length && instances.length !== quantity) invalid();
-    return { id: id(i.id), item_id: id(i.item_id), name: text(i.name, 120), ...(i.item_code == null ? {} : { item_code: text(i.item_code, 96) }), icon: text(i.icon, 64), quantity, position: id(i.position), revision: id(i.revision), instances, inner_storage_id: nullable(i.inner_storage_id) };
+    return { ...descriptionField(i.description), id: id(i.id), item_id: id(i.item_id), name: text(i.name, 120), ...(i.item_code == null ? {} : { item_code: text(i.item_code, 96) }), icon: text(i.icon, 64), quantity, position: id(i.position), revision: id(i.revision), instances, inner_storage_id: nullable(i.inner_storage_id) };
   });
   const slots = list(r.slots, value => { const s = record(value); if (typeof s.available !== 'boolean') invalid(); return { position: id(s.position), type: text(s.type, 24), exposure_class: exposure(s.exposure_class), available: s.available as boolean }; });
   const total = integer(meta.totalCount), pageSize = integer(meta.perPage, 1, 100), currentPage = integer(meta.currentPage, 1, 1000000), pageCount = integer(meta.pageCount);
@@ -108,7 +109,7 @@ export async function loadPlacementOptions(node: number, cell?: { x: number; y: 
     const i = record(value), p = i.input === null ? null : record(i.input);
     if (typeof i.available !== 'boolean' || i.available !== (p !== null) || (p && i.requires_crafting === true)) invalid();
     const input: TransferInput | null = p ? { inventory_id: id(p.inventory_id), source_storage_id: id(p.source_storage_id), destination_storage_id: id(p.destination_storage_id), position: id(p.position), quantity: integer(p.quantity, 1, 1), instance_id: nullable(p.instance_id) } : null;
-    return { placement_group: placementGroup(i.placement_group), id: id(i.id), name: text(i.name, 120), description: i.description == null ? '' : text(i.description, 5000), ...(i.item_code == null ? {} : { item_code: text(i.item_code, 96) }), icon: text(i.icon, 64), quantity: integer(i.quantity, i.requires_crafting === true ? 0 : 1), available: i.available, input, unavailable_reason: i.unavailable_reason === undefined ? '' : text(i.unavailable_reason, 1000), requires_crafting: i.requires_crafting === true };
+    return { placement_group: placementGroup(i.placement_group), id: id(i.id), name: text(i.name, 120), description: descriptionField(i.description).description ?? '', ...(i.item_code == null ? {} : { item_code: text(i.item_code, 96) }), icon: text(i.icon, 64), quantity: integer(i.quantity, i.requires_crafting === true ? 0 : 1), available: i.available, input, unavailable_reason: i.unavailable_reason === undefined ? '' : text(i.unavailable_reason, 1000), requires_crafting: i.requires_crafting === true };
   }, 10000);
 }
 export async function previewChestRepair(storage: number, container: number) {

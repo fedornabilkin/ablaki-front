@@ -119,7 +119,7 @@ app-dialog(icon="list-check" v-model:show="show" title="Мой путь в ми�
       n-alert(closable v-if="state.health.disorderUntil" type="warning") Пищевое расстройство. Восстановление через #[world-countdown(:until="state.health.disorderUntil" :server-time="state.serverTime")]. Пока можно поесть в полевой кухне.
       .mvp-foods
         article.food-card(v-for="food in state.health.foods" :key="food.code")
-          item-cell-content(:code="food.code" icon="utensils" :name="food.name" :quantity="food.quantity" :description="'Восстанавливает ' + food.restore + ' HP'")
+          item-cell-content(:code="food.code" icon="utensils" :name="food.name" :quantity="food.quantity" :description="food.description || 'Восстанавливает ' + food.restore + ' HP'")
           span +{{ food.restore }} здоровья
           span(v-if="food.repeatLimit !== null") Повторов осталось {{ food.repeatRemaining }} / {{ food.repeatLimit }} за {{ (food.repeatSeconds ?? 0) / 3600 }} ч
           span(v-if="food.restoresAt") Новая порция через #[world-countdown(:until="food.restoresAt" :server-time="state.serverTime")]

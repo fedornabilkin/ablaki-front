@@ -1,3 +1,4 @@
+import { itemDescription } from '@/entities/craft/itemDescription';
 import { isAxiosError } from 'axios';
 import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
@@ -38,7 +39,7 @@ export function parseRepair(value: unknown): ChestRepair {
 export function parseCraftState(value: unknown): CraftState {
   const d = object(value);
   const state: CraftState = {
-    items: arr(d.items, v => { const r = object(v); return { id: num(r.id, 1), code: str(r.code), name: str(r.name), description: str(r.description), category_id: num(r.category_id, 1), kind: str(r.kind), rarity: str(r.rarity), icon: str(r.icon), stack_size: num(r.stack_size, 1), destroyable: num(r.destroyable), active: num(r.active), use_xp: num(r.use_xp), gather_quantity: num(r.gather_quantity) }; }),
+    items: arr(d.items, v => { const r = object(v); return { id: num(r.id, 1), code: str(r.code), name: str(r.name), description: itemDescription(r.description), category_id: num(r.category_id, 1), kind: str(r.kind), rarity: str(r.rarity), icon: str(r.icon), stack_size: num(r.stack_size, 1), destroyable: num(r.destroyable), active: num(r.active), use_xp: num(r.use_xp), gather_quantity: num(r.gather_quantity) }; }),
     recipes: arr(d.recipes, v => { const r = object(v); return { id: num(r.id, 1), code: str(r.code), name: str(r.name), description: str(r.description), category_id: num(r.category_id, 1), item_id: num(r.item_id, 1), station_id: nullable(r.station_id), output_quantity: num(r.output_quantity, 1), cost_credits: num(r.cost_credits), experience: num(r.experience), min_level: num(r.min_level, 1), crafted: num(r.crafted), ingredients: arr(r.ingredients, v => { const i = object(v); return {item_id: num(i.item_id, 1), quantity: num(i.quantity, 1)}; }), tools: arr(r.tools, v => num(v, 1)), requires: arr(r.requires, v => num(v, 1)), locked_reasons: arr(r.locked_reasons, str) }; }),
     categories: arr(d.categories, v => { const r = object(v); return {id: num(r.id, 1), name: str(r.name), code: str(r.code), description: r.description === undefined ? '' : str(r.description)}; }),
     stations: arr(d.stations, v => { const r = object(v); return {id: num(r.id, 1), name: str(r.name), item_id: nullable(r.item_id)}; }),
