@@ -1,3 +1,4 @@
+import { announceInventoryChange } from '@/services/inventorySignals';
 import { budgetSource } from '@/entities/world/budgetSource';
 import { createRequestKey } from '@/services/requestKey';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
@@ -118,6 +119,10 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>,
         if (!body.source_storage_ids.length) return;
       } else if (value.path === '/storage/recover') {
         if (!Number.isSafeInteger(body.inventory_id) || body.inventory_id < 1 || body.inventory_id > 2147483647) return;
+      } else if (value.path === '/storage/tool-repair') {
+        const ids = ['node_id', 'instance_id'];
+        if (ids.some(key => !Number.isSafeInteger(body[key]) || body[key] < 1 || body[key] > 2147483647)
+          || Object.keys(body).some(k => ![...ids, 'request_key', 'quote_id', 'expected_revisions'].includes(k))) return;
       } else if (value.path === '/storage/chest-repair') {
         if (['storage_id', 'container_inventory_id'].some(key => !Number.isSafeInteger(body[key]) || body[key] < 1 || body[key] > 2147483647)) return;
       } else if (value.path === '/storage/transfer' && body.mode !== undefined) {
@@ -154,6 +159,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>,
       pending.value = null;
       persist(command, true);
       if (group === 'all') restore();
+      if (result.changed_storage_ids?.length || result.packed) announceInventoryChange();
       completed(result, command.path);
       return result;
     } catch (cause) {
@@ -168,6 +174,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>,
           if (group === 'all') restore();
         }
       }
+      if (pending.value === command && command.path === '/storage/transfer') announceInventoryChange();
     } finally { if (!disposed && current === epoch) busy.value = false; }
   }
   function submit(path: string, payload: Record<string, unknown>, quote: WorldQuote) {

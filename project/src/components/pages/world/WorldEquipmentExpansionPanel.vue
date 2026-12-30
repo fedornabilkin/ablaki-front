@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { budgetRevision } from '@/store/budgets';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldPanel from './WorldPanel.vue';
 import WorldSlotGrid from './WorldSlotGrid.vue';
@@ -29,6 +30,7 @@ async function load() {
   catch (cause) { if (!disposed && current === generation) error.value = worldError(cause); }
   finally { if (!disposed && current === generation) loading.value = false; }
 }
+watch(budgetRevision, load);
 watch([() => props.nodeId, () => props.session], () => { quantity.value = 1; topUp.value = false; void load(); }, { immediate: true, flush: 'sync' });
 watch([busy, quantity, topUp], clear, { flush: 'sync' });
 async function preview() {
@@ -60,7 +62,7 @@ world-panel.equipment-expansion
   template(v-else-if="state")
     p(v-if="!state.supported") Условия покупки этого помещения не предусматривают дополнительные места.
     template(v-else-if="state.expansion")
-      p Доступно {{ state.expansion.unlocked }} из {{ state.expansion.limit }} мест; {{ state.expansion.initial }} включено в покупку. Свободный бюджет комнаты: #[world-credits(:value="state.available")] .
+      p Доступно {{ state.expansion.unlocked }} из {{ state.expansion.limit }} мест; {{ state.expansion.initial }} включено в покупку. Свободный бюджет комнаты: #[world-credits(live exact :identity="nodeId" :value="state.available")] .
       world-slot-grid.places(label="Места оборудования")
         .equipment-place(v-for="place in state.expansion.places" :key="place.position")
           font-awesome-icon(:icon="place.unlocked ? 'industry' : 'lock'" aria-hidden="true")

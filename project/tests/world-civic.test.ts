@@ -122,3 +122,14 @@ it('shows a service only when the server enables it and preserves a real bench',
   t.map.equipment_cells = [{ x: -1, y: 0, map_art: 'classic-bench' }];
   expect(civicCell(civicPlace(t)!, seat)!.decor).toBeUndefined();
 });
+
+import { marketSites, stalls } from '../src/entities/world/marketStalls';
+it('deals each stall twice before repeating and preserves all occupied cells', () => {
+  const free = ({ x, y }: { x: number; y: number }) => y !== -1;
+  const sites = marketSites(free);
+  expect(sites).toEqual(marketSites(free));
+  expect(sites.size).toBe(12);
+  expect(sites.has('1,-1')).toBe(false);
+  expect([...sites.values()]).toEqual([...stalls, ...stalls]);
+  expect(new Set(stalls.map(s => s.icon)).size).toBe(6);
+});

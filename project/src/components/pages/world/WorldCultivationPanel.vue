@@ -66,7 +66,7 @@ async function preview(action: CultivationAction) {
   if (locked.value || (action === 'sow' && !selected.value)) return;
   const current = ++previewGeneration; calculating.value = true; error.value = ''; quote.value = null;
   const input = { ...(action === 'sow' ? { crop_revision_id: selected.value } : {}), ...(personalContribution.value ? { top_up: true } : {}) };
-  try { const value = await previewCultivation(props.bedId, action, input); if (!disposed && current === previewGeneration) { quote.value = { action, input, value }; if (typeof value.terms.payer_node_id === 'number') payerNode.value = value.terms.payer_node_id; } }
+  try { const value = await previewCultivation(props.bedId, action, input); if (!disposed && current === previewGeneration) { quote.value = { action, input, value }; payerNode.value = Number(value.terms.price_cr) > 0 && typeof value.terms.payer_node_id === 'number' ? value.terms.payer_node_id : null; } }
   catch (cause) { if (!disposed && current === previewGeneration) error.value = worldError(cause); }
   finally { if (!disposed && current === previewGeneration) calculating.value = false; }
 }
@@ -145,7 +145,7 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
       p Семена, вода и лопата — из рюкзака садовода.
       p(v-if="state?.owner && !state.shared") Урожай поступит в мини-склад. Если его нет, урожай поступит в ваш рюкзак.
       p(v-if="state?.shared") Садовод ухаживает за посевом до сбора. Урожай поступает в мини-склад огорода, где его можно купить при открытой продаже.
-      p(v-if="state?.shared && !state.owner") За сбор бот платит половину складской стоимости собранной партии. При посеве бюджет огорода резервирует оплату за полный урожай.
+      p(v-if="state?.shared && !state.owner") Перед посевом проверьте оплату за сбор. Она резервируется в бюджете огорода до передачи урожая. При отмене резерв возвращается владельцу.
       p(v-else-if="state && !state.owner") Помогите владельцу вскопать грядку: оплата поступит из бюджета огорода на ваш баланс. Лопата нужна своя.
   n-alert(closable v-if="error" type="error") {{ error }}
   n-alert(closable v-if="digReceipt !== null" type="success" @close="digReceipt = null")
@@ -224,7 +224,7 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
           font-awesome-icon(:icon="material.available ? 'check' : 'times'" aria-hidden="true")
           |  {{ material.name }} {{ material.have }}/{{ material.quantity }}
         world-credits(:value="price ?? '0'" cost)
-      world-payment-sources(v-if="quote.action !== 'cancel'" v-model:checked="personalContribution" :price="price" :available="availableBudget" :disabled="locked")
+      world-payment-sources(v-if="quote.action !== 'cancel' && Number(price) > 0" v-model:checked="personalContribution" :price="price" :available="availableBudget" :disabled="locked")
       p.missing(v-if="quote.action !== 'cancel' && paymentRequired") В бюджете не хватает кредитов. Выберите «Баланс аккаунта» или пополните бюджет огорода.
       p(v-if="quote.action === 'cancel'") Посев будет убран без возврата семян и воды.
       p.missing(v-if="tool && !tool.available") Нужна исправная лопата в рюкзаке.

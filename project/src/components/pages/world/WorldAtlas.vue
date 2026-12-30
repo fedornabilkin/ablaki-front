@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
 import { describeAttention } from '@/entities/world/mapSignals';
-import { civicCell, civicPlace, service } from '@/entities/world/civicArt';
+import WorldGround from './WorldGround.vue';
+import PublicGround from './PublicGround.vue';
+import MarketStand from './MarketStand.vue';
+import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
 import { useAtlasStorage } from '@/hooks/useAtlasStorage';
 import { faWarehouse, faArrowLeft, faArrowRight, faBagShopping, faRightLeft } from '@fortawesome/free-solid-svg-icons';
 import { canViewBudget, nodeFeatures } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
-import { atlasWorkKey, type WorkSignal } from './atlasWork';
+import { dockPosition } from './atlasDock';
+import { atlasWorkKey, displayedProgress, type WorkSignal } from './atlasWork';
 import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
+import { ExteriorAddresses, publicAtlasQuery } from '@/entities/world/publicAtlasQuery';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
@@ -22,8 +27,8 @@ import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
 import { cellCapabilities, cellControls, type CellControl, type Palette } from '@/entities/world/atlasCellControls';
 import { deposit, landNames, unknownNames } from '@/entities/world/landscape';
-import { buildingStage } from '@/entities/world/mapArt';
-import { objectKind, sceneIcon } from '@/entities/world/mapScene';
+import { buildingStage, objectArt } from '@/entities/world/mapArt';
+import { objectKind, sceneIcon, rowHeight } from '@/entities/world/mapScene';
 import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import WorldMapBoard from './WorldMapBoard.vue';
 import AtlasPlacement from './AtlasPlacement.vue';
@@ -35,22 +40,41 @@ const AtlasForum = defineAsyncComponent(() => import('./AtlasForum.vue'));
 const AtlasCellActions = defineAsyncComponent(() => import('./AtlasCellActions.vue'));
 const WorldBuildPalette = defineAsyncComponent(() => import('./WorldBuildPalette.vue'));
 const WorldPlacementPalette = defineAsyncComponent(() => import('./WorldPlacementPalette.vue'));
+const WorldMiningPanel = defineAsyncComponent(() => import('./WorldMiningPanel.vue'));
+const WorldCultivationPanel = defineAsyncComponent(() => import('./WorldCultivationPanel.vue'));
+const WorldTravelNotice = defineAsyncComponent(() => import('./WorldTravelNotice.vue'));
+const ToolService = defineAsyncComponent(() => import('./ToolService.vue'));
+const WorkOffer = defineAsyncComponent(() => import('./WorkOffer.vue'));
 const WorldGardenPanel = defineAsyncComponent(() => import('./WorldGardenPanel.vue'));
 const WorldRepairPanel = defineAsyncComponent(() => import('./WorldRepairPanel.vue'));
 
-const WorldMarketPanel = defineAsyncComponent(() => import('./WorldMarketPanel.vue'));
+const AtlasMarketDialog = defineAsyncComponent(() => import('./AtlasMarketDialog.vue'));
 const WorldKitchenPanel = defineAsyncComponent(() => import('./WorldKitchenPanel.vue'));
 const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
 provide(landscapeKey, useLandscapeLoader());
+const props = defineProps<{ home?: boolean; spectator?: boolean; publicRevision?: number }>();
+const spectator = !!props.spectator;
+const emit = defineEmits<{ 'public-denied': [id: number]; 'public-open': [id: number] }>();
+const publicNotice = ref('');
+const exterior = new ExteriorAddresses();
+const readScreen = (id: number | null) => spectator
+  ? import('@/services/api/publicAtlas').then(api => api.loadPublicAtlas(id, exterior))
+  : loadWorldScreen(id, false, true);
 const route = useRoute(), router = useRouter(), auth = useStore();
+const atlasId = computed(() => {
+  if (!props.home && !spectator) return route.params.id;
+  const id = exterior.from(route.query);
+  // Old yard links contain a local key, never send it to player navigation.
+  return !spectator && id && id < 0 ? exterior.yard(id)?.parent : id;
+});
 // Only the original, still loaded tile can supply details and actions to the card.
 const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode; path?: MapPoint[] }>();
 const {
   tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport,
   neighbourInfo, status, searching, otherPair, prepare, show, reset, read, refreshTile,
-} = useAtlas(() => mark.value?.object ? mark.value.tile : undefined);
+} = useAtlas(() => mark.value?.object ? mark.value.tile : undefined, readScreen, !spectator);
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
@@ -84,7 +108,7 @@ const selected = computed(() => localMark.value?.object);
 const selection = computed(() => localMark.value?.points ?? []);
 const focus = computed(() => selected.value ?? (!selection.value.length && !gap.value ? node.value : undefined));
 const build = computed(() => focus.value && buildingStage(focus.value));
-const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
+const owner = computed(() => spectator ? 0 : Number(auth.getters?.['auth/user']?.id ?? 0));
 // Plots, rooms and storage can have their own construction project too.
 // A closed door while building is not permission to enter the finished object.
 function pendingBuild(n?: WorldNode) {
@@ -151,9 +175,9 @@ function accessLost(id?: number) {
   anchor.value = null;
   reset();
   clear();
-  error.value = 'Доступ к карте изменился. Откройте её заново.';
+  error.value = spectator ? 'Публичная карта сейчас недоступна.' : 'Доступ к карте изменился. Откройте её заново.';
 }
-const { reconcile, committed } = useAtlasUpdates(
+const { reconcile: reconcileMap, committed } = useAtlasUpdates(
   () => !loading.value && !gap.value && owner.value ? active.value : undefined,
   id => selected.value?.id === id || !!board.value?.markerVisible(id),
   buildOpen, (tile, changes, valid) => refreshTile(tile, changes, valid, () => accessLost(tile.node.id)),
@@ -181,6 +205,11 @@ const civicSelected = computed(() => {
   const place = civicPlace(tile);
   if (place?.bench && place.kind === 'workshop' && same(place.bench, localPoint(tile, point))) return 'workshop';
   return place && !occupied(point) ? civicCell(place, point)?.decor?.action : undefined;
+});
+const stall = computed(() => {
+  if (civicSelected.value !== 'market' || !pickedTile.value) return;
+  const place = civicPlace(pickedTile.value);
+  return place && civicCell(place, selection.value[0])?.decor?.stall;
 });
 const forumSelected = computed(() => civicSelected.value === 'forum');
 const attention = computed(() => {
@@ -216,9 +245,8 @@ const palette = ref<Palette>(), updating = ref(false);
 const notice = ref('');
 const budgetRevision = ref(0);
 // A missing budget receipt must not lock the map or discard its own retry key.
-const budgetCommand = useWorldCommand(session, owner, (_, path) => {
+const budgetCommand = useWorldCommand(session, owner, () => {
   budgetRevision.value++;
-  if (path.endsWith('/invest')) void auth.dispatch('auth/fetchData').catch(() => undefined);
 }, 'budget');
 const command = useWorldCommand(session, owner, result => {
   if (result.packed) return;
@@ -308,6 +336,50 @@ const visibleLocation = computed(() => location.value?.map_path?.length === 0 &&
 const pinLocation = computed(() => visibleLocation.value ?? presence.pendingPin?.value);
 const playerMark = computed(() => pinLocation.value && atlasPosition(tiles.value, pinLocation.value));
 const here = (n: WorldNode) => location.value ? visibleLocation.value?.node_id === n.id : n.is_here;
+// Trade belongs to a reachable market service, independent of who owns the plot.
+const marketNode = computed(() => {
+  const target = selected.value ?? node.value;
+  if (owner.value && !gap.value && screen.value?.capabilities?.storage_v2 && target?.status === 'active' && accessible(target)
+    && (target.extensions?.includes('market') || target.extensions?.includes('depot_trade'))) return target;
+});
+const workTarget = computed(() => {
+  const n = selected.value ?? (!cell.value || isCentre.value ? node.value : undefined);
+  if (!owner.value || gap.value || !screen.value?.capabilities?.world_write || !n || n.status !== 'active' || !accessible(n)) return;
+  if (n.extensions?.includes('public_workspace')) return { n, type:'tools', label:'Починить инструмент', icon:'wrench' };
+  if (n.extensions?.includes('mining')) return { n, type:'source', label:'Добыча', icon:'hammer' };
+  if (n.extensions?.includes('cultivation')) return { n, type:'bed', label:'Работать на грядке', icon:'seedling' };
+  if ((n.extensions?.includes('garden') || n.extensions?.includes('farm_work')) && n.id !== node.value?.id) return { n, type:'garden', label:'Выбрать грядку', icon:'seedling' };
+});
+const verifyTool = computed(() => !command.busy.value && command.pending.value?.path === '/storage/tool-repair'
+  && command.pending.value.body.node_id === workTarget.value?.n.id);
+const workOpen = ref(false);
+const workBlock = ref<HTMLElement>();
+watch([owner, session, () => workTarget.value?.n.id, () => workTarget.value?.type], () => { workOpen.value = false; });
+async function toggleWork() {
+  const target = workTarget.value;
+  if (!target || loading.value || (locked.value && !verifyTool.value)) return;
+  closeTools();
+  if (target.type === 'garden') return open(target.n);
+  workOpen.value = !workOpen.value;
+  await nextTick();
+  if (workOpen.value) workBlock.value?.scrollIntoView({block:'start'});
+}
+const directTrade = computed(() => !!marketNode.value?.extensions?.includes('depot_trade'));
+const tradeLabel = computed(() => directTrade.value ? 'Торговать на складе без доставки' : 'Открыть рынок');
+const showGround = ref(false);
+const marketOpen = ref(false), marketRevision = ref(0);
+const marketBudget = computed(() => {
+  const target = marketNode.value;
+  if (directTrade.value || !target?.owned_by_me || !canViewBudget(target)) return;
+  return target.id === node.value?.id ? 'header' : 'selected';
+});
+function marketChanged(id: number, changes: Parameters<typeof reconcileMap>[1], recovered: boolean) {
+  if ((!marketOpen.value && !stall.value) || id !== marketNode.value?.id) return;
+  // Our own receipt and the cross-tab inventory signal already trigger a read.
+  if (recovered || changes.some(e => e.node_id === id && (e.type === 'world.market.restocked'
+      || ((!marketOpen.value || e.actor?.id !== owner.value) && (e.type === 'world.market.sold' || e.type === 'world.market.bought'))))) marketRevision.value++;
+}
+watch([owner, session, () => marketNode.value?.id], () => { marketOpen.value = false; });
 const count = computed(() => !gap.value && node.value ? presence.counts.value[node.value.id] ?? node.value.presence_count ?? 0 : 0);
 const remote = computed(() => {
   const pos = visibleLocation.value;
@@ -455,7 +527,7 @@ let ownAddress = '';
 // A lazy route may take longer to import than the camera debounce.
 // In particular a pending URL replace must never win over Back or Forward.
 let navigating = false;
-let budgetReturn = takeBudgetReturn(router, router.options?.history.state.position, route.fullPath, owner.value, session.value);
+let budgetReturn = spectator ? undefined : takeBudgetReturn(router, router.options?.history.state.position, route.fullPath, owner.value, session.value);
 let departure: unknown;
 const removeBefore = router.beforeEach?.(to => {
   departure = router.options?.history.state.position;
@@ -467,7 +539,7 @@ const removeBefore = router.beforeEach?.(to => {
 const removeAfter = router.afterEach?.((to, from, failure) => {
   navigating = false;
   const tile = active.value;
-  if (failure || !tile || gap.value || loading.value || to.hash !== '#finance'
+  if (spectator || failure || !tile || gap.value || loading.value || to.hash !== '#finance'
     || to.path !== '/world/nodes/' + tile.node.id || !canViewBudget(tile.node)) return;
   const position = departure;
   if (typeof position !== 'number') return;
@@ -481,6 +553,7 @@ const removeAfter = router.afterEach?.((to, from, failure) => {
 });
 function encodeFromRoute() { const view = decodeCamera(route.query?.camera); return view && encodeCamera(view); }
 function address(id: number, camera?: string) {
+  if (props.home || spectator) return { path: '/', query: exterior.query(id, route.query, camera), hash: route.hash };
   const query = { ...route.query };
   delete query.edge;
   if (camera) query.camera = camera;
@@ -488,24 +561,71 @@ function address(id: number, camera?: string) {
   return { path: '/world/atlas/' + id, query, hash: route.hash };
 }
 const dock = ref<HTMLElement>();
-// Follow the same projected cell as the diamond, including fractional zoom.
-// The top row can lack headroom. There the controls go below the cell.
+// Attach to the anchor of the actual sprite even when a different part of
+// the building's footprint was tapped. Keep the selected plot unchanged.
+const dockLabel = computed(() => {
+  const tile = pickedTile.value, point = selection.value[0];
+  if (spectator || !tile || !point) return;
+  const target = isCentre.value ? tile.node : selected.value;
+  if (target) {
+    const anchor = isCentre.value ? point : scenePoint(tile, target.coordinates);
+    const small = !isCentre.value && campsite(tile.node) && !target.details.exterior;
+    const tall = isCentre.value || (tile.node.type === 'PLOT' && objectKind(tile.node) === 'camp' && tile.map.items.length <= 5);
+    const factor = small ? .52 : 1;
+    const sprite = objectArt(target);
+    const count = hits(anchor).filter(n => same(n.coordinates, anchor)).length;
+    return { anchor, text: target.label + (count > 1 ? ' ×' + count : ''),
+      rise: sprite ? (tall ? 111 : 89) * factor : 39, base: sprite ? 43 * factor : 25,
+      player: target.id === playerMark.value?.id, progress: displayedProgress(target, workSignal.value) };
+  }
+  if (item.value) {
+    const sprite = furnishing(item.value);
+    return { anchor: point, text: item.value.name || 'Предмет', rise: sprite ? 83 : 14, base: sprite ? 37 : 14 };
+  }
+  if (civicSelected.value) {
+    const place = civicPlace(tile);
+    const prop = place && civicCell(place, point)?.decor;
+    const size = prop?.size ?? 100;
+    return { anchor: point, text: stall.value?.name ?? service[civicSelected.value].title, rise: size * .7, base: size * .3 };
+  }
+});
+let clip: { top: number; bottom: number } | undefined;
+watch(dock, (element, _, cleanup) => {
+  const area = mapArea.value;
+  if (!element || !area?.getBoundingClientRect || typeof window === 'undefined') return;
+  const header = document.querySelector('.site-header'), bar = document.querySelector('.mobile-nav');
+  function measure() {
+    const rect = area!.getBoundingClientRect();
+    const top = header?.getBoundingClientRect().bottom ?? 0;
+    const bottom = bar?.getBoundingClientRect().top || window.innerHeight;
+    clip = { top: Math.max(0, top - rect.top), bottom: Math.min(rect.height, bottom - rect.top) };
+    positionDock();
+  }
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+  for (const item of [area, element, header, bar]) if (item) observer?.observe(item);
+  window.addEventListener('scroll', measure, { passive: true });
+  measure();
+  cleanup(() => {
+    clip = undefined;
+    observer?.disconnect();
+    window.removeEventListener('scroll', measure);
+  });
+}, { flush: 'post' });
 function positionDock() {
-  const el = dock.value, point = selection.value[0];
+  const el = dock.value, label = dockLabel.value, point = label?.anchor ?? selection.value[0];
   if (!el || !point) return;
   const p = board.value?.controlPoint?.(point);
   if (!p) return;
-  const half = el.offsetWidth / 2, h = el.offsetHeight;
-  const x = Math.max(4 + half, Math.min(p.width - 4 - half, p.x));
-  const gap = Math.min(68, p.half) + 6;
-  const above = p.y - gap - h - (selected.value || isCentre.value || civicSelected.value ? 28 : 0);
-  const ceiling = x - half < 102 || x + half > p.width - 56 ? 44 : 4;
-  const floor = p.height - h - (x + half > p.width - 151 ? 54 : 6);
-  const y = Math.max(ceiling, Math.min(floor, above >= ceiling ? above : p.y + gap));
-  el.style.visibility = p.x < 0 || p.x > p.width || p.y < 0 || p.y > p.height ? 'hidden' : 'visible';
-  el.style.transform = 'translate3d(' + Math.round(x - half) + 'px,' + Math.round(y) + 'px,0)';
+  const box = { width: el.offsetWidth, height: el.offsetHeight };
+  const pad = Math.min(68, rowHeight * p.scale);
+  const pos = dockPosition(p, box, label ? label.rise * p.scale : pad, label ? label.base * p.scale : pad, clip);
+  el.dataset.side = pos.below ? 'below' : 'above';
+  el.style.visibility = pos.visible ? 'visible' : 'hidden';
+  el.toggleAttribute('data-level-right', pos.visible && pos.levelRight);
+  el.toggleAttribute('data-zoom-left', pos.visible && pos.zoomLeft);
+  el.style.transform = 'translate3d(' + Math.round(pos.x) + 'px,' + Math.round(pos.y) + 'px,0)';
 }
-watch([board, dock, () => selection.value[0], () => controls.value.length, selected, civicSelected], positionDock, { flush: 'post' });
+watch([board, dock, () => selection.value[0], () => controls.value.length, dockLabel, marketNode, () => workTarget.value?.type], positionDock, { flush: 'post' });
 function rememberCamera() {
   positionDock();
   clearTimeout(pendingAddress);
@@ -521,7 +641,8 @@ function rememberCamera() {
     if (route.fullPath === expected) return;
     ownAddress = expected;
     try {
-      if (route.params.id && Number(route.params.id) !== id) await router.push(to);
+      // Canonicalising a legacy yard must not trap Back on its old address.
+      if (atlasId.value && Number(atlasId.value) !== id && !exterior.yard(Number(atlasId.value))) await router.push(to);
       else await router.replace(to);
     } finally { if (ownAddress === expected) ownAddress = ''; }
   }, 260);
@@ -531,8 +652,8 @@ let transition: { from: number; to: number; pivot?: MapPoint } | undefined;
 function visit(id: number, pivot?: MapPoint) {
   if (loading.value || !node.value) return;
   const tile = tiles.value.find(t => !t.survey && t.node.id === id);
-  if (tile) { centre(tile); return; }
-  if (Number(route.params.id) === id && !route.query?.edge) { void load(); return; }
+  if (tile && !spectator) { centre(tile); return; }
+  if (Number(atlasId.value) === id && !route.query?.edge) { void load(); return; }
   clearTimeout(pendingAddress);
   transition = { from: node.value.id, to: id, pivot };
   void router.push(address(id));
@@ -556,18 +677,30 @@ async function load(refresh = false) {
   const deny = () => {
     if (turn === request || (source && (space.value ? geography.value : tiles.value).includes(source))) accessLost();
   };
+  const id = source?.node.id ?? (atlasId.value == null ? null : Number(atlasId.value));
+  if (spectator && node.value) publicNotice.value = '';
   loading.value = true; error.value = '';
   try {
-    const id = source?.node.id ?? (route.params.id ? Number(route.params.id) : null);
-    if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw new Error('invalid-node');
-    let page = id === null || refresh ? await loadWorldScreen(id, false, true) : await read(id);
+    if (id !== null && (!Number.isSafeInteger(id) || (id < 1 && !(spectator && exterior.yard(id))))) throw new Error('invalid-node');
+    // A preloaded screen is not a current permission check for a public URL.
+    let page = spectator || id === null || refresh ? await readScreen(id) : await read(id);
     if (accessRevoked(page)) { deny(); return; }
     if (turn !== request) return;
+    if (spectator && !page.navigation) {
+      reset(); clear(); error.value = 'Пока нет открытой карты мира.'; return;
+    }
     if (route.params.country) {
       const match = page.map?.items.find(n => n.type === 'COUNTRY' && n.code === route.params.country);
       if (!match) { error.value = 'Страна недоступна.'; return; }
       await router.replace(address(match.id, encodeFromRoute()));
       return;
+    }
+    if (props.home && !spectator && !refresh && route.query.yard && page.navigation?.node.type === 'SETTLEMENT') {
+      const matches = page.map?.items.filter(n => campsite(n) && n.coordinates.x + ',' + n.coordinates.y === route.query.yard);
+      if (matches?.length === 1) {
+        await router.replace(address(matches[0].id, encodeFromRoute()));
+        return;
+      }
     }
     const first = id === null && page.camps?.[0];
     if (first && page.navigation?.node.id !== first.id) {
@@ -579,10 +712,11 @@ async function load(refresh = false) {
     if (!tile) { error.value = 'Карта недоступна.'; return; }
     refreshing = undefined;
     if (refresh) reset();
+    if (spectator && tile.node.id > 0) emit('public-open', tile.node.id);
     clear();
     const edge = route.query?.edge;
     requestedEdge = typeof edge === 'string' && /^[1-9]\d*$/.test(edge) ? Number(edge) : undefined;
-    show(tile);
+    show(tile, spectator);
     anchor.value = tile.node.id;
     const arrival = previous?.to === tile.node.id ? previous : undefined;
     const returning = arrival && tile.map.items.find(n => n.id === arrival.from);
@@ -590,10 +724,25 @@ async function load(refresh = false) {
     if (returning) select(returning);
     else if (resume?.selection && active.value) mark.value = restoreSelection(active.value, resume.selection, ownProject);
     await nextTick();
+    if ((props.home || spectator) && turn === request && route.hash === '#atlas' && !refresh) container.value?.scrollIntoView?.({ block: 'start' });
     if (turn === request) board.value?.frameAt(arrival?.pivot, arrival || requestedEdge ? undefined : resume?.camera ?? decodeCamera(route.query?.camera));
   } catch (reason) {
-    if (accessDenied(reason)) deny();
-    else if (turn === request) error.value = worldError(reason);
+    if (accessDenied(reason)) {
+      if (spectator && turn === request && id) {
+        if (id > 0) emit('public-denied', id);
+        const prior = node.value?.id;
+        if (prior && prior !== id && !refresh) {
+          // Drop the whole snapshot (including a possibly revoked child).
+          // Re-open the previous level only through another authorised GET.
+          const camera = board.value?.readCamera?.();
+          reset(); clear(); anchor.value = null;
+          publicNotice.value = 'Место из ссылки больше недоступно.';
+          await router.replace(address(prior, camera && encodeCamera(camera)));
+          return;
+        }
+      }
+      deny();
+    } else if (turn === request) error.value = worldError(reason);
   } finally { if (turn === request) loading.value = false; }
 }
 watch(() => auth.state.auth.revision, () => {
@@ -601,7 +750,8 @@ watch(() => auth.state.auth.revision, () => {
   anchor.value = null;
   reset();
   clear();
-  void load();
+  // The home page remounts with a new transport on login or logout.
+  if (!props.home) void load();
 }, { flush: 'sync' });
 watch(() => route.fullPath, path => {
   if (ownAddress && path === ownAddress) { ownAddress = ''; return; }
@@ -610,6 +760,53 @@ watch(() => route.fullPath, path => {
   void load();
 }, { immediate: true });
 onScopeDispose(() => { clearTimeout(pendingAddress); removeBefore?.(); removeAfter?.(); request++; });
+
+// The existing public chronicle supplies invalidations. Keep polling bounded even
+// when movement produces no chronicle entry. Never request a presence channel.
+if (spectator && typeof document !== 'undefined' && typeof window !== 'undefined') {
+  let timer: ReturnType<typeof setTimeout>;
+  let disposed = false, running = false;
+  function schedule(delay: number) {
+    clearTimeout(timer);
+    if (!disposed) timer = setTimeout(sync, delay);
+  }
+  async function sync() {
+    if (running || disposed) return;
+    running = true;
+    const checkPlacement = pending;
+    pending = false;
+    try {
+      if (document.visibilityState === 'hidden' || loading.value || gap.value) return;
+      const tile = active.value;
+      if (!tile) { await load(); return; }
+      const version = request;
+      const next = await refreshTile(tile, new Set(), () => !disposed && request === version,
+        () => accessLost(tile.node.id), ids => import('@/services/api/publicAtlas')
+          .then(api => api.publicFrames(tile.node.id, exterior, ids, checkPlacement)));
+      const saved = mark.value;
+      if (next && saved?.tile === tile) {
+        if (stall.value) marketRevision.value++;
+        const object = next.map.items.find(row => row.id === saved.object?.id);
+        mark.value = saved.object && !object ? undefined : { ...saved, tile: next, object };
+      }
+    } finally { running = false; schedule(30000); }
+  }
+  let pending = false;
+  function invalidate() {
+    if (!pending && !running) { pending = true; schedule(5000); }
+  }
+  watch(() => props.publicRevision, invalidate);
+  const resume = () => { if (document.visibilityState === 'visible') invalidate(); };
+  document.addEventListener('visibilitychange', resume);
+  window.addEventListener('online', resume);
+  schedule(30000);
+  onScopeDispose(() => {
+    disposed = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', resume);
+    window.removeEventListener('online', resume);
+  });
+}
 
 const AtlasChronicle = defineAsyncComponent(() => import('./AtlasChronicle.vue'));
 const WorldPresenceUsers = defineAsyncComponent(() => import('./WorldPresenceUsers.vue'));
@@ -633,6 +830,11 @@ const storage = useAtlasStorage({
   get writable() { return !!writable.value && !updating.value && !loading.value && !!storageNode.value; },
 });
 const { open: storageOpen, selected: warehouse } = storage;
+function reconcile(...args: Parameters<typeof reconcileMap>) {
+  const [id, , recovered] = args;
+  if (recovered && node.value?.id === id) storage.invalidate();
+  reconcileMap(...args);
+}
 const movingDisabled = computed(() => !storage.writable.value || storage.loading.value || storage.locked.value || !!command.pending.value);
 watch(warehouse, positionDock, { flush: 'post' });
 const people = ref(false);
@@ -696,25 +898,31 @@ watch([active, gap, subdivision], () => { closeTools(); people.value = false; })
 </script>
 
 <template lang="pug">
-main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
+section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atlas': home }" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
   p(v-if="loading && !node" role="status" aria-label="Загрузка карты")
     font-awesome-icon(icon="spinner" spin)
-  div(v-if="error && !node" role="alert")
+  div(v-if="error && !node" :role="spectator ? 'status' : 'alert'")
     p {{ error }}
     button(:disabled="loading" @click="retry") Повторить
-    router-link(to="/world") К миру
+    router-link(v-if="spectator && atlasId" :to="{ path: '/', query: publicAtlasQuery(null, route.query) }") Весь мир
+    router-link(v-else-if="home && atlasId" :to="{ path: '/', query: publicAtlasQuery(null, route.query) }") Моя карта
+    router-link(v-else-if="!spectator" to="/world") К миру
+  slot(v-if="spectator && error && !node" name="chronicle")
   template(v-if="node && map && map.bounds && screen?.navigation && bounds && sceneMap")
     nav.trail(data-atlas-trail ref="trail" aria-label="Уровни карты")
       span(v-if="!gap && screen.navigation.breadcrumbs.length === 1" aria-current="page") {{ node.label }}
       template(v-for="n in (gap ? context : screen.navigation.breadcrumbs)" :key="n.id")
         button(v-if="gap || n.id !== node.id" @click="visit(n.id)") {{ n.label }}
     h1.sr-only {{ title }}
-    p(v-if="!route.params.id && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
+    p(v-if="!spectator && !atlasId && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
     .layout
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
         header.toolbar
           .facts
-            button.occupants(type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
+            span.occupants(v-if="spectator && !gap" :aria-label="players(count)")
+              font-awesome-icon(icon="users" aria-hidden="true")
+              | {{ count }}
+            button.occupants(v-if="!spectator" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
               font-awesome-icon(icon="users" aria-hidden="true")
               | {{ count }}
             template(v-if="!gap && owner")
@@ -722,6 +930,12 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
                 world-hero-finances(:key="[owner, session, node.id].join(':')" :node="node" :owner="owner" :session="session" :revision="node.revision"
                 :atlas-command="budgetCommand" :payment-revision="budgetRevision" :writable="!!writable && !updating" :disabled="loading")
               world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
+          button.storage-trigger(v-if="workTarget && !cell" type="button" :title="workTarget.label" :aria-label="workTarget.label" :aria-expanded="workTarget.type === 'garden' ? undefined : workOpen" :disabled="loading || (locked && !verifyTool)" @click="toggleWork")
+            font-awesome-icon(:icon="workTarget.icon" aria-hidden="true")
+          button.storage-trigger(v-if="marketNode && !cell" type="button" :aria-label="tradeLabel" :title="tradeLabel" aria-haspopup="dialog"
+            :disabled="loading || locked" @click="closeTools(); marketOpen = true")
+            font-awesome-icon(icon="store" aria-hidden="true")
+            span Рынок
           template(v-if="storageNode")
             button.storage-trigger(type="button" aria-label="Хранилище объекта" title="Хранилище объекта" aria-haspopup="dialog"
               :aria-expanded="storageOpen" :disabled="loading || updating || storage.sending.value" @click="closeTools(); storage.show()")
@@ -730,6 +944,10 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             atlas-storage-dialog(v-if="storageOpen" :storage="storage")
           button.info-trigger(ref="info" type="button" aria-label="Сведения о карте" :title="title" aria-controls="atlas-info" :aria-expanded="!!panel" @click="panel ? closeTools() : togglePanel('info')")
             font-awesome-icon(:icon="faCircleInfo" aria-hidden="true")
+        atlas-market-dialog(v-if="marketOpen && marketNode" :key="[owner, session, marketNode.id].join(':')" :owner="owner" :session="session"
+          :node-id="marketNode.id" :stall="stall" :direct="directTrade" :revision="marketRevision" :budget-mode="marketBudget"
+          :wallet="String(auth.getters['auth/credits'] ?? '')" :position="location?.revision"
+          :is-here="!!here(marketNode) && !location?.journey" :writable="!!screen.capabilities?.world_write && !locked && !loading" @close="marketOpen = false")
         .objects#atlas-info(v-if="panel" role="region" aria-label="Сведения о карте")
           strong {{ title }}
           button.away(v-if="remote?.id" type="button" :disabled="loading" :aria-label="remote.label + '. Показать на карте'" @click="visit(remote.id); closeTools()")
@@ -741,7 +959,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
               font-awesome-icon(icon="house" aria-hidden="true")
               | {{ campsite(node) ? 'Постройки' : 'Объекты' }}
-            button(:aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
+            button(v-if="!spectator" :aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
               font-awesome-icon(icon="cube" aria-hidden="true")
               | Предметы
           template(v-if="panel === 'places'")
@@ -763,23 +981,34 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             span.long Уровень
             span.short Ур.
             |  {{ level + 1 }}
-          .dock(v-if="cell" ref="dock" role="group" aria-label="Действия на карте"
+          .dock(v-if="!spectator && cell" ref="dock" role="group" aria-label="Действия на карте"
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
-            template(v-if="warehouse")
-              button.bulk(type="button" title="Забрать всё в рюкзак" aria-label="Забрать всё в рюкзак" :disabled="movingDisabled" @click="storage.transfer(false)")
-                font-awesome-icon(:icon="faBagShopping" aria-hidden="true")
-                font-awesome-icon(:icon="faArrowLeft" aria-hidden="true")
-              button.bulk(type="button" title="Выгрузить всё на склад" aria-label="Выгрузить всё на склад" :disabled="movingDisabled" @click="storage.transfer(true)")
-                font-awesome-icon(:icon="faArrowRight" aria-hidden="true")
-                font-awesome-icon(:icon="faWarehouse" aria-hidden="true")
-              button(type="button" title="Перенести предметы" aria-label="Перенести предметы" aria-haspopup="dialog" :disabled="storage.locked.value" @click="storage.show(warehouse.id)")
-                font-awesome-icon(:icon="faRightLeft" aria-hidden="true")
-            button(v-for="control in controls" :key="control.code" type="button" :class="{ 'clear-cell': control.code === 'clear' }"
-              :title="control.label" :aria-label="control.progress || control.label" :disabled="control.disabled" :aria-expanded="control.expanded"
-              :aria-busy="control.code === 'survey' ? !!control.progress : undefined" @click="useControl(control, $event)")
-              font-awesome-icon(:icon="control.progress ? 'spinner' : control.icon" :spin="!!control.progress" aria-hidden="true")
-          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="visibleLocation?.node_id ?? null" :player-mark="playerMark?.id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
+            .dock-actions
+              button(v-if="workTarget" type="button" :title="workTarget.label" :aria-label="workTarget.label" :aria-expanded="workTarget.type === 'garden' ? undefined : workOpen" :disabled="loading || (locked && !verifyTool)" @click="toggleWork")
+                font-awesome-icon(:icon="workTarget.icon" aria-hidden="true")
+              button(v-if="marketNode" type="button" :title="tradeLabel" :aria-label="tradeLabel" aria-haspopup="dialog"
+                :disabled="loading || locked" @click="closeTools(); marketOpen = true")
+                font-awesome-icon(icon="store" aria-hidden="true")
+              template(v-if="warehouse")
+                button.bulk(type="button" title="Забрать всё в рюкзак" aria-label="Забрать всё в рюкзак" :disabled="movingDisabled" @click="storage.transfer(false)")
+                  font-awesome-icon(:icon="faBagShopping" aria-hidden="true")
+                  font-awesome-icon(:icon="faArrowLeft" aria-hidden="true")
+                button.bulk(type="button" title="Выгрузить всё на склад" aria-label="Выгрузить всё на склад" :disabled="movingDisabled" @click="storage.transfer(true)")
+                  font-awesome-icon(:icon="faArrowRight" aria-hidden="true")
+                  font-awesome-icon(:icon="faWarehouse" aria-hidden="true")
+                button(type="button" title="Перенести предметы" aria-label="Перенести предметы" aria-haspopup="dialog" :disabled="storage.locked.value" @click="storage.show(warehouse.id)")
+                  font-awesome-icon(:icon="faRightLeft" aria-hidden="true")
+              button(v-for="control in controls" :key="control.code" type="button" :class="{ 'clear-cell': control.code === 'clear' }"
+                :title="control.label" :aria-label="control.progress || control.label" :disabled="control.disabled" :aria-expanded="control.expanded"
+                :aria-busy="control.code === 'survey' ? !!control.progress : undefined" @click="useControl(control, $event)")
+                font-awesome-icon(:icon="control.progress ? 'spinner' : control.icon" :spin="!!control.progress" aria-hidden="true")
+            .dock-caption(v-if="dockLabel" :title="dockLabel.text")
+              font-awesome-icon.player-location(v-if="dockLabel.player" :icon="faLocationDot" color="#ff8a14" aria-label="Вы здесь")
+              span {{ dockLabel.text }}
+              b.attention(v-if="attention" :title="attention" :aria-label="attention") !
+              .work-bar(v-if="dockLabel.progress !== undefined" role="progressbar" :aria-valuenow="dockLabel.progress" aria-label="Готовность" :style="{ '--done': dockLabel.progress + '%' }")
+          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :docked="!!dockLabel" :location-id="visibleLocation?.node_id ?? null" :player-mark="playerMark?.id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="cellPrice" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading || searching || updating" role="status" aria-label="Загрузка карты")
@@ -811,18 +1040,41 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               select(v-if="adjoining.length > 1" aria-label="Соседняя карта" :value="neighbour.node.id" @change="chooseEdge")
                 option(v-for="t in adjoining" :key="t.node.id" :value="t.node.id") {{ t.node.label }}
               span(v-else) {{ neighbour.node.label }}
-            router-link.pair(v-if="!gap && otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
-            router-link.pair(v-if="!gap && innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
+            router-link.pair(v-if="!spectator && !gap && otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
+            router-link.pair(v-if="!spectator && !gap && innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
         section.card(v-if="gap" aria-live="polite")
           h2 {{ searching ? 'Загружаем участок…' : 'Нет открытого объекта' }}
           p Двигайте карту дальше или отдалите её, чтобы увидеть окрестности.
           button(@click="load()") Вернуться к исходному объекту
+        section.card(v-else-if="spectator" aria-live="polite")
+          .kicker
+            font-awesome-icon(:icon="selected ? sceneIcon(selected, objectKind(selected)) : 'map'")
+            | {{ selected ? 'Выбрано на карте' : 'Обзор' }}
+          p.warning(v-if="publicNotice" role="status") {{ publicNotice }}
+          h2 {{ selected?.label ?? node.label }}
+          market-stand(v-if="stall" :node-id="node.id" :stall="stall" :owner="0" :session="session" :revision="marketRevision")
+          public-ground(v-if="!selected && !stall && node.id > 0 && !subdivision" :key="node.id" :node="node.id")
+          p(v-if="selected?.details.exterior") {{ canOpen ? 'Внешний вид стоянки' : 'Без доступа внутрь' }}
+          p(v-else-if="selected") {{ kind(selected) }} · Внутри {{ selected.presence_count }}
+          p(v-else) Объектов на карте · {{ map.items.length }}
+          p(v-if="(selected ?? node).details.working") Идёт работа на стройке
+          p(v-else-if="(selected ?? node).status === 'constructing'") Строится
+          button(v-if="selected && canOpen" @click="open(selected)") Приблизить
         section.card(v-else aria-live="polite")
           .kicker
             font-awesome-icon(:icon="forumSelected ? 'comments' : build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
           h2 {{ civicSelected ? item?.name || service[civicSelected].title : isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p.alert-note(v-if="attention") {{ attention }}
+          section.worksite(v-if="workOpen && workTarget" ref="workBlock" :key="[owner, session, workTarget.n.id].join(':')" :aria-label="workTarget.label")
+            world-travel-notice(v-if="workTarget.type === 'bed' && !here(workTarget.n)" :node-id="workTarget.n.id" :session="session" message="Для работы на грядке нужно подойти к ней.")
+            tool-service(v-if="workTarget.type === 'tools'" :node-id="workTarget.n.id" :session="session" :command="command" :here="!!here(workTarget.n)" :loading="loading")
+            world-mining-panel(v-if="workTarget.type === 'source'" :node-id="workTarget.n.id" :session="session" :owner="owner" :revision="workTarget.n.revision" :writable="!loading && !locked" @changed="updateCell()")
+            world-cultivation-panel(v-if="workTarget.type === 'bed'" :bed-id="workTarget.n.id" :session="session" :command="command")
+          work-offer(v-if="focus?.owned_by_me && focus.status === 'active' && typeof focus.details.garden_rate === 'string' && owner && canOpen"
+            :key="[owner,session,focus.id].join(':')" :owner="owner" :node-id="focus.id" :session="session"
+            :enabled="!!focus.details.garden_hire" :rate="focus.details.garden_rate" :writable="!!screen.capabilities?.world_write && !locked && !loading" @changed="updateCell()")
+          market-stand(v-if="stall && marketNode && !marketOpen" :node-id="marketNode.id" :stall="stall" :owner="owner" :session="session" :revision="marketRevision" :budget="!!marketBudget")
           p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell && subdivision") Выберите клетку на карте.
@@ -834,6 +1086,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           p(v-if="notice" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
           button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="storage.ownPending.value ? storage.transfer() : command.retry()") Проверить предыдущую операцию
+          button(v-if="command.pending.value?.path === '/storage/tool-repair' && !command.busy.value && !workOpen" @click="command.retry()") Проверить предыдущий ремонт инструмента
           p(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && (!writable || !node.permissions?.storage || node.details.plot_kind !== 'garden')") Грядка закрыта. Покупка доступна владельцу в огороде с поочерёдным открытием грядок.
           world-garden-panel(v-if="selected?.type === 'BED' && selected.status === 'active' && !selected.details.unlocked && writable && node.permissions?.storage && node.details.plot_kind === 'garden'" :key="selected.id" existing-only :atlas-bed-id="selected.id" :node-id="node.id" :session="session" :writable="!updating" :command="command")
           atlas-cell-actions(ref="surveyTools" :revision="node.revision" docked v-if="capabilities.showSurvey && cell" :key="placementKey" :map="map" :point="cell" :command="command" :disabled="updating" :path="path")
@@ -857,21 +1110,25 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             font-awesome-icon(:icon="managingRepair ? 'wrench' : 'hammer'" aria-hidden="true")
             span {{ managingRepair ? 'К ремонту' : 'К строительству' }}
           p(v-else-if="construction && !canManageBuild" role="status") Стройка доступна только для просмотра.
-          world-repair-panel(v-if="build?.stage === 'repair' && !managingRepair && canOpen && focus?.owned_by_me && owner && screen.capabilities?.world_write" embedded :key="focus.id" :node="focus" :owner="owner" :session="session" :writable="!loading" @changed="repairCreated")
+          world-repair-panel(v-if="focus?.status === 'active' && Number(focus.details.max_condition) > Number(focus.details.condition) && !managingRepair && canOpen && focus?.owned_by_me && owner && screen.capabilities?.world_write" embedded :key="focus.id" :node="focus" :owner="owner" :session="session" :writable="!loading" @changed="repairCreated")
           section.worksite(v-if="buildOpen && focus && canManageBuild" tabindex="-1" :aria-label="focus.label")
             world-build-panel(:key="focus.id" embedded :node-id="focus.id" :revision="focus.revision" :session="session" :owner="owner" @changed="buildChanged = true")
               p Здесь сейчас нет доступной стройки.
             button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
               font-awesome-icon(icon="map")
               span Вернуться к карте
+          details(v-if="owner && here(node) && !gap && !subdivision && screen.capabilities.storage_v2 && presence.groundEnabled.value" :key="'ground'+node.id" @toggle="showGround = $event.target.open")
+            summary Предметы на земле
+            world-ground(v-if="showGround" :key="owner + ':' + node.id" :owner="owner" :session="session" :node-id="node.id" @changed="load(true)" compact)
           template(v-if="civicSelected && owner && !gap")
-            world-market-panel(v-if="civicSelected === 'market'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :is-here="here(node)" :session="session" @changed="load(true)")
             world-kitchen-panel(v-if="civicSelected === 'kitchen'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :session="session" @changed="load(true)")
             router-link(v-if="civicSelected === 'workshop' && screen.capabilities.storage_v2" :to="'/world/workspace/' + node.id") Открыть мастерскую
           atlas-forum(v-if="forumSelected" :key="node.id + ':' + session")
           router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") {{ forumSelected ? 'Все темы форума' : 'Доска объявлений · Форум' }}
           button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
-        atlas-chronicle(v-if="owner && !gap && accessible(node)" :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
+        slot(v-if="spectator" name="chronicle")
+        atlas-chronicle(v-if="owner && !gap && accessible(node)" :observe-node="marketOpen || stall ? marketNode?.id : undefined" @observed="marketChanged"
+          :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>
 /* Prevent the browser anchoring on the footer when the sticky bar shrinks.
@@ -912,14 +1169,24 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(19rem,31%); gap: 1rem; align-items: start; }
 .canvas, .card, .chronicle, .objects, .drawer { min-width: 0; background: var(--bg-surface); border: 1px solid #ffffff26; border-radius: .75rem; }
 .canvas, .viewport, aside { position: relative; }
-.dock { position: absolute; left: 0; top: 0; z-index: 2; display: flex; gap: 3px; padding: 3px; background: #080909cf; border-radius: 10px; visibility: hidden; }
-.dock button { width: 44px; min-height: 44px; padding: 0; justify-content: center; background: #101214ed; color: #ffac45; border: 1px solid #ffffff52; box-shadow: 0 1px 6px #0006; touch-action: manipulation; }
+.dock { position: absolute; left: 0; top: 0; z-index: 2; display: flex; flex-direction: column; max-width: calc(100% - 8px); background: #080909f5; border-radius: 10px; visibility: hidden; box-shadow: 0 2px 7px #0006; }
+.dock[data-side="below"] { flex-direction: column-reverse; }
+.dock-actions { display: flex; padding: 3px; gap: 3px; }
+.dock:has(.dock-caption) { min-width: 7.5rem; box-shadow: inset 0 0 0 1px var(--primary), 0 2px 7px #0006; }
+.dock-caption { display: flex; justify-content: center; align-items: center; gap: 4px; position: relative; min-height: 24px; padding: 3px 7px; color: white; font: 600 12px/1.2 Inter, system-ui, sans-serif; }
+.dock-caption span { max-width: 9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock-caption .attention { background: #ffae37; color: #1c1102; border-radius: 50%; width: 14px; text-align: center; }
+.dock-caption:has(.work-bar) { padding-bottom: 8px; }
+.dock-caption .work-bar { position: absolute; inset: auto 8px 4px; height: 3px; border-radius: 2px; background: linear-gradient(to right, #ff9016 var(--done), #49433a var(--done)); }
+.dock button { flex: 1 0 44px; min-width: 44px; min-height: 44px; padding: 0; justify-content: center; background: #101214ed; color: #ffac45; border: 1px solid #ffffff52; box-shadow: 0 1px 6px #0006; touch-action: manipulation; }
 .card .alert-note { color: #ffc574; }
 .dock .bulk { gap:3px; font-size:.94rem; }
 .dock .bulk .fa-arrow-left, .dock .bulk .fa-arrow-right { font-size:.7rem; }
 .dock .clear-cell { color: white; }
 .dock button[aria-expanded=true] { color: #15110c; background: var(--primary); }
 .dock button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+.viewport:has(.dock[data-level-right]) .level { left: auto; right: 3.25rem; }
+.viewport:has(.dock[data-zoom-left]) :deep(.map-tools) { right: auto; left: 4px; }
 .level .short { display: none; }
 @media(max-width: 640px) { .level .long { display:none; } .level .short { display:inline; } }
 @media(prefers-reduced-motion: reduce) { .camp :deep(.fa-spin) { animation: none; } }
@@ -987,7 +1254,28 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
   .trail { gap: .2rem; }
   .trail button { font-size: .72rem; gap: .15rem; }
 }
-@media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
+@media (max-height: 31rem) {
+  .canvas :deep(.pan-map) {
+    height: 70svh;
+    max-height: calc(100dvh - var(--site-header-height, 4rem) - var(--bottom-bar, 0px) - 5.75rem);
+  }
+}
 .worksite { display: grid; gap: .6rem; min-width: 0; }
 @media (max-width: 640px) { .back-to-map span, .atlas-action span { display:none; } }
+/* The breadcrumbs scroll away. Keep the board below the measured header
+   through the compact transition, then allow the rest of the page to scroll. */
+.home-atlas { scroll-margin-block-start: var(--site-header-height, 4rem); }
+.home-atlas .layout { position: sticky; top: var(--site-header-height, 4rem); }
+.home-atlas:has(.layout)::after { content: ''; display: block; height: 9rem; }
+.spectator .occupants { display: inline-flex; gap: .6rem; align-items: center; }
+.home-atlas .canvas :deep(.pan-map) {
+  max-height: calc(100dvh - var(--site-header-height, 4rem) - var(--bottom-bar, 0px) - 5.75rem);
+}
+@media (max-width: 63.99rem) {
+  .camp { --bottom-bar: var(--mobile-nav-height); }
+}
+</style>
+
+<style scoped>
+.worksite { min-width:0; scroll-margin-top:5rem; overflow-wrap:anywhere }
 </style>

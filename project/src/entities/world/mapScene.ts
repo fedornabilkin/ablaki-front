@@ -1,3 +1,4 @@
+import { lockedBed } from './mapZoom';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { worldToPixel } from '@/entities/world/coordinates';
 import { nodeLabels, worldMapIcon, type MapBounds, type WorldMapData, type WorldNode } from '@/entities/world/types';
@@ -124,7 +125,7 @@ export function markerDetails(node: WorldNode, parent: WorldNode, presence: Reco
   // A live zero supersedes a positive count from the initial map.
   const count = presence?.[node.id] ?? node.presence_count;
   const home = parent.type === 'SETTLEMENT' && node.type === 'PLOT' && node.owned_by_me;
-  const locked = node.type === 'BED' && !node.details.unlocked;
+  const locked = lockedBed(node);
   const signs: [string, string][] = [];
   if (home) signs.push(['flag', 'Ваша стоянка']);
   if (node.details.is_lodging) signs.push(['bed', 'Ваш ночлег']);

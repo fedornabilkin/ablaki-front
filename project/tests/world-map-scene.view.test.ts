@@ -697,6 +697,8 @@ it.each([false, true])('keeps the rear building selectable through a roof (rever
       expect(findView(n, c => c.props.class === 'sprite')?.props['pointer-events']).toBe('none');
       expect(findView(n, c => c.props.class === 'sprite-hit')?.props.fill).toBe('transparent');
     }
+    svg.props.onFocusin({ target: { matches: () => true, dataset: { nodeId: '30' } } });
+    await flushView();
     const labels = findView(svg, n => n.props.class?.includes('sprite-label'))!.parent!;
     expect(svg.children.indexOf(labels)).toBeGreaterThan(svg.children.indexOf(markers[1]));
     expect(labels.props['pointer-events']).toBe('none');
@@ -790,10 +792,53 @@ it('marks the character only inside a normal visible caption, including a select
     state.selected = undefined; await flushView();
     expect(pin()).toBeUndefined();
     state.scale = .6; await flushView();
+    expect(label()).toBeUndefined();
+    const svg = findView(root, n => n.props.class === 'terrain')!;
+    const target = { closest: () => ({ dataset: { nodeId: String(camp.id) } }) };
+    svg.props.onPointermove({ pointerType: 'touch', target }); await flushView();
+    expect(label()).toBeUndefined();
+    svg.props.onPointermove({ pointerType: 'mouse', target }); await flushView();
     expect(pin()).toBeDefined();
+    svg.props.onPointerleave(); await flushView();
+    expect(label()).toBeUndefined();
+    svg.props.onPointermove({ pointerType: 'mouse', target }); await flushView();
     const classes = label()!.props.class;
     state.mark = undefined; await flushView();
     expect(pin()).toBeUndefined();
     expect(label()!.props.class).toBe(classes);
+  } finally { app.unmount(); }
+});
+
+it('keeps the wooden sign decorative, below landmarks and above the terrain on either axis', async () => {
+  const bounds = { x: -2, y: -2, width: 5, height: 5 };
+  const home = { ...camp, id: 8, details: { plot_kind: 'campsite' } };
+  const item = { ...camp, parent_id: 8, coordinates: { x: 0, y: 0 } };
+  const tiles = [[0, 0], [5, 0], [0, 5]].map(([x, y], i) => ({
+    page: {}, node: { ...home, id: 8 + i }, map: { items: i ? [] : [item], bounds, node_id: 8 + i },
+    bounds: { ...bounds, x: x - 2, y: y - 2 }, offset: { x, y },
+  }));
+  const scene = buildMapScene([item], [], bounds);
+  const state = reactive({ docked: true });
+  const { root, app } = mountView(WorldMapScene, () => ({
+    overview: true, markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area }, scale: 1,
+    board: { node: home, map: tiles[0].map, tiles, occupied: () => true, equipment: () => undefined, docked: state.docked },
+    selected: item.id, selection: [item.coordinates],
+  }));
+  try {
+    const svg = findView(root, n => n.props.class === 'terrain')!;
+    const posts = findView(svg, n => n.props.class === 'signs')!;
+    expect(posts.props['aria-hidden']).toBe('true');
+    expect(posts.props['pointer-events']).toBe('none');
+    const signs = posts.children.filter(c => c.props.class === 'waypost');
+    expect(signs).toHaveLength(2);
+    expect(signs.every(s => s.tag === 'use' && s.props.href.endsWith('-waypost') && !s.props.onClick)).toBe(true);
+    expect(signs.map(s => s.props.transform.split('scale')[1]).sort()).toEqual(['(-1 1)', '(1 1)']);
+    expect(svg.children.indexOf(posts)).toBeGreaterThan(svg.children.findIndex(c => c.props.class?.includes('plots')));
+    expect(svg.children.indexOf(posts)).toBeLessThan(svg.children.findIndex(c => c.props.role === 'button'));
+    const label = () => findView(root, n => n.props.class?.includes('sprite-label'));
+    expect(label()).toBeUndefined();
+    state.docked = false;
+    await flushView();
+    expect(label()).toBeDefined();
   } finally { app.unmount(); }
 });

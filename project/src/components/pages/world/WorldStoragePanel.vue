@@ -122,7 +122,7 @@ async function refreshContents() {
   const current = generation, target = targetGeneration, ids = [view.value?.storage.id, targetView.value?.storage.id].filter((id): id is number => !!id);
   const selection = { id: selected.value, storage: source.value?.storage.id, position: item.value?.position };
   try {
-    const result = await Promise.all(ids.map(loadStorageContents));
+    const result = await Promise.all(ids.map(id => loadStorageContents(id)));
     if (disposed || current !== generation) return;
     for (const row of result) {
       if (row.storage.id === view.value?.storage.id) view.value = row;

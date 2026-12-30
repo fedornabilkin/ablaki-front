@@ -270,12 +270,14 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
   function hold() {
     if (frame) frame = { ...frame, track: false };
   }
-  function replace(tile: AtlasTile, next: AtlasTile, changed: ReadonlySet<number>) {
+  function replace(tile: AtlasTile, next: AtlasTile, changed: ReadonlySet<number>,
+    replacements: ReadonlyMap<AtlasTile, AtlasTile> = new Map([[tile, next]])) {
     // An old interior may still be in flight when a fresh parent removes access.
     for (const id of changed) pending.delete(id);
     busy.value = pending.size > 0;
     for (const [key, old] of pages) {
-      if (old === tile) pages.set(key, next);
+      const replacement = replacements.get(old);
+      if (replacement) pages.set(key, replacement);
       else if (changed.has(old.node.id)) pages.delete(key);
     }
     for (const [key, source] of sources) {
@@ -289,7 +291,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     }
     previousKeys = '';
     loaded.value = Array.from(pages.values());
-    if (subdivisions.value.size) update(true);
+    if (subdivisions.value.size || replacements.size > 1) update(true);
   }
   function cached(id: number) { return loaded.value.find(t => t.node.id === id)?.page; }
   return { space: display, depth, current, loaded, levels, start, reset, viewport, error, busy, cached, replace, hold, context };

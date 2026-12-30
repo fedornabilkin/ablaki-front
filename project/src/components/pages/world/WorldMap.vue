@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { budgetRevision } from '@/store/budgets';
 import { canViewBudget } from '@/entities/world/nodeLayout';
 import { territoryOffer } from '@/entities/world/cellSurvey';
 import UserAvatar from '@/components/user/UserAvatar.vue';
@@ -58,7 +59,7 @@ async function refreshGarden() {
   catch (cause) { if (current === gardenGeneration) gardenError.value = worldError(cause); }
   finally { if (current === gardenGeneration) gardenLoading.value = false; }
 }
-watch([() => props.node.id, () => props.node.revision, () => props.session], refreshGarden, { immediate: true });
+watch([budgetRevision, () => props.node.id, () => props.node.revision, () => props.session], refreshGarden, { immediate: true });
 let generation = 0, dropSequence = 0;
 watch(selected, value => { generation++; calculating.value = false; error.value = ''; emit('update:selection', value); }, { flush: 'sync' });
 watch([() => props.map?.exploration?.allowed && props.node.owned_by_me, () => props.node.id, () => props.session], async ([allowed]) => {

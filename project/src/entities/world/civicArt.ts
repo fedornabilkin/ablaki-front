@@ -1,3 +1,4 @@
+import { marketSites } from './marketStalls';
 import { localPoint, standard, type AtlasTile } from './campAtlas';
 import { occupiesCell, type MapPoint } from './coordinates';
 import { civic, court, templateArt, workshop } from './mapArt';
@@ -34,7 +35,10 @@ export function civicPlace(t: AtlasTile) {
   const parcel = t.survey?.path[0];
   const allows = (feature: string) => !!t.node.extensions?.includes(feature);
   if (parent?.type === 'SETTLEMENT' && (kind === 'square' || kind === 'market' || kind === 'dump')) {
-    return { bounds: t.bounds, kind, parcel, interactive: kind === 'square' || allows('market') };
+    const map = t.survey?.source.map ?? t.map;
+    const sites = kind === 'market' ? marketSites(p => !map.items?.some(n => n.status !== 'archived' && occupiesCell(n, p))
+      && !map.equipment_cells?.some(c => c.x === p.x && c.y === p.y)) : undefined;
+    return { bounds: t.bounds, kind, parcel, sites, interactive: kind === 'square' || allows('market') || !!t.node.publicMap };
   }
   if (parent?.type === 'PLOT' && !t.survey &&
     (kind === 'kitchen' && allows('kitchen') || kind === 'market' && allows('market') || allows('public_workspace'))) {
@@ -70,9 +74,11 @@ export function civicCell(place: NonNullable<ReturnType<typeof civicPlace>>, p: 
   const x = p.x - b.x - Math.floor(b.width / 2), y = p.y - b.y - Math.floor(b.height / 2);
   const a = Math.abs(x), d = Math.abs(y);
   const prop = (index: number, size: number, flip = false, dx = 0, dy = 0, action?: Service, detail?: number) =>
-    ({ index, size, flip, dx, dy, action: place.interactive ? action : undefined,
+    ({ stall: undefined as import('./marketStalls').Stall | undefined, index, size, flip, dx, dy, action: place.interactive ? action : undefined,
       sprite: detail === undefined ? civic[index] : court[detail] });
   const parcel = place.parcel;
+  const stall = place.sites?.get((parcel?.x ?? x) + ',' + (parcel?.y ?? y));
+  const stand = (index: number, size: number, flip: boolean) => ({ ...prop(index, size, flip, 0, 0, 'market'), stall });
   if (parcel) {
     const centre = !a && !d;
     const corner = a === 2 && d === 2;
@@ -93,7 +99,8 @@ export function civicCell(place: NonNullable<ReturnType<typeof civicPlace>>, p: 
     if (kind === 'market') {
       const decor = main && centre ? prop(4, 202, false, 0, 0, 'market', 3)
         : main && corner && x !== y ? prop(x < 0 ? 5 : 6, 152, x > 0)
-        : lane > 1 && centre ? prop(4 + (lane + side) % 3, 188, side < 0, 0, 0, 'market')
+        : stall && centre ? stand(4 + (lane + side) % 3, 188, side < 0)
+        : lane > 1 && centre ? prop(7, 100)
         : lane !== 1 && x === side && !y ? prop(7, 93)
         : lane === 1 && a === 1 && y === side ? prop(11, 126) : undefined;
       const edge = Math.max(Math.abs(parcel.x * 5 + x), Math.abs(parcel.y * 5 + y));
@@ -115,7 +122,7 @@ export function civicCell(place: NonNullable<ReturnType<typeof civicPlace>>, p: 
   }
   if (kind === 'market') {
     const paved = !a || !d;
-    const decor = !paved ? prop(4 + ((x + 2 * y) % 3 + 3) % 3, 134, x > 0)
+    const decor = !paved && stall ? stand(4 + ((x + 2 * y) % 3 + 3) % 3, 134, x > 0)
       : a + d === 2 ? prop(7, 86, y > 0) : undefined;
     return { paved, decor };
   }

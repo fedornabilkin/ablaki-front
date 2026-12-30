@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { NCard } from 'naive-ui';
 import { useStore } from 'vuex';
 import WorldActivityPanel from './world/WorldActivityPanel.vue';
@@ -9,19 +10,27 @@ import { usePageRequest } from '@/hooks/usePageRequest';
 import RequestState from '@/components/RequestState.vue';
 import ForumThemeList from '@/components/forum/ForumThemeList.vue';
 import UserList from '@/components/user/UserList.vue';
+const WorldAtlas = defineAsyncComponent(() => import('./world/WorldAtlas.vue'));
+const publicRevision = ref(0);
 const store = useStore();
+const player = computed(() => store.getters['auth/isAuthenticated'] && store.getters['auth/user']?.id);
+const restoring = computed(() => store.getters['auth/isAuthorized'] && store.getters['auth/authStatus'] === 'loading');
+const unavailable = ref(new Set<number>());
+watch(() => store.state.auth.revision, () => unavailable.value.clear());
 const forum = usePageRequest(() => list('forum-theme', 1, { sort: '-last_comment_created_at', 'per-page': 5 }), emptyPage(), [() => store.state.auth.revision]);
 const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-page': 7 }), emptyPage());
 </script>
 <template lang="pug">
+world-atlas(v-if="!restoring" home :key="[player || 'guest', store.state.auth.revision].join(':')" :spectator="!player" :public-revision="publicRevision"
+  @public-denied="unavailable.add($event)" @public-open="unavailable.delete($event)")
+  template(#chronicle)
+    world-activity-panel(v-if="!player" public-feed :unavailable="unavailable" @public-change="publicRevision++" :session="store.state.auth.revision")
 .container.page.home
-  section.hero
-    h1 Мир #[span Ablakin]
+  .entry(v-if="!player")
     router-link.enter-world(to="/world")
       font-awesome-icon(icon="compass" aria-hidden="true")
       | Войти в мир
   .home-main.stack
-    world-activity-panel(public-feed :session="store.state.auth.revision")
     n-card.discussions
       template(#header)
         h2.section-title
@@ -48,18 +57,13 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
 </template>
 <style scoped lang="scss">
 .home {
-  display: grid; align-items: start; gap: var(--gutter);
+  display: grid; padding-top: 0; align-items: start; gap: var(--gutter);
   grid-template-columns: minmax(0, 1fr);
   :deep(.n-card-header) { padding-block: .5rem; border-bottom: 1px solid var(--border); }
   :deep(.n-card-header__main) { min-width: 0; }
   :deep(.n-card__content:last-child) { padding-bottom: .25rem; }
 }
-.hero {
-  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
-  flex-wrap: wrap; gap: .5rem;
-}
-h1 { margin: 0; font-size: 1.5rem; line-height: 1.15; letter-spacing: -.035em; }
-h1 span { color: var(--primary); }
+.entry { grid-column: 1 / -1; }
 .enter-world {
   display: inline-flex; gap: .5rem; align-items: center; justify-content: center; padding-inline: 1rem;
   min-height: 2.75rem; background: var(--primary); color: var(--text-on-acc); border-radius: var(--control-radius);
@@ -71,8 +75,7 @@ h1 span { color: var(--primary); }
 }
 @media (max-width: 47.99rem) {
   .home-main, .home-side { display: contents; }
-  .discussions { grid-row: 4; }
-  h1 { font-size: 1.25rem; }
+  .discussions { grid-row: 5; }
   .enter-world { padding-inline: .75rem; }
 }
 </style>

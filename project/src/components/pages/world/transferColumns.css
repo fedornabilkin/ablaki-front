@@ -1,0 +1,22 @@
+.columns { position:relative; display:grid; grid-template-rows:minmax(0,1fr); grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap:6px; height:clamp(10rem,calc(100dvh - 15rem),30rem); }
+.columns section { display:grid; min-height:0; grid-template-rows:auto minmax(0,1fr); min-width:0; border-radius:.7rem; background:#0002; }
+.columns header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.1rem; padding:.4rem .3rem; font-size:.92rem; }
+.columns strong { min-width:0; max-width:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; line-height:1.2; }
+small,.status,.empty { font-size:.79rem; color:var(--text-muted); }
+.rows { min-height:0; overflow-y:auto; overscroll-behavior:contain; display:grid; grid-template-columns:minmax(0,1fr); gap:5px; align-content:start; padding:2px; scrollbar-width:thin; }
+.store .rows { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.stash :deep(.tile) { cursor:grab; color:inherit; background:#ffffff08; border:1px solid var(--border); border-radius:.65rem; padding:.35rem .18rem; min-height:6.25rem; touch-action:pan-y; user-select:none; -webkit-touch-callout:none; }
+.stash :deep(.tile *) { pointer-events:none; }
+.stash :deep(.tile:focus-visible), .columns .over { outline:2px solid var(--primary); outline-offset:-2px; }
+.stash :deep(.lifting) { opacity:.4; }
+.empty { grid-column:1/-1; text-align:center; }
+.status { min-height:1.55rem; text-align:center; }
+.retry { margin:auto; }
+.ghost { position:fixed; z-index:9; background:#161713f5; color:var(--primary); border:2px solid currentColor; padding:.4rem; border-radius:.75rem; pointer-events:none; transform:translate(-50%,-90%); display:flex; align-items:center; gap:.2rem; }
+.ghost :deep(img) { width:42px; height:42px; }
+@media(max-width:390px) {
+  .columns header { flex-direction:column; }
+  .columns strong { text-align:center; }
+  .stash :deep(.item-picture) { padding-right:.55rem; }
+  .stash :deep(.item-info) { width:1.6rem; height:1.6rem; font-size:.9rem; }
+}

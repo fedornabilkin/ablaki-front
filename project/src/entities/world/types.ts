@@ -5,6 +5,7 @@ export interface WorldAction { code: string; allowed: boolean; reasons: WorldRea
 export interface MapBounds { x: number; y: number; width: number; height: number }
 export interface WorldOwnership { id?: number | null; user?: { id: number; username: string; is_online: boolean } | null; owned_by_me: boolean; has_finances?: boolean }
 export interface WorldNode {
+  publicMap?: true;
   owner?: WorldOwnership;
   extensions?: string[];
   map?: MapBounds; treasury_enabled?: boolean; has_finances?: boolean; can_contain_nodes?: boolean;
@@ -14,6 +15,7 @@ export interface WorldNode {
   coordinates: { x: number; y: number }; child_count: number;
   descendant_count: number; population_total: number; owned_by_me: boolean;
   footprint: { x: number; y: number }[] | null;
+  repairMaterials?: { code: string; name: string; quantity: number }[];
   details: Record<string, string | number | boolean | null>; permissions: { manage: boolean; administer: boolean; storage: boolean }; actions: WorldAction[];
 }
 export interface WorldPage { items: WorldNode[]; total: number; pageSize: number; currentPage: number; pageCount: number }

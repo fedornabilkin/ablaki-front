@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { budgetRevision } from '@/store/budgets';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
 import { formatCredits } from '@/entities/world/credits';
@@ -26,7 +27,7 @@ async function load() {
   catch (cause) { if (!disposed && current === generation) error.value = worldError(cause); }
   finally { if (!disposed && current === generation) loading.value = false; }
 }
-watch([() => props.nodeId, () => props.session, params], load, { immediate: true, flush: 'sync' });
+watch([budgetRevision, () => props.nodeId, () => props.session, params], load, { immediate: true, flush: 'sync' });
 const date = (timestamp: number) => new Date(timestamp * 1000).toLocaleString('ru-RU');
 const kindLabel = (kind: string) => Object.prototype.hasOwnProperty.call(financeKinds, kind) ? financeKinds[kind] : 'Другой вид операции';
 onScopeDispose(() => { disposed = true; generation++; });
@@ -55,9 +56,9 @@ section.world-finance-report#finance-report(:class="{ embedded }")
     h4 Остатки и сверка с журналом
     article(v-for="account in state.balances.filter(account => account.role === 'budget' || Number(account.amount) || !account.matches)" :key="account.role")
       h5 {{ roles[account.role] }}
-      p Остаток #[world-credits(:exact="embedded" :value="account.amount")]  · резерв #[world-credits(:exact="embedded" :value="account.reserved")]  · доступно #[world-credits(:exact="embedded" :value="account.available")]
+      p Остаток #[world-credits(live :identity="nodeId" :exact="embedded" :value="account.amount")]  · резерв #[world-credits(live :identity="nodeId" :exact="embedded" :value="account.reserved")]  · доступно #[world-credits(live :identity="nodeId" :exact="embedded" :value="account.available")]
       p(v-if="account.matches") Остаток совпадает с журналом поступлений и списаний.
-      n-alert(closable v-else type="warning") По журналу: #[world-credits(:exact="embedded" :value="account.ledgerBalance")] . Остаток счёта отличается — требуется сверка администрацией. Отчёт не исправляет деньги автоматически.
+      n-alert(closable v-else type="warning") По журналу: #[world-credits(live :identity="nodeId" :exact="embedded" :value="account.ledgerBalance")] . Остаток счёта отличается — требуется сверка администрацией. Отчёт не исправляет деньги автоматически.
   h4(v-if="!embedded") Журнал операций
   component(:is="embedded ? 'details' : 'div'" class="report-filters")
     summary(v-if="embedded") {{ search || filters.kind || filters.direction ? 'Поиск и фильтры · выбраны' : 'Поиск и фильтры' }}

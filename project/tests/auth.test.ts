@@ -148,3 +148,26 @@ describe('session lifecycle', () => {
         expect(result).toEqual({path: '/users/login', query: {redirect: '/games/duel/my'}});
     });
 });
+
+it('never commits a profile started before a payment, even on a late 401 or logout', async () => {
+    const store = makeStore();
+    const signed = {id: 17, person: {credit: 100}};
+    store.commit('auth/auth_success', {token: 'fixture', user: signed});
+    const first = deferred(), second = deferred();
+    vi.mocked(api.getProfile).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const old = store.dispatch('auth/fetchData').catch(() => null);
+    const current = store.dispatch('auth/fetchData', {fresh: true});
+    expect(api.getProfile).toHaveBeenCalledTimes(2);
+    second.resolve({id: 17, person: {credit: 90, credit_exact: '90.0001'}});
+    await current;
+    first.reject({response: {status: 401}});
+    await old;
+    expect(store.getters['auth/credits']).toBe('90.0001');
+    const last = deferred();
+    vi.mocked(api.getProfile).mockReturnValueOnce(last.promise);
+    const stale = store.dispatch('auth/fetchData');
+    await store.dispatch('auth/clearData');
+    last.resolve(signed);
+    await stale;
+    expect(store.getters['auth/credits']).toBeNull();
+});

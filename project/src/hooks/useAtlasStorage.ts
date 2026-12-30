@@ -1,4 +1,5 @@
 import { computed, h, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { observeInventoryChanges } from '@/services/inventorySignals';
 import { useToasts } from './useToasts';
 import type { MessageReactive } from 'naive-ui';
 import type { WorldCommandRunner } from './useWorldCommand';
@@ -32,13 +33,26 @@ export function useAtlasStorage(props: StorageContext) {
     : !!headers.value && !!selected.value && matchesPair(headers.value.pack, selected.value, pending.value));
   let generation = 0, action = 0, context = 0, listedAt = 0;
 
-  async function load(id?: number) {
+  // The only reusable rows belong to this open session. Still check reachability on every switch.
+  let packSnapshot: StoragePair['pack'] | undefined;
+  let request: AbortController | undefined;
+  let dirty = false;
+  async function load(id?: number, switching = false) {
+    request?.abort();
+    request = new AbortController();
+    const { signal } = request;
+    if (!switching) packSnapshot = undefined;
+    dirty = false;
     const turn = ++generation;
     loading.value = true; error.value = '';
     if (!open.value || pair.value?.store.storage.id !== id) pair.value = undefined;
     try {
-      const list = atlasStores(await loadReachableStores());
+      // Collapse multiple choices within the same render before starting any HTTP request.
+      await Promise.resolve();
       if (turn !== generation) return;
+      const { headers: rows, included } = await loadReachableStores(open.value ? id : undefined, signal);
+      if (turn !== generation) return;
+      const list = atlasStores(rows);
       headers.value = list; listedAt = Date.now();
       if (!open.value) return;
       const store = id !== undefined ? list.stores.find(h => h.id === id) :
@@ -48,18 +62,26 @@ export function useAtlasStorage(props: StorageContext) {
       // subsequent map revision must not silently select another warehouse.
       chosen.value = store?.id ?? id;
       if (!store) {
+        packSnapshot = undefined;
         pair.value = undefined;
         error.value = id === undefined ? '' : 'Склад больше недоступен.';
         return;
       }
       if (pair.value && (!sameStorage(list.pack, pair.value.pack) || !sameStorage(store, pair.value.store))) pair.value = undefined;
-      const [pack, contents] = await Promise.all([loadStorageContents(list.pack.id), loadStorageContents(store.id)]);
+      const cached = packSnapshot;
+      const unchanged = cached && sameStorage(list.pack, cached) && cached.storage.revision === list.pack.revision
+        && cached.storage.capacity === list.pack.capacity && (!included || cached.writable === included.writable);
+      const [pack, contents] = await Promise.all([
+        unchanged ? cached : loadStorageContents(list.pack.id, signal),
+        included ?? loadStorageContents(store.id, signal),
+      ]);
       if (turn !== generation) return;
       if (!sameStorage(list.pack, pack) || !sameStorage(store, contents)) throw new Error('storage-changed');
+      packSnapshot = pack;
       pair.value = { pack, store: contents };
     } catch (cause) {
       if (turn !== generation) return;
-      headers.value = undefined; pair.value = undefined;
+      packSnapshot = undefined; headers.value = undefined; pair.value = undefined;
       error.value = worldError(cause);
     } finally { if (turn === generation) loading.value = false; }
   }
@@ -71,14 +93,27 @@ export function useAtlasStorage(props: StorageContext) {
   }
   function close() {
     generation++; action++; context++;
+    request?.abort(); packSnapshot = undefined; dirty = false;
     open.value = false; loading.value = false; progress.value = '';
     chosen.value = undefined; pair.value = undefined; error.value = '';
   }
   function choose(id: number) {
     if (locked.value || id === chosen.value || !stores.value.some(h => h.id === id)) return;
     chosen.value = id;
-    void load(id);
+    void load(id, true);
   }
+
+  function invalidate() {
+    listedAt = 0;
+    if (!open.value) return;
+    context++;
+    packSnapshot = undefined;
+    if (sending.value) dirty = true;
+    else void load(chosen.value);
+  }
+  watch(open, (shown, _, cleanup) => {
+    if (shown) cleanup(observeInventoryChanges(invalidate));
+  }, { flush: 'sync' });
 
   // With the sheet closed, quick actions use only the selected store's checked header.
   async function transfer(fromPack?: boolean, row?: StorageItem) {
@@ -130,7 +165,12 @@ export function useAtlasStorage(props: StorageContext) {
       if (turn !== action) return;
       notify('error', worldError(cause));
       await load(chosen.value);
-    } finally { if (turn === action) progress.value = ''; }
+    } finally {
+      if (turn === action) {
+        progress.value = '';
+        if (dirty) invalidate();
+      }
+    }
   }
 
   watch(() => props.scope, () => { close(); headers.value = undefined; toast?.destroy(); toast = undefined; }, { flush: 'sync' });
@@ -139,11 +179,11 @@ export function useAtlasStorage(props: StorageContext) {
       error.value = '';
       if (revision !== prior) listedAt = 0;
       if (props.selected && !sending.value && !loading.value && (!headers.value || Date.now() - listedAt > 15000)) void load();
-    } else if (!sending.value) void load(chosen.value);
+    } else invalidate();
   }, { immediate: true });
   watch([() => props.revision, () => props.writable, () => props.selected], () => { context++; }, { flush: 'sync' });
-  onScopeDispose(() => { generation++; action++; toast?.destroy(); });
+  onScopeDispose(() => { generation++; action++; request?.abort(); toast?.destroy(); });
   return { pair, stores, open, selected, chosen, loading, sending, locked, pending, ownPending, writable,
-    error, progress, show, close, choose, transfer };
+    error, progress, show, close, choose, transfer, invalidate };
 }
 export type AtlasStorage = ReturnType<typeof useAtlasStorage>;

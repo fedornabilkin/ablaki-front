@@ -55,7 +55,7 @@ async function act(order: ExchangeOrder) {
     await mutate('exchange/' + order.id, cancel ? 'delete' : 'put', cancel ? undefined : {});
     if (revision !== session.value) return;
     // Account refresh remains useful even if the user changed tabs during settlement.
-    const accountRefresh = store.dispatch('auth/fetchData').catch(() => {
+    const accountRefresh = store.dispatch('auth/fetchData', { fresh: true }).catch(() => {
       if (current()) actionError.value = 'Операция выполнена, но счёт не обновился. Обновите профиль перед следующей сделкой.';
     });
     if (current()) {
@@ -70,7 +70,7 @@ async function act(order: ExchangeOrder) {
 <template lang="pug">
 .stack
   .toolbar
-    strong Доступно: #[world-credits(:value="account.credit")]  · {{ field(account.balance) }} Кг
+    strong Доступно: #[world-credits(live exact :identity="session" :value="store.getters['auth/credits'] ?? account.credit")]  · {{ field(account.balance) }} Кг
     n-button(:loading="loading" :disabled="busy !== null" @click="refresh") Обновить
   n-alert(v-if="actionError" type="error") {{ actionError }}
   n-alert(v-if="notice" type="success") {{ notice }}

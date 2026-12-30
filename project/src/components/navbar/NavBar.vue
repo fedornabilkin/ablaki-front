@@ -16,7 +16,7 @@ const guest = computed(() => ['guest', 'error'].includes(store.getters['auth/aut
 const links = computed(() => navigation.filter(link => !link.account || user.value));
 const activeSection = computed(() => activeNavigation(route.path));
 const worldSection = computed(() => route.path === '/world' || route.path.startsWith('/world/'));
-const atlas = computed(() => user.value && (route.path.startsWith('/world/atlas/') || playerTabs.some(tab => tab.to === route.path)));
+const atlas = computed(() => user.value && (route.path === '/' || route.path.startsWith('/world/atlas/') || playerTabs.some(tab => tab.to === route.path)));
 const menuOpen = ref(false);
 const menuToggle = ref<HTMLButtonElement>();
 watch(() => route.fullPath, () => { menuOpen.value = false; });
@@ -28,22 +28,23 @@ function closeMenu() {
 function dismissOutside(event: Event) {
   if (menuOpen.value && !header.value?.contains(event.target as Node)) menuOpen.value = false;
 }
-const compact = ref(false);
+const scrolled = ref(false);
+const compact = computed(() => (route.path === '/' && !user.value) || scrolled.value);
 const header = ref<HTMLElement>();
 let headerObserver: ResizeObserver | undefined;
 function updateCompact() {
   if (menuOpen.value) return;
-  const trail = atlas.value && document.querySelector('[data-atlas-trail]');
+  const trail = (atlas.value || route.path === '/') && document.querySelector('[data-atlas-trail]');
   if (trail && header.value) {
     // Both edges move by the same amount when the sticky bar changes height.
     const visible = trail.getBoundingClientRect().bottom - header.value.getBoundingClientRect().bottom;
-    if (window.scrollY <= 0 || visible > 12) compact.value = false;
-    else if (visible <= .5) compact.value = true;
+    if (window.scrollY <= 0 || visible > 12) scrolled.value = false;
+    else if (visible <= .5) scrolled.value = true;
     return;
   }
   // Other pages do not have an atlas trail.
-  if (!compact.value && window.scrollY > 160) compact.value = true;
-  else if (compact.value && window.scrollY < 24) compact.value = false;
+  if (!scrolled.value && window.scrollY > 160) scrolled.value = true;
+  else if (scrolled.value && window.scrollY < 24) scrolled.value = false;
 }
 watch([atlas, menuOpen], updateCompact, { flush: 'post' });
 onMounted(() => {

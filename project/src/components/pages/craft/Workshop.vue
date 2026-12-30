@@ -28,10 +28,14 @@ defineProps<{ demoLayout?: DemoLayout }>();
 const store = useStore();
 const session = computed(() => store.state.auth.revision);
 const homeCraftHref = useCampsiteCraft(session);
-const craft = useClassicCraft(session, () => store.dispatch('auth/fetchData'), computed(() => Number(store.getters['auth/user']?.id)));
+const craft = useClassicCraft(session, () => store.dispatch('auth/fetchData', { fresh: true }), computed(() => Number(store.getters['auth/user']?.id)));
 const {state, busy, loading, error, notice, pending} = craft;
+const inventoryState = computed(() => {
+  const credits = store.getters['auth/credits'];
+  return state.value && credits != null ? { ...state.value, credit: Number(credits) } : state.value;
+});
 const slotRevision = ref(0);
-const slotCommand = useWorldCommand(session, computed(() => Number(store.getters['auth/user']?.id)), () => { slotRevision.value++; void craft.refresh(); void store.dispatch('auth/fetchData').catch(() => undefined); }, 'actions');
+const slotCommand = useWorldCommand(session, computed(() => Number(store.getters['auth/user']?.id)), () => { slotRevision.value++; void craft.refresh(); }, 'actions');
 const route = useRoute(), router = useRouter();
 const nodeId = computed(() => workspaceNode(route.query.node));
 const craftHref = computed(() => nodeId.value ? `/world/workspace/${nodeId.value}` : homeCraftHref.value);
@@ -178,7 +182,7 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
             small Выход: {{ r.output_quantity }} шт.
             router-link(:to="{ path: craftHref, query: { recipe_id: r.id } }") Изготовить →
         p(v-if="!filtered.length") Рецептов по этому фильтру нет.
-      craft-inventory.workshop-content(:demo-layout="demoLayout" v-if="tab === 'inventory'" :key="session" :state="state" :blocked="blocked" :slot-command="slotCommand" :session="session" :slot-revision="slotRevision" :slot-writable="slotWritable" @command="command" @submit="craft.submit")
+      craft-inventory.workshop-content(:owner="Number(store.getters['auth/user']?.id)" @changed="craft.refresh()" :demo-layout="demoLayout" v-if="tab === 'inventory'" :key="session" :state="inventoryState" :blocked="blocked" :slot-command="slotCommand" :session="session" :slot-revision="slotRevision" :slot-writable="slotWritable" @command="command" @submit="craft.submit")
         template(#starter)
           button.starter(v-if="demoLayout && state.starter_available" type="button" :disabled="blocked" @click="command('starter')") Стартовый набор
       section.workshop-content(v-if="tab === 'history'" aria-label="История крафта")

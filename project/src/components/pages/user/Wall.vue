@@ -36,7 +36,7 @@ async function save() {
     editing.value = false;
     await refresh();
     // Auth owns the account; never update it from a public wall response.
-    await store.dispatch('auth/fetchData');
+    await store.dispatch('auth/fetchData', { fresh: true });
   } catch (cause) { if (current === login.value) saveError.value = errorText(cause); }
   finally { saving.value = false; }
 }

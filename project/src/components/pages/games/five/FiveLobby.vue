@@ -114,7 +114,7 @@ app-dialog(icon="apple-alt" :show="showCreate" title="Новая игра «5 я
     p.muted(v-if="stake !== null && (!Number.isSafeInteger(stake) || stake < 1)") Ставка должна быть положительным целым числом.
     label Количество игр
       n-input-number(:min="1" :max="100" :step="1" :precision="0" :input-props="{ type: 'number', inputmode: 'numeric', min: 1, max: 100, step: 1 }" v-model:value="count" :disabled="play.busy.value")
-    p Доступно: #[world-credits(:value="available")] . Ставка резервируется при создании.
+    p Доступно: #[world-credits(live exact :identity="session" :value="store.getters['auth/credits'] ?? available")] . Ставка резервируется при создании.
     p {{ count === 1 ? 'Ваш первый скрытый ход:' : 'Первый скрытый ход каждой игры будет случайным.' }}
     .toolbar(v-if="count === 1" role="group" aria-label="Первый ход")
       n-button(v-for="ball in [1, 2, 3, 4, 5]" :key="ball" :type="firstBall === ball ? 'primary' : 'default'" :aria-pressed="firstBall === ball" :disabled="play.busy.value" @click="firstBall = ball") {{ ball }}

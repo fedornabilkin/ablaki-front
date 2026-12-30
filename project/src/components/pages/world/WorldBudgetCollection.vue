@@ -66,10 +66,10 @@ async function collect() {
 section.child-balances(aria-label="Балансы дочерних объектов")
   .balance-row
     span В дочерних объектах
-    world-credits(:value="balances.budget" exact)
+    world-credits(live :identity="nodeId" :value="balances.budget" exact)
   .balance-row(v-if="balances.available !== balances.budget")
     span Доступно для сбора
-    world-credits(:value="balances.available" exact)
+    world-credits(live :identity="nodeId" :value="balances.available" exact)
   strong Собрать
   .collection-controls(role="group" aria-label="Собрать средства с дочерних объектов")
     n-button(v-for="option in options" :key="option.value" size="small" :type="selected === option.value ? 'primary' : 'default'" :loading="loading && selected === option.value" :disabled="disabled || loading || option.amount === '0.0000'" @click="calculate(option.value, option.amount)") {{ option.label }}

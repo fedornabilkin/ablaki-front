@@ -6,7 +6,7 @@ import { groundState, type GroundStack, type GroundState } from '@/services/api/
 import { travelRequiredNode, worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 
-const props = defineProps<{nodeId: number; owner: number; session: number}>();
+const props = defineProps<{compact?: boolean; nodeId: number; owner: number; session: number}>();
 const emit = defineEmits<{changed: []}>();
 const state = ref<GroundState | null>(null), error = ref(''), notice = ref('');
 const readTravelNode = ref<number | null>(null);
@@ -44,7 +44,7 @@ async function load() {
     error.value = '';
     if (!stack.value) selected.value = null;
   } catch (cause) {
-    if (!controller.signal.aborted) { error.value = worldError(cause); readTravelNode.value = travelRequiredNode(cause); }
+    if (!controller.signal.aborted) { state.value = null; selected.value = null; error.value = worldError(cause); readTravelNode.value = travelRequiredNode(cause); }
   }
   finally {
     if (request === controller && !controller.signal.aborted) { request = null; schedule(); }
@@ -77,16 +77,16 @@ onScopeDispose(() => {
 });
 </script>
 <template lang="pug">
-section.world-content-card.ground(v-if="state?.dump || state?.items.length || pages.length > 1 || notice || error || runner.error.value || runner.pending.value")
+section.world-content-card.ground(v-if="compact || state?.dump || state?.items.length || pages.length > 1 || notice || error || runner.error.value || runner.pending.value")
   h3 {{ state?.dump ? 'Общественная свалка' : 'На земле' }}
-  p(v-if="state?.dump && !state.items.length") Пока здесь нечего подобрать.
+  p(v-if="state && !state.items.length") Пока здесь нечего подобрать.
   .ground-row(v-for="row in state?.items" :key="row.id")
     span {{ row.name }} × {{ row.quantity }}
     n-button(size="small" :disabled="locked" @click="act('pick', row)") Подобрать 1
   .ground-row(v-if="pages.length > 1 || state?.next")
     n-button(v-if="pages.length > 1" size="small" @click="turnPage()") Предыдущие предметы
     n-button(v-if="state?.next" size="small" @click="turnPage(state.next)") Следующие предметы
-  form(v-if="state?.dump && options.length" @submit.prevent="stack && quantity && act('drop', stack, quantity)")
+  form(v-if="!compact && state?.dump && options.length" @submit.prevent="stack && quantity && act('drop', stack, quantity)")
     label Из рюкзака
       n-select(v-model:value="selected" :options="options" placeholder="Выберите предмет" :disabled="locked")
     label Количество

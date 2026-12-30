@@ -66,6 +66,7 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
     if (action === 'shelter-deploy' || action === 'shelter-fold') requireChange(nodes.length === 2 && stores.length === 2);
     if (action === 'shelter-lodge' || action === 'shelter-leave') requireChange(stores.length === 0);
   }
+  if (path === '/storage/tool-repair') requireChange(positive(input.node_id) && nodes.includes(input.node_id) && stores?.length === 1 && positive(row.restored) && row.restored_instance_id === input.instance_id);
   if (path === '/storage/chest-repair') requireChange(stores && stores[0] === input.storage_id);
   if (path === '/storage/recover') requireChange(stores?.length === 2 && stores[1] === row.recovery_storage_id);
   if (path === '/storage/transfer') {

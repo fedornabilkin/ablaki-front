@@ -1,3 +1,4 @@
+import { beginWorldPayment } from '../balanceSignals';
 import { reasons, type Attention } from '@/entities/world/mapSignals';
 import { treeNode } from '@/entities/world/tree';
 import { checkCommandReceipt } from './worldCommandReceipt';
@@ -21,10 +22,16 @@ export function parseWorldNode(value: unknown): WorldNode {
   const row = record(value), coordinates = record(row.coordinates), permissions = record(row.permissions);
   if (!nodeTypes.includes(row.type as NodeType) || !['public', 'private'].includes(String(row.visibility))) invalid();
   const details: WorldNode['details'] = {};
+  const data=record(row.details);
+  const repairMaterials=data.repair_cost ? Object.entries(record(data.repair_cost)).map(([code,quantity]) => {
+    if(!/^[a-z][a-z0-9-]{0,99}$/.test(code)) return invalid();
+    return { code, quantity:integer(quantity,1,10000), name:text(record(data.repair_materials)[code],240) };
+  }) : undefined;
   for (const [key, entry] of Object.entries(record(row.details))) {
     if (['map_kind', 'building_kind', 'climate', 'settlement_kind', 'plot_kind', 'resource_kind', 'exposure_class', 'operational_status'].includes(key)) details[key] = entry === null ? null : text(entry, 40);
     else if (key === 'settings_json') details[key] = entry === null ? null : text(entry, 65536);
-    else if (key === 'production_enabled' || key === 'repair_active') details[key] = boolean(entry);
+    else if (key === 'garden_rate') details[key] = text(entry, 32);
+    else if (key === 'garden_hire' || key === 'production_enabled' || key === 'repair_active') details[key] = boolean(entry);
     else if (key === 'work_progress') details.work_progress = integer(entry, 0, 100);
     // Convert once on receipt. Revisiting a cached tile cannot renew the heartbeat.
     else if (key === 'work_live_seconds') details.work_live_until = Date.now() + 1000 * integer(entry, 0, 60);
@@ -46,6 +53,7 @@ export function parseWorldNode(value: unknown): WorldNode {
       return { x: integer(vertex.x, -1000000, 1000000), y: integer(vertex.y, -1000000, 1000000) };
     }, 32), child_count: integer(row.child_count), descendant_count: row.descendant_count === undefined ? integer(row.child_count) : integer(row.descendant_count),
     population_total: row.population_total === undefined ? integer(typeof details.population === 'number' ? details.population : 0) : integer(row.population_total),
+    ...(repairMaterials ? {repairMaterials} : {}),
     owned_by_me: row.owned_by_me === undefined ? boolean(permissions.storage ?? false) : boolean(row.owned_by_me), details,
     permissions: { manage: boolean(permissions.manage), administer: boolean(permissions.administer), storage: permissions.storage === undefined ? false : boolean(permissions.storage) },
     actions: list(row.actions, value => { const action = record(value); return { code: text(action.code, 80), allowed: boolean(action.allowed), reasons: list(action.reasons, value => { const reason = record(value); return { code: text(reason.code, 80), ...(reason.message === undefined ? {} : { message: text(reason.message) }) }; }) }; }) };
@@ -266,9 +274,14 @@ function budgetGrantReceipt(data: unknown, source: number, body: Record<string, 
 }
 export async function sendWorldCommand(path: string, body: Record<string, unknown>) {
   if (!isWorldCommandPath(path)) invalid();
+  const confirmed = beginWorldPayment(path);
   const { data } = await apiClient.post(url(path), body);
   const grant = /^\/nodes\/([1-9]\d*)\/budget-grant$/.exec(path);
-  if (grant) return budgetGrantReceipt(data, Number(grant[1]), body);
+  if (grant) {
+    const receipt = budgetGrantReceipt(data, Number(grant[1]), body);
+    confirmed(receipt);
+    return receipt;
+  }
   const result = parseWorldCommandResult(data);
   checkCommandReceipt(path, body, record(data), result);
   const collection = /^\/nodes\/([1-9]\d*)\/budget-collect$/.exec(path);
@@ -279,9 +292,10 @@ export async function sendWorldCommand(path: string, body: Record<string, unknow
       || new Set(changed).size !== changed.length) invalid();
     result.count = integer(record(data).count, 1, changed.length - 1);
   }
+  confirmed(result);
   return result;
 }
-export const isWorldCommandPath = (path: string): boolean => /^\/economy\/storage\/[1-9]\d*\/expand$/.test(path) || /^\/professions\/[1-9]\d*\/(enroll|level-up)$/.test(path) || /^\/beds\/[1-9]\d*\/(dig|sow|water|harvest|cancel)$/.test(path) || path === '/onboarding/join' || path === '/workspace/craft' || path === '/storage/recover' || path === '/storage/transfer' || path === '/storage/chest-repair' || /^\/nodes\/[1-9]\d*\/(move|archive|invest|budget-grant|budget-collect|supplies-starter|supplies-gather|collect|pay|finance-policy|order-publish|order-deliver|order-cancel|premises-publish|premises-buy|premises-withdraw|shelter-claim|shelter-deploy|shelter-fold|shelter-lodge|shelter-leave|shelter-repair|harvest-price|harvest-buy|harvest-withdraw|garden-publish|garden-withdraw|garden-buy|garden-expand|map-explore|map-buy|warehouse-expand|equipment-expand|housing-lodge|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|repair-contract|demolish)$/.test(path);
+export const isWorldCommandPath = (path: string): boolean => /^\/economy\/storage\/[1-9]\d*\/expand$/.test(path) || /^\/professions\/[1-9]\d*\/(enroll|level-up)$/.test(path) || /^\/beds\/[1-9]\d*\/(dig|sow|water|harvest|cancel)$/.test(path) || path === '/onboarding/join' || path === '/workspace/craft' || path === '/storage/recover' || path === '/storage/transfer' || path === '/storage/tool-repair' || path === '/storage/chest-repair' || /^\/nodes\/[1-9]\d*\/(move|archive|invest|budget-grant|budget-collect|supplies-starter|supplies-gather|collect|pay|finance-policy|order-publish|order-deliver|order-cancel|premises-publish|premises-buy|premises-withdraw|shelter-claim|shelter-deploy|shelter-fold|shelter-lodge|shelter-leave|shelter-repair|harvest-price|harvest-buy|harvest-withdraw|garden-publish|garden-withdraw|garden-buy|garden-expand|map-explore|map-buy|warehouse-expand|equipment-expand|housing-lodge|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|repair-contract|demolish)$/.test(path);
 export async function loadWorldOnboarding(): Promise<WorldOnboarding> {
   const row = record((await readApi(url('/onboarding'))).data);
   return { world_id: integer(row.world_id, 1), joined: boolean(row.joined), starter_site_id: nullableId(row.starter_site_id), joined_at: nullableId(row.joined_at), grace_until: nullableId(row.grace_until), server_time: integer(row.server_time), join_available: boolean(row.join_available) };
