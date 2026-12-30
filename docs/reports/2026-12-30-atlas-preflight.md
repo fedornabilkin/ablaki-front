@@ -1,21 +1,21 @@
 # Бюджет, склад и рюкзак. Проверка перед выпуском 30 декабря 2026
 
-**Решение — сначала повторная приёмка клиента на test после согласования.** В текущей версии потеря ответа на пополнение и последующий отзыв доступа к бюджету блокируют независимый перенос вещей. Исправление прошло изолированные проверки. На test его ещё нет. Для production потребуется отдельное разрешение.
+**Повторная проверка выполнена.** На test опубликован клиент [073a763](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744564631/job/163246485914) с исправлением восстановления платежей и компактным рюкзаком. [Результаты](../plan/done/2026-12-30-backpack.md). Дождаться ручной приёмки и отдельного разрешения на production.
 
 [Планы и варианты следующего шага](../plan/README.md#что-выбрать-дальше) · [Порядок выпуска](#порядок-выпуска) · [Все различия](#состав-пакета)
 
 ## Какие версии сравнивали
 
-Сверены удалённые ветки, SHA и результаты заданий GitHub Actions. Ссылки в первых двух строках ведут на успешные публикации. На серверы для новой диагностики не заходили. Перед выпуском нужно ещё раз подтвердить фактическую версию, отсутствие ручных изменений и состояние служб.
+Сверены удалённые ветки, SHA и результаты заданий GitHub Actions. Ссылки в первых двух строках ведут на успешные публикации. Новой диагностики production не проводили. Перед выпуском нужно ещё раз подтвердить фактическую версию, отсутствие ручных изменений и состояние служб.
 
 | Состояние | API | Интерфейс |
 | --- | --- | --- |
 | Последняя подтверждённая публикация production | [4ba5b74](https://github.com/fedornabilkin/ablaki/actions/runs/52700312713/job/163097991376) | [566f8c6](https://github.com/fedornabilkin/ablaki-front/actions/runs/52700653636/job/163099286132) |
-| Остаётся на test для ручной проверки | [34d44ce](https://github.com/fedornabilkin/ablaki/actions/runs/52736994647/job/163221726301) | [f552c7b](https://github.com/fedornabilkin/ablaki-front/actions/runs/52737739568/job/163223550950) |
-| Игровые изменения из `feature/14-backpack-cards` | [1df1132](https://github.com/fedornabilkin/ablaki/commit/1df11327ba03bb9350bbb328ad7abcf474d4bedd) · [CI](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709) | [6b549e7](https://github.com/fedornabilkin/ablaki-front/commit/6b549e700990073a3e3e48d0bf9bb200474a786b) · [CI](https://github.com/fedornabilkin/ablaki-front/actions/runs/52735975285) |
-| Кандидат с исправлением для следующей приёмки | Тот же `1df1132` | [df74135](https://github.com/fedornabilkin/ablaki-front/commit/df7413510d0482b2573dff2f1df6981e81b0d468) · [сборка test](https://github.com/fedornabilkin/ablaki-front/actions/runs/52741309038/job/163234948627) · [сборка production](https://github.com/fedornabilkin/ablaki-front/actions/runs/52741309038/job/163234949035) |
+| Текущий test | [34d44ce](https://github.com/fedornabilkin/ablaki/actions/runs/52736994647/job/163221726301) | [073a763](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744564631/job/163246485914) · [расширенные проверки](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744564631/job/163246678461) |
+| Кандидат в production | [1df1132](https://github.com/fedornabilkin/ablaki/commit/1df11327ba03bb9350bbb328ad7abcf474d4bedd) · [CI](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709) | [b1f1dff](https://github.com/fedornabilkin/ablaki-front/commit/b1f1dff30f371d6e045fe3894834e5074ba2269d) · [CI](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744295244) |
+| Прежняя проверенная основа рюкзака | `1df1132` | [6b549e7](https://github.com/fedornabilkin/ablaki-front/commit/6b549e700990073a3e3e48d0bf9bb200474a786b) · [прежний test f552c7b](https://github.com/fedornabilkin/ablaki-front/actions/runs/52737739568/job/163223550950) |
 
-`feature/15-atlas-recovery` содержит одну поправку поверх `6b549e7`. Задания prepare собрали пакеты для разных окружений. Они ничего не переключали.
+В `feature/16-backpack-layout` над прежней основой находятся [восстановление платежей](https://github.com/fedornabilkin/ablaki-front/commit/df7413510d0482b2573dff2f1df6981e81b0d468), [компоновка](https://github.com/fedornabilkin/ablaki-front/commit/66923c5bf192da8b052f1ce1035cd5d938aec666) и [границы подписей](https://github.com/fedornabilkin/ablaki-front/commit/b1f1dff30f371d6e045fe3894834e5074ba2269d). Отдельно подготовлены [пакет test](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744295244/job/163245038680) и [пакет production](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744295244/job/163245038230). Подготовка пакета production не переключала сайт.
 
 ## Что проверено
 
@@ -43,9 +43,9 @@
 
 ## Порядок выпуска
 
-**Пробный перенос без записи в ветки.** Полное слияние клиентской рабочей ветки с test даёт шесть конфликтов, включая сценарий выкладки. В отдельном временном индексе на `f552c7b` применили только разницу `6b549e7 → df74135`. Все девять файлов применились без конфликтов. Поддерево `project/` в обоих случаях имеет идентификатор `bc5560544339c242dcf72d3537b4d986ed4b1657`. Остались ровно три штатных отличия test вне приложения. При сдвиге исходных версий проверку повторить.
+**Интеграция на test.** При полном слиянии прежней рабочей ветки с test возникали шесть конфликтов. Перенесли только три коммита поверх `f552c7b`. В [разнице](https://github.com/fedornabilkin/ablaki-front/compare/f552c7b20d949d368ef2f64158fcbeab4b5900ba..073a763099c770fcb046cc0e4eea9fa6710268f0) 13 файлов приложения и тестов. Дерево `project/` совпало с кандидатом `b1f1dff`. Его идентификатор `a1a1961ff1919afa6f0976f69d3da2d824ffd8d0`. Пройдены 1 086 тестов и 58 проверок выкладки.
 
-1. Дождаться окончания текущей проверки и разрешения обновить test. Перенести только поправку клиента поверх актуальной тестовой интеграции с сохранением её сценариев публикации. Сверить дерево `project/` с `df74135` и API с проверенным набором изменений. Проверить SHA и результаты обязательных заданий. Повторить обрыв ответа, отзыв доступа, перенос, старую вкладку, вход из футера и возврат. Для операций с записью использовать только разрешённые тестовые фикстуры.
+1. Проверить на телефоне вход из меню, видимость свободных мест, удобство поиска и возврат из склада. На test не имитировать обрыв платежа реального пользователя. [Испытания отказов](../plan/done/2026-12-30-backpack.md) прошли на синтетических данных. При сдвиге веток повторить сверку и затронутые проверки.
 2. Перед production получить отдельное подтверждение. Сверить оба master с фактическими развёрнутыми SHA, проверенные артефакты, параметры API/WS, контрольные суммы и доступное место. Сохранить предыдущие сборки и статические файлы. Подтвердить свежую восстановимую резервную копию PostgreSQL 16, доступность журнала для восстановления на момент переключения и проверку восстановления в изоляции. Зафиксировать исходные обезличенные счётчики операций и состояние служб. При расхождении базы сравнения, новой миграции, незавершённом релизе, блокировке записи или отсутствии резерва остановиться.
 3. **Сначала сервер.** По согласованной процедуре опубликовать только проверенную игровую ветку. Ещё раз сверить дерево, если изменился итоговый SHA. В составе нет миграций БД, изменения профиля экономики и зависимостей. Не переустанавливать мир, не переносить дворы, не создавать страны, не переписывать справочник и пользовательские описания. Изменение файлов справочника на test ранее затронуло установщик. На production для такого набора путей обычный сценарий не вызывает `world-update` при отсутствии `world-release.pending`. При иной классификации остановиться до запуска. Проверить совпадение отпечатка PHP и Composer с активной установкой, PHP 8.3.36 и наличие автозагрузчика. При несовпадении штатная замена окружения может остановить nginx и PHP. Такой выпуск требует отдельной репетиции.
 4. Дождаться готовности API, PostgreSQL, PHP, worker, cron и WebSocket. Проверить отсутствие ожидающих миграций, доступность чтения мира, бюджета и хранилищ, обратную совместимость старого запроса переноса. В изоляции проверить `scope=reachable`, расчёт `stack/all`, неизменность цен, отказ без прав и повтор с прежним ключом. Остановить выпуск при ошибке. Старый сервер требует позицию и количество, поэтому новый клиент раньше API включать нельзя.
@@ -59,16 +59,16 @@
 
 ## Состав пакета
 
-Для каждого репозитория сравнили деревья последнего production, игровой ветки и test. В API из 60 отличий 26 входят в основу кандидата и побайтово совпадают с test. Остальные 34 включают различия в выпуске, прежней защите записи, переносе дворов, тестовой установке, документации и проверках. Сохраняем соответствующие файлы production. В интерфейсе из 76 отличий 73 входят в основу. Весь каталог `project/` совпадает с test. Исключены три изменения процедуры выкладки и документации. Поправка затрагивает девять файлов, из них два добавляются к перечню изменённых путей относительно production. Итоговый клиент отличается от production в 75 файлах.
+В API из 60 различий с production в пакет входят 26. Исключены 34 отличия, включая механизмы выпуска, защиту записи, перенос дворов, тестовую установку, документацию и проверки. В интерфейсе из 80 отличий входят 77. Все файлы приложения и тестов клиента совпадают с test. Три различия процедур выкладки и документации исключены. Для каждого файла сравнение выполнено по содержимому Git.
 
-Не сливать test целиком. В кандидате нет новых страниц прототипов, эксперимента с десятью персонажами и изменений отдельного стенда. В списках ниже A означает добавление, M — изменение, D — отсутствие файла в test относительно production. Строки в исключённых списках не являются поручением удалить эти файлы.
+Не сливать test целиком. В кандидате нет новых страниц прототипов, эксперимента с десятью персонажами и изменений отдельного стенда. В списках ниже A означает добавление, M — изменение, D — отсутствие файла в test относительно production. При выпуске исключённых путей сохраняется содержимое production.
 
 ### ablaki
 
-[Production → test](https://github.com/fedornabilkin/ablaki/compare/4ba5b74d929b6a0a9a4ef19643495c4f5ac4440b..34d44ce8ad63e6dead89b3567ac7a913dfd91b8d) · [Production → основа](https://github.com/fedornabilkin/ablaki/compare/4ba5b74d929b6a0a9a4ef19643495c4f5ac4440b..1df11327ba03bb9350bbb328ad7abcf474d4bedd) · [Основа → test](https://github.com/fedornabilkin/ablaki/compare/1df11327ba03bb9350bbb328ad7abcf474d4bedd..34d44ce8ad63e6dead89b3567ac7a913dfd91b8d)
+[Production → test](https://github.com/fedornabilkin/ablaki/compare/4ba5b74d929b6a0a9a4ef19643495c4f5ac4440b..34d44ce8ad63e6dead89b3567ac7a913dfd91b8d) · [Production → кандидат](https://github.com/fedornabilkin/ablaki/compare/4ba5b74d929b6a0a9a4ef19643495c4f5ac4440b..1df11327ba03bb9350bbb328ad7abcf474d4bedd) · [Кандидат → test](https://github.com/fedornabilkin/ablaki/compare/1df11327ba03bb9350bbb328ad7abcf474d4bedd..34d44ce8ad63e6dead89b3567ac7a913dfd91b8d)
 
 <details>
-<summary>В основе выпуска (26)</summary>
+<summary>В кандидате (26)</summary>
 
 ```text
 M  yii2/common/modules/world/apiControllers/ObjectApiController.php
@@ -145,10 +145,10 @@ M  yii2/tests/release/world-domain-regression.php
 
 ### ablaki-front
 
-[Production → test](https://github.com/fedornabilkin/ablaki-front/compare/566f8c62815b537ee5a4a1b84be429cf9b8a00ec..f552c7b20d949d368ef2f64158fcbeab4b5900ba) · [Production → основа](https://github.com/fedornabilkin/ablaki-front/compare/566f8c62815b537ee5a4a1b84be429cf9b8a00ec..6b549e700990073a3e3e48d0bf9bb200474a786b) · [Основа → test](https://github.com/fedornabilkin/ablaki-front/compare/6b549e700990073a3e3e48d0bf9bb200474a786b..f552c7b20d949d368ef2f64158fcbeab4b5900ba)
+[Production → test](https://github.com/fedornabilkin/ablaki-front/compare/566f8c62815b537ee5a4a1b84be429cf9b8a00ec..073a763099c770fcb046cc0e4eea9fa6710268f0) · [Production → кандидат](https://github.com/fedornabilkin/ablaki-front/compare/566f8c62815b537ee5a4a1b84be429cf9b8a00ec..b1f1dff30f371d6e045fe3894834e5074ba2269d) · [Кандидат → test](https://github.com/fedornabilkin/ablaki-front/compare/b1f1dff30f371d6e045fe3894834e5074ba2269d..073a763099c770fcb046cc0e4eea9fa6710268f0)
 
 <details>
-<summary>В основе выпуска (73)</summary>
+<summary>В кандидате (77)</summary>
 
 ```text
 M  project/src/components/ItemCellContent.vue
@@ -156,6 +156,7 @@ M  project/src/components/PagePager.vue
 M  project/src/components/navbar/NavBar.vue
 M  project/src/components/pages/craft/CraftInventory.vue
 M  project/src/components/pages/craft/CraftRoadmap.vue
+M  project/src/components/pages/craft/CraftSlotGrid.vue
 M  project/src/components/pages/craft/Workshop.vue
 M  project/src/components/pages/player/CharacterProfile.vue
 M  project/src/components/pages/player/PlayerPage.vue
@@ -176,9 +177,11 @@ M  project/src/components/pages/world/WorldMapBoard.vue
 M  project/src/components/pages/world/WorldMapScene.vue
 M  project/src/components/pages/world/WorldMarketPanel.vue
 M  project/src/components/pages/world/WorldMvpProgress.vue
+M  project/src/components/pages/world/WorldRecovery.vue
 M  project/src/components/pages/world/WorldRim.vue
 M  project/src/components/pages/world/WorldStorageExpansion.vue
 M  project/src/components/pages/world/WorldStorageGrid.vue
+M  project/src/components/pages/world/WorldStoragePage.vue
 M  project/src/components/pages/world/WorldTreasuryPanel.vue
 M  project/src/components/pages/world/WorldTreasuryReceipts.vue
 M  project/src/components/pages/world/WorldWorkspace.vue
@@ -211,6 +214,7 @@ A  project/tests/atlas-position.test.ts
 A  project/tests/atlas-storage.view.test.ts
 M  project/tests/camp-atlas.view.test.ts
 M  project/tests/classicCraft.test.ts
+M  project/tests/craftInventoryInteraction.view.test.ts
 M  project/tests/craftView.slow.test.ts
 M  project/tests/world-civic.test.ts
 M  project/tests/world-command-replies.test.ts
@@ -235,23 +239,6 @@ M  project/tests/world-rim.view.test.ts
 M  .github/workflows/node.js.yml
 M  deploy/frontend-deploy.sh
 M  docs/operations/deployment-github-vps.md
-```
-
-</details>
-
-<details>
-<summary>Отдельная поправка клиента после сверки (9 файлов, вне test)</summary>
-
-```text
-M  project/src/components/pages/craft/Workshop.vue
-M  project/src/components/pages/world/WorldAtlas.vue
-M  project/src/components/pages/world/WorldEconomyPanel.vue
-M  project/src/components/pages/world/WorldRecovery.vue
-M  project/src/components/pages/world/WorldStoragePage.vue
-M  project/src/components/pages/world/WorldWorkspace.vue
-M  project/src/hooks/useWorldCommand.ts
-M  project/tests/world-economy-commands.test.ts
-M  project/tests/world-finance-branch.view.test.ts
 ```
 
 </details>
