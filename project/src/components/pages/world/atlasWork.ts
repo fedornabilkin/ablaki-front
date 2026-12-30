@@ -1,10 +1,15 @@
 import { computed, inject, ref, watch, type InjectionKey, type ShallowRef } from 'vue';
 import type { Build } from '@/services/api/simpleWorld';
+import { workPercent } from '@/entities/world/mapSignals';
 import type { WorldNode } from '@/entities/world/types';
 import { projectedBuildSeconds } from '@/entities/world/buildProgress';
 
 export type WorkSignal = { id: number; repair: boolean; until: number; received: number; progress?: number };
 export const atlasWorkKey: InjectionKey<ShallowRef<WorkSignal | undefined>> = Symbol('atlasWork');
+
+export function displayedProgress(node: WorldNode, live?: WorkSignal) {
+  return live?.id === node.id && Date.now() - live.received < 60000 ? live.progress : workPercent(node);
+}
 
 // A successful panel receipt can arrive before the next map snapshot.
 export function panelSignal(build: Build, justStarted = false): WorkSignal {

@@ -9,6 +9,7 @@ export interface BoardProps {
   canAdd: boolean;
   single: boolean;
   overview?: boolean;
+  docked?: boolean;
   placementPreview?: boolean;
   space?: AtlasSpace;
   levels?: AtlasLevel[];
@@ -73,7 +74,7 @@ const layers = computed(() => {
     const drawing = buildMapScene(map.items, map.cells, bounds, atlasOrigin);
     drawing.grid.regions = tiles.map(t => t.bounds);
     const board = {
-      ...props, bounds, map, tiles, playerMark: undefined, selection: [], boundary: undefined,
+      ...props, bounds, map, tiles, docked: false, playerMark: undefined, selection: [], boundary: undefined,
       selectedNode: undefined, equipment: (p: MapPoint) => map.equipment_cells?.find(e => p.x === e.x && p.y === e.y),
       occupied: (p: MapPoint) => map.items.some(n => n.status !== 'archived' && occupiesCell(n, p)),
     };
@@ -216,7 +217,7 @@ function controlPoint(point: MapPoint) {
   const view = camera.currentView(), scale = camera.currentScale();
   const p = inLayer(plotCenter(scene.value.grid, point), 1 / currentFactor.value);
   return { x: (p.x - view.x) * scale, y: (p.y - view.y) * scale,
-    half: rowHeight * scale / currentFactor.value, width: view.width * scale, height: view.height * scale };
+    scale: scale / currentFactor.value, width: view.width * scale, height: view.height * scale };
 }
 defineExpose({
   controlPoint,
