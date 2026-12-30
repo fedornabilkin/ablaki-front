@@ -8,11 +8,11 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-OLD = 'b7af763cb453587a9b054b3c80c230d017645e2f'
-NEW = '249f056b1466eed0cbfa5a4e0cb3d83e17bd8a70'
+OLD = 'fbe05fff69ba92d86be2b5891a730e4e9ec5a3f7'
+NEW = '3eb9adbb009986decb6d959217302b1f3a08b650'
 QA = 'utm_source=telegram&utm_medium=social&utm_campaign=ablakin_world&utm_content=qa_guest_map'
 TAGS = parse_qs(QA)
-BOARD = 'main.spectator .pan-map'
+BOARD = '#atlas.spectator .pan-map'
 stage = 'start'
 
 
@@ -115,92 +115,92 @@ def home(browser, width):
 
 
 
-def facades(http):
-    mark('Check anonymous exteriors via public geography only')
-    def point(row):
-        return row['x'], row['y']
-    sites = []
-    queue = ['']
-    visited = set()
-    shown = masked = 0
-    while queue and len(visited) < 12:
-        query = queue.pop(0)
-        if query in visited:
-            continue
-        visited.add(query)
+def geography(http):
+    mark('Check real camps and descendants via public geography only')
+    queue, sites, seen = [''], [], set()
+
+    def read(query):
         res = get(http, API + '/v1/world/atlas' + query)
         assert 'no-store' in res.headers.get('cache-control', '')
         data = res.json()
+        assert not data.get('exteriors')
+        assert set(data) <= {'path', 'items', 'terrain', 'cells'}
+        assert all(set(cell) == {'x','y','state'} for cell in data['cells'])
+        for row in data['path'] + data['items']:
+            assert set(row) == {'id', 'type', 'label', 'status', 'coordinates', 'map', 'footprint',
+                                'plot_kind', 'map_kind', 'presence_count', 'working'}
+            assert row['id'] > 0 and row['status'] != 'archived'
+        return data
+
+    while queue and len(seen) < 12:
+        query = queue.pop(0)
+        if query in seen:
+            continue
+        seen.add(query)
+        data = read(query)
         queue[:0] = ['?id=' + str(child['id'])
                      for kind in ('COUNTRY', 'REGION', 'SETTLEMENT')
                      for child in data['items'] if child['type'] == kind]
-        anchors = {point(cell) for cell in data['cells'] if cell['state'] == 'open'}
-        for row in data['exteriors']:
-            assert point(row) in anchors and set(row) <= {'x', 'y', 'yard'}
-            if 'yard' not in row:
+        if data['path'][-1]['type'] != 'SETTLEMENT':
+            continue
+        for row in data['items']:
+            if row['plot_kind'] != 'campsite' or len(sites) >= 4:
                 continue
-            city = data['path'][-1]
-            assert city['type'] == 'SETTLEMENT'
-            yard = row['yard']
-            assert set(yard) == {'bounds', 'items'}
-            bounds = yard['bounds']
-            assert set(bounds) == {'width', 'height', 'x', 'y'} and bounds['width'] == bounds['height'] == 5
-            for item in yard['items']:
-                assert set(item) in ({'x', 'y'}, {'x', 'y', 'kind'})
-                assert all(0 <= item[k] - bounds[k] < 5 for k in ('x', 'y'))
-                shown += int('kind' in item)
-                masked += int('kind' not in item)
-            centre = (bounds['x'] + 2, bounds['y'] + 2)
-            coords = {(o['x'] - centre[0], o['y'] - centre[1]) for o in yard['items']}
-            assert len(coords) == len(yard['items'])
-            sites.append((city['id'], '%d,%d' % point(row), coords))
-    print('Coverage pages', len(visited), 'yards', len(sites), 'occupied', sum(bool(site[2]) for site in sites), 'typed', shown, 'anonymous', masked)
-    assert len(sites) >= 2 and shown and masked
+            camp = read('?id=' + str(row['id']))
+            assert [entry['id'] for entry in camp['path']] == [entry['id'] for entry in data['path']] + [row['id']]
+            expected = {child['id'] for child in camp['items']}
+            if expected:
+                inner = read('?id=' + str(min(expected)))
+                assert inner['path'][-2]['id'] == row['id'] and inner['path'][-1]['id'] == min(expected)
+            sites.append((row['id'], expected))
+    print('Coverage pages', len(seen), 'camps', len(sites), 'children', sum(len(ids) for _, ids in sites))
+    assert sites
     return sites
 
 
 def check_layout(p, board):
     assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    top = p.locator('.site-header').bounding_box()
-    box = board.bounding_box()
-    gap = box['y'] - top['height'] - top['y']
-    print('Layout header, gap, map height', round(top['height']), round(gap, 2), round(box['height']))
-    assert top['height'] < 60 and 0 <= gap <= 2
-    assert box['y'] + box['height'] <= p.viewport_size['height']
+    for offset in (0, 40, 166, 0):
+        p.evaluate('y => scrollTo(0,y)', offset)
+        p.wait_for_timeout(420)
+        top = p.locator('.site-header').bounding_box()
+        trail = p.locator('#atlas .trail').bounding_box()
+        toolbar = p.locator('#atlas .toolbar').bounding_box()
+        box = board.bounding_box()
+        bar = p.locator('.mobile-nav').bounding_box()
+        assert toolbar['y'] >= top['height'] - 1
+        if not offset:
+            assert abs(trail['y'] - top['height']) < 6 and abs(trail['y'] + trail['height'] - toolbar['y']) < 3
+        else:
+            assert abs(toolbar['y'] - top['height']) < 2
+        assert abs(box['y'] - toolbar['y'] - toolbar['height']) < 3
+        assert box['y'] + box['height'] <= (bar['y'] if bar else p.viewport_size['height']) + 1
+    print('Layout header, trail, toolbar and map', *[round(el['height']) for el in (top,trail,toolbar,box)])
 
 
 def check_site(p, board, site):
-    mark('Open anonymous exterior of existing camp')
-    city, point, expected = site
-    p.goto(SITE + '/?atlas=' + str(city) + '&yard=' + point + '&' + QA, wait_until='domcontentloaded')
+    mark('Open camp and inspect actual landmarks')
+    camp, expected = site
+    p.goto(SITE + '/?atlas=' + str(camp) + '&' + QA, wait_until='domcontentloaded')
     board.wait_for()
     p.wait_for_timeout(1050)
     check_layout(p, board)
-    assert campaign(p.url)['yard'] == [point]
-    objects = p.locator('.landmark[data-node-id^="-"][tabindex="0"]')
-    # The atlas also draws neighbouring maps and a margin, especially in portrait.
-    # Invert the existing isometric projection around the centred 5x5 tile.
-    positions = objects.evaluate_all("""els => els.map(e => {
-    const m = e.getScreenCTM();
-    const box = e.closest('.pan-map').getBoundingClientRect();
-    const sum = (m.e - box.x - box.width / 2) / (116 * m.a);
-    const delta = (m.f - box.y - box.height / 2) / (70 * m.d);
-    return [Math.round((sum + delta) / 2), Math.round((sum - delta) / 2)];
-})""")
-    local = {idx: (x, y) for idx, (x, y) in enumerate(positions) if max(abs(x), abs(y)) <= 2}
-    print('Expected, on this site, on neighbours, matching anchors', len(expected), len(local),
-          len(positions) - len(local), set(local.values()) == expected)
-    assert len(local) == len(expected) and set(local.values()) == expected
-    assert p.locator('main.spectator section.card').filter(has_text='Объектов на карте · ' + str(len(expected))).count()
-    if not expected:
-        return
-    objects.nth(next(iter(local))).focus()
-    p.keyboard.press('Space')
-    p.locator('main.spectator section.card').filter(has_text='Без доступа внутрь').first.wait_for(state='attached')
-    assert not p.locator('main.spectator section.card button').count()
-    p.keyboard.press('Enter')
-    p.wait_for_timeout(550)
-    assert campaign(p.url)['yard'] == [point]
+    assert campaign(p.url)['atlas'] == [str(camp)]
+    assert not p.locator('#atlas .dock,#atlas .storage-trigger,#atlas .budget,#atlas .fa-lock').count()
+    objects = p.locator('.landmark[data-node-id][tabindex="0"]')
+    ids = objects.evaluate_all('els => els.map(e => Number(e.dataset.nodeId))')
+    print('Expected, matched on camp, all in viewport',len(expected),len(set(ids) & expected),len(ids))
+    assert expected <= set(ids) and all(i > 0 for i in ids)
+    if expected:
+        child = min(expected)
+        p.locator('.landmark[data-node-id="' + str(child) + '"][tabindex="0"]').first.focus()
+        p.keyboard.press('Enter')
+        p.wait_for_function("id => new URL(location.href).searchParams.get('atlas') === id",arg=str(child))
+        p.wait_for_timeout(1100)
+        board.wait_for()
+        assert campaign(p.url)['atlas'] == [str(child)]
+        assert not p.locator('#atlas .dock,#atlas .storage-trigger,#atlas .budget,#atlas .fa-lock').count()
+        mark('Opened real inner map')
 
 
 def test_page(browser, width, site):
@@ -288,7 +288,7 @@ def test_page(browser, width, site):
 def run(pw):
     http = pw.request.new_context()
     check_contract(http)
-    sites = facades(http)
+    sites = geography(http)
     with pw.chromium.launch(executable_path=shutil.which('google-chrome'), headless=True) as browser:
         if version(http) == OLD:
             mark('Opening previous frontend against new HTTP/WS')
