@@ -9,8 +9,8 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-OLD = 'e8a1b8280b4264ec6e2e7df7727c544b6b41b406'
-NEW = 'c5fc0bcd876192f1bf578c3f21330cca8698c95f'
+OLD = 'c5fc0bcd876192f1bf578c3f21330cca8698c95f'
+NEW = '948be1770c5268747eb129c834131969921f26f8'
 QA = 'utm_source=telegram&utm_medium=social&utm_campaign=ablakin_world&utm_content=qa_guest_map'
 TAGS = parse_qs(QA)
 BOARD = '#atlas.spectator .pan-map'
@@ -238,7 +238,9 @@ def check_market(p, board, market_id):
     name = re.search(r'AtlasMarketDialog-[\w-]+\.js', source).group()
     trade = get(p.request, SITE + '/assets/' + name).body().decode('utf-8')
     assert all(s in trade for s in ('atlas-market-dialog', 'Спишется', 'Поступит'))
-    print('Market asset verified', name)
+    assert all(s in trade for s in ('На выкуп', 'Доступный бюджет', 'Состав суммы', 'market-funds', 'Куплено', 'Продано'))
+    assert 'purse' not in trade
+    print('Compact market asset verified', name)
     if not market_id:
         print('No public market in sample')
         return
