@@ -14,7 +14,8 @@ import WorldCredits from '../world/WorldCredits.vue';
 import WorldAutomationDiary from '../world/WorldAutomationDiary.vue';
 import WorldQuotaNotice from '../world/WorldQuotaNotice.vue';
 
-const props = defineProps<{ demoLayout: DemoLayout }>();
+const props = defineProps<{ demoLayout?: DemoLayout }>();
+const layout = computed(() => props.demoLayout ?? 1);
 const store = useStore();
 const user = computed(() => store.getters['auth/user']);
 const session = computed(() => store.state.auth.revision);
@@ -35,8 +36,8 @@ const sections = computed(() => [
   { id: 'day', name: 'Дневник', icon: 'calendar-days' },
 ]);
 const section = ref('skills');
-watch(() => props.demoLayout, layout => { section.value = layout === 3 ? 'goals' : 'skills'; }, { immediate:true });
-const panels = computed(() => props.demoLayout === 2 ? sections.value : sections.value.filter(t => t.id === section.value));
+watch(layout, value => { section.value = value === 3 ? 'goals' : 'skills'; }, { immediate:true });
+const panels = computed(() => layout.value === 2 ? sections.value : sections.value.filter(t => t.id === section.value));
 const writable = ref(false), loading = ref(false), error = ref(''), homeError = ref('');
 const locked = computed(() => loading.value || runner.busy.value || !!runner.pending.value || !writable.value);
 let generation = 0;
@@ -74,9 +75,9 @@ watch(session, load, { immediate: true });
 onScopeDispose(() => { generation++; });
 </script>
 <template lang="pug">
-article.sheet(:class="'profile-' + demoLayout")
+article.sheet(:class="'profile-' + layout")
   header.portrait
-    user-avatar(:user="user" picture-only :size="demoLayout === 1 ? 64 : 42" :online="false")
+    user-avatar(:user="user" picture-only :size="layout === 1 ? 64 : 42" :online="false")
     .identity
       strong {{ user.username || user.login }}
       router-link(v-if="home" :to="'/world/atlas/' + home.id")
@@ -106,19 +107,19 @@ article.sheet(:class="'profile-' + demoLayout")
     router-link.work(v-if="overview.progression.extractionWork" :to="'/world/atlas/' + overview.progression.extractionWork.nodeId")
       font-awesome-icon(icon="mountain")
       | {{ overview.progression.extractionWork.name }}
-    nav.sections(v-if="demoLayout !== 2" aria-label="Разделы персонажа")
+    nav.sections(v-if="layout !== 2" aria-label="Разделы персонажа")
       button(v-for="tab in sections" :key="tab.id" type="button" :aria-pressed="section === tab.id" :aria-label="tab.name" :title="tab.name" @click="section = tab.id")
         font-awesome-icon(:icon="tab.icon" aria-hidden="true")
         span {{ tab.name }}
         small(v-if="tab.count !== undefined") {{ tab.count }}
     template(v-for="panel in panels" :key="panel.id")
-      button.folder(v-if="demoLayout === 2" type="button" :aria-expanded="section === panel.id" @click="section = section === panel.id ? '' : panel.id")
+      button.folder(v-if="layout === 2" type="button" :aria-expanded="section === panel.id" @click="section = section === panel.id ? '' : panel.id")
         font-awesome-icon(:icon="panel.icon" aria-hidden="true")
         span {{ panel.name }}
         small {{ panel.count }}
         font-awesome-icon(icon="chevron-right" :rotation="section === panel.id ? 90 : undefined" aria-hidden="true")
       section.readout(v-if="section === panel.id" :aria-label="panel.name" aria-live="polite")
-        h2(v-if="demoLayout !== 2") {{ panel.name }}
+        h2(v-if="layout !== 2") {{ panel.name }}
         template(v-if="section === 'skills'")
           p(v-if="!skills.length") Опыта пока нет.
           .rows
@@ -134,10 +135,10 @@ article.sheet(:class="'profile-' + demoLayout")
               | {{ food.name }} ×{{ food.quantity }}
             small +{{ food.restore }} HP
             button.eat(type="button" :disabled="locked || !food.canEat || !food.quantity" :aria-label="'Съесть ' + food.name" @click="act('food', food.code)") Съесть
-          router-link(:to="demoPath('backpack',demoLayout)") Рюкзак →
+          router-link(:to="demoLayout ? demoPath('backpack',demoLayout) : '/world/workspace/inventory'") Рюкзак →
         template(v-if="section === 'goals'")
           p(v-if="!profile.goals.length") Нет заданий.
-          details(v-for="goal in profile.goals" :open="demoLayout === 3 && !goal.claimed" :key="goal.code")
+          details(v-for="goal in profile.goals" :open="layout === 3 && !goal.claimed" :key="goal.code")
             summary {{ goal.code === 'day-1' ? 'Лагерь' : 'Ресурсы' }} · {{ goal.steps.filter(s => s.completed).length }} / {{ goal.steps.length }}
             p(v-for="step in goal.steps" :key="step.code") {{ step.completed ? '✓' : '○' }} {{ milestoneLabels[step.code] || step.code }} · {{ step.quantity }}/{{ step.required }}
             button.eat(v-if="!goal.claimed" type="button" :disabled="locked || !goal.canClaim" @click="act('goals/claim',goal.code)") Получить #[world-credits(:value="goal.credits")]
@@ -146,7 +147,7 @@ article.sheet(:class="'profile-' + demoLayout")
         template(v-if="section === 'home'")
           router-link(v-if="lodging" :to="'/world/atlas/' + lodging.node_id") {{ lodging.node_name || (lodging.kind === 'house' ? 'Дом' : 'Шалаш') }} →
           p(v-else-if="!loading && !homeError") Ночлег не назначен.
-          router-link(to="/world/character") Все объекты и хранилища →
+          router-link(to="/world/character?objects_page=1") Все объекты и хранилища →
         template(v-if="section === 'day'")
           world-automation-diary(:session="session")
           world-quota-notice(v-for="quota in profile.quotas" :key="quota.kind" :quota="quota" :server-time="profile.serverTime")

@@ -27,6 +27,22 @@ describe('portal route access', () => {
     }
     expect(paths.size).toBe(9);
   });
+  it.each([
+    ['/world/character', 'character'],
+    ['/world/workspace/inventory', 'backpack'],
+    ['/world/workspace/recipes', 'craft'],
+  ])('opens %s in the player layout without a demo switcher', (path, page) => {
+    const target = router.resolve(path + '?node=17&recipe_id=2#inventory');
+    expect(target.meta).toMatchObject({requiresAuth: true, hideBreadcrumbs: true});
+    expect(target.matched[0].props.default).toEqual({page});
+    expect(target.query).toEqual({node: '17', recipe_id: '2'});
+    expect(target.hash).toBe('#inventory');
+  });
+  it('leaves the standalone catalogue available before joining a camp', () => {
+    const target = router.resolve('/world/workspace/catalog?node=17');
+    expect(target.meta).toMatchObject({requiresAuth: true, workspaceSection: 'recipes'});
+    expect(target.matched[0].components!.default).toBe(router.resolve('/world/workspace/map').matched[0].components!.default);
+  });
   it('preserves the viewport between atlas levels, respecting history restoration', () => {
     const home = router.resolve('/world/camp'), level = router.resolve('/world/atlas/4');
     expect(scrollBehavior(level, home, null)).toBe(false);

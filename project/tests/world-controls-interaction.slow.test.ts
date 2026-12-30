@@ -701,6 +701,28 @@ describe('direct storage controls', () => {
   });
 });
 describe('one-click crafting', () => {
+  it('filters the recipe grid by trade and keeps the selected workshop, query and fragment without crafting', async () => {
+    vi.useFakeTimers();
+    Object.assign(mocks.route, {path: '/world/workspace/recipes', params: {}, query: {node: '42'}, hash: '#tools'});
+    mocks.workspace.mockImplementation(async (_node: number, selected = 2) => ({
+      ...workspace(42), recipe_id: selected, recipes: [
+        {...workspace().recipes[0], category: 'Деревообработка'},
+        {...workspace().recipes[0], id: 3, name: 'Верёвка', category: 'Ткачество'},
+      ],
+    }));
+    const view = mount(WorldWorkspace, () => ({contextNodeId: 42, embedded: true, demoLayout: 1, tradeGrid: true}));
+    await flushView();
+    const trades = findView(view.root, n => n.props['aria-label'] === 'Ремёсла')!;
+    const grid = findView(view.root, n => n.props['aria-label'] === 'Рецепты объекта')!;
+    const button = (parent: typeof grid, name: string) => findView(parent, n => n.tag === 'button' && viewText(n).includes(name));
+    expect(button(grid, 'Доска')).toBeDefined();
+    button(trades, 'Ткачество')!.props.onClick(); await flushView();
+    expect(button(grid, 'Доска')).toBeUndefined();
+    button(grid, 'Верёвка')!.props.onClick(); await flushView();
+    expect(mocks.push).toHaveBeenLastCalledWith({path: '/world/workspace/recipes', query: {node: '42', recipe_id: '3'}, hash: '#tools'});
+    expect(mocks.workspace).toHaveBeenLastCalledWith(42, 3);
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
   it('opens a recipe link, publishes selection in the URL and follows back navigation without crafting', async () => {
     mocks.route.query = { recipe_id: '3', view: 'craft' };
     mocks.workspace.mockImplementation(async (_node: number, selected = 2) => ({ ...workspace(), recipe_id: selected, recipes: [
