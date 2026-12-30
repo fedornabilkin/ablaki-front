@@ -8,6 +8,7 @@ type Card = Pick<WorldNode, 'id' | 'type' | 'label' | 'status' | 'coordinates' |
 };
 interface Snapshot {
   exteriors?: unknown;
+  terrain?: unknown;
   path: Card[];
   items: Card[];
   cells: { x: number; y: number; state: 'open' }[];
@@ -32,6 +33,7 @@ export function publicScreen(data: Snapshot, id: number | null, addresses = new 
       presence_count: row.presence_count, visibility: 'public', revision: 0, portable: false, owned_by_me: false,
       child_count: 0, descendant_count: 0, population_total: 0, actions: [],
       permissions: { manage: false, administer: false, storage: false },
+      publicMap: true,
       details: { map_kind: row.map_kind, plot_kind: row.plot_kind, working: row.working === true },
     };
   }
@@ -49,11 +51,13 @@ export function publicScreen(data: Snapshot, id: number | null, addresses = new 
     items = outdoor.children;
     cells = items.map(item => ({ ...item.coordinates, state: 'open' as const }));
   }
+  const terrain = !outdoor.yard && typeof data.terrain === 'string' && /^[0-5]{25}$/.test(data.terrain)
+    ? { version: 1 as const, tiles: data.terrain, survey: [] } : undefined;
   return {
     ...base,
     navigation: { node, breadcrumbs, parent_id: node.parent_id,
       siblings: { items: [], total: 0, pageSize: 20, currentPage: 1, pageCount: 0 } },
-    map: { node_id: node.id, bounds: node.map, cells, items, can_expand: false },
+    map: { node_id: node.id, bounds: node.map, cells, items, terrain, can_expand: false },
   };
 }
 
@@ -73,7 +77,7 @@ export async function loadPublicAtlas(id: number | null, addresses = new Exterio
 
 // Already drawn neighbouring yards are views of this very same city response.
 // Do not issue another GET or keep the previous facade after a placement disappears.
-export async function publicFrames(id: number | null, addresses: ExteriorAddresses, loaded?: Set<number>) {
+export async function publicFrames(id: number | null, addresses: ExteriorAddresses, loaded?: Set<number>): Promise<{ page: WorldScreen; related: Map<number, WorldScreen | null> }> {
   const yard = id === null ? undefined : addresses.yard(id);
   const parent = yard?.parent ?? id;
   if (parent !== null && (!Number.isSafeInteger(parent) || parent < 1)) throw new Error('invalid-public-map');
@@ -83,6 +87,15 @@ export async function publicFrames(id: number | null, addresses: ExteriorAddress
   pending.set(parent, current);
   try {
     const data = await current;
+    // Resolve a bookmarked yard from the former exterior-only API against
+    // the current settlement before fetching the actual campsite.
+    if (yard && data.path.at(-1)?.type === 'SETTLEMENT') {
+      const matches = data.items.filter(n => n.type === 'PLOT' && n.plot_kind === 'campsite'
+        && n.coordinates.x + ',' + n.coordinates.y === yard.point);
+      if (matches.length === 1 && Number.isSafeInteger(matches[0].id) && matches[0].id > 0) {
+        return publicFrames(matches[0].id, addresses, loaded);
+      }
+    }
     const page = publicScreen(data, parent, addresses, yard ? id! : undefined);
     const related = new Map<number, WorldScreen | null>();
     if (loaded && parent && data.path.at(-1)?.type === 'SETTLEMENT') {

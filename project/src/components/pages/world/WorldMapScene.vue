@@ -16,6 +16,7 @@ import { layerView } from '@/entities/world/atlasSpace';
 import type { BoardProps } from './WorldMapBoard.vue';
 import { landscapeLayer } from '@/entities/world/landscape';
 import { campSigns, hasCentre, campsite, localPoint, tileAt } from '@/entities/world/campAtlas';
+import { lockedBed } from '@/entities/world/mapZoom';
 import { mapPick, withinMap, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, objectKind, plotAt, plotOutline, plotCenter, plotPaths, rowHeight, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
@@ -242,7 +243,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
     key: marker.x + ':' + marker.y, x, y, node, coordinates, kind, active, target, details, here,
-    icon: anonymous ? 'lock' : sceneIcon(node, kind),
+    icon: sceneIcon(node, kind),
     name: node.label + suffix + (stage ? ' · ' + stage.label : '') + (details ? ' · ' + details.description : '') + (alert ? ' · ' + alert : '') + (progress === undefined ? '' : ' · ' + progress + '%'),
     label, alert, progress, sprite, stage, sparse, schematic,
   };
@@ -404,7 +405,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g(v-if="streets" aria-hidden="true" pointer-events="none")
       path.paving(v-if="streets.stones" :d="streets.stones" :fill="'url(#' + prefix + 'paving)'")
       path.scrub(v-if="streets.earth" :d="streets.earth" :fill="'url(#' + prefix + 'soil)'")
-    polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ selected: child === selectedFootprint, locked: child.type === 'BED' && !child.details.unlocked }" :data-node-id="child.id" :data-target-id="child.id")
+    polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ selected: child === selectedFootprint, locked: lockedBed(child) }" :data-node-id="child.id" :data-target-id="child.id")
     polygon.camp-border(v-for="b in borders" :key="'camp-' + b.key" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
     g.placement(v-if="placement" pointer-events="none" aria-hidden="true")
       path.blocked(v-if="placement.blocked" :d="placement.blocked")

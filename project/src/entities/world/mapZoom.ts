@@ -1,8 +1,13 @@
 import { occupiesCell, type MapPoint } from './coordinates';
 import type { WorldMapData, WorldNode } from './types';
 
+// The read-only projection carries no purchase or unlock state.
+export function lockedBed(node: WorldNode): boolean {
+  return node.type === 'BED' && !node.publicMap && !node.details.unlocked;
+}
+
 export function accessible(node: WorldNode): boolean {
-  return node.status !== 'archived' && (node.type !== 'BED' || !!node.details.unlocked)
+  return node.status !== 'archived' && !lockedBed(node)
     && !node.actions?.some(action => action.code === 'open' && !action.allowed);
 }
 

@@ -1,3 +1,4 @@
+import { publicScreen } from '../src/services/api/publicAtlas';
 import { reactive } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
@@ -11,7 +12,7 @@ import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
 
 vi.mock('../src/hooks/useToasts', () => ({ useToasts: () => ({}) }));
 const mocks = vi.hoisted(() => ({ route: null as any, auth: null as any, read: vi.fn(), position: null as any, replace: vi.fn() }));
-vi.mock('../src/components/pages/world/AtlasChronicle.vue', () => ({ default: { render: () => null } }));
+vi.mock('../src/components/pages/world/AtlasChronicle.vue', () => ({ __esModule: true, default: { render: () => null } }));
 vi.mock('../src/hooks/useWorldPresence', () => ({
   useWorldPresence: () => ({ counts: { value: {} }, enabled: { value: true }, get current() { return mocks.position; } }),
 }));
@@ -36,7 +37,7 @@ clientView(WorldMapScene, 'components/pages/world/WorldMapScene.vue');
 
 
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
-it('opens the actual home map, keeps a guest transport across login and logout and follows a deep link', async () => {
+it('opens the actual home map, switches between isolated guest and player maps across login and logout and follows a deep link', async () => {
   const world = { id: 1, type: 'WORLD', label: 'Земля', coordinates: { x: 0, y: 0 }, status: 'active',
     map: { width: 5, height: 5, x: -2, y: -2 }, footprint: null, map_kind: null, plot_kind: null, working: false, presence_count: 2 };
   const country = { ...world, id: 2, label: 'Север', type: 'COUNTRY' };
@@ -55,20 +56,27 @@ it('opens the actual home map, keeps a guest transport across login and logout a
     await flushView();
     expect(findView(root, n => n.props.class?.includes('pan-map'))).toBeDefined();
     expect(get).toHaveBeenCalledTimes(1);
-    for (const id of [8, 0]) {
-      mocks.auth.getters['auth/user'] = id ? { id } : null;
-      mocks.auth.state.auth.revision++;
-      await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(mocks.auth.state.auth.revision));
-      await flushView();
-      expect(viewText(root)).not.toMatch(/Хранилище|Перенести|Построить|Купить|Выгрузить|Исследовать/);
-    }
+    const account = publicScreen({ path: [{ ...world, label: 'Мир игрока' }], items: [], cells: [] }, null);
+    mocks.read.mockResolvedValue(account);
+    mocks.auth.getters['auth/user'] = { id: 8 };
+    mocks.auth.getters['auth/isAuthenticated'] = true;
+    mocks.auth.state.auth.revision++;
+    await vi.waitFor(() => expect(viewText(root)).toContain('Мир игрока'));
+    expect(mocks.read).toHaveBeenCalledWith(null, false, true);
+    expect(get).toHaveBeenCalledTimes(1);
+    mocks.auth.getters['auth/user'] = null;
+    mocks.auth.getters['auth/isAuthenticated'] = false;
+    mocks.auth.state.auth.revision++;
+    await vi.waitFor(() => expect(viewText(root)).toContain('Земля'));
+    expect(viewText(root)).not.toMatch(/Мир игрока|Хранилище|Перенести|Построить|Купить|Выгрузить|Исследовать/);
+    expect(get).toHaveBeenCalledTimes(2);
     mocks.route.query = { atlas: '2' };
     mocks.route.fullPath = '/?atlas=2';
     await vi.waitFor(() => expect(get.mock.calls.some(([url]) => url.endsWith('atlas?id=2'))).toBe(true));
     await flushView();
     expect(viewText(root)).toContain('Север');
-    // Initial world, two session changes and the country, no repeated parent.
-    expect(get).toHaveBeenCalledTimes(4);
+    // Initial guest, logout and the country, no repeated parent.
+    expect(get).toHaveBeenCalledTimes(3);
     // Even the just-seeded root needs a fresh decision when opened by URL.
     // A denial restores the last allowed location and drops the old snapshot.
     get.mockResolvedValueOnce({ ok: false, status: 404 } as any);
@@ -81,7 +89,7 @@ it('opens the actual home map, keeps a guest transport across login and logout a
     mocks.route.fullPath = '/?atlas=2&utm_source=story#atlas';
     await vi.waitFor(() => expect(viewText(root)).toContain('Север'));
     expect(viewText(root)).toContain('Место из ссылки больше недоступно');
-    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.read).toHaveBeenCalledTimes(1);
     for (const call of get.mock.calls as unknown as [string, RequestInit][]) {
       expect(call[1].credentials).toBe('omit');
       expect(call[1].headers).toBeUndefined();
