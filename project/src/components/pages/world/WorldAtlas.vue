@@ -602,6 +602,7 @@ async function load(refresh = false) {
     if (returning) select(returning);
     else if (resume?.selection && active.value) mark.value = restoreSelection(active.value, resume.selection, ownProject);
     await nextTick();
+    if (spectator && turn === request && route.hash === '#atlas' && !refresh) container.value?.scrollIntoView?.({ block: 'start' });
     if (turn === request) board.value?.frameAt(arrival?.pivot, arrival || requestedEdge ? undefined : resume?.camera ?? decodeCamera(route.query?.camera));
   } catch (reason) {
     if (accessDenied(reason)) deny();
@@ -625,7 +626,7 @@ onScopeDispose(() => { clearTimeout(pendingAddress); removeBefore?.(); removeAft
 
 // The existing public chronicle supplies invalidations. Keep polling bounded even
 // when movement produces no chronicle entry. Never request a presence channel.
-if (spectator) {
+if (spectator && typeof document !== 'undefined' && typeof window !== 'undefined') {
   let timer: ReturnType<typeof setTimeout>;
   let disposed = false, running = false;
   function schedule(delay: number) {
@@ -639,7 +640,7 @@ if (spectator) {
     try {
       if (document.visibilityState === 'hidden' || loading.value || gap.value) return;
       const tile = active.value;
-      if (!tile) { if (!atlasId.value) await load(); return; }
+      if (!tile) { await load(); return; }
       const version = request;
       const next = await refreshTile(tile, new Set(), () => !disposed && request === version, () => accessLost(tile.node.id));
       const saved = mark.value;
@@ -751,7 +752,7 @@ watch([active, gap, subdivision], () => { closeTools(); people.value = false; })
 </script>
 
 <template lang="pug">
-main.container.camp(ref="container" :class="{ spectator }" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
+main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
   p(v-if="loading && !node" role="status" aria-label="Загрузка карты")
     font-awesome-icon(icon="spinner" spin)
   div(v-if="error && !node" role="alert")
@@ -770,7 +771,7 @@ main.container.camp(ref="container" :class="{ spectator }" :style="{ minHeight: 
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
         header.toolbar
           .facts
-            span(v-if="spectator && !gap") На месте · {{ count }}
+            span(v-if="spectator && !gap") Внутри · {{ count }}
             button.occupants(v-if="!spectator" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
               font-awesome-icon(icon="users" aria-hidden="true")
               | {{ count }}
@@ -875,7 +876,7 @@ main.container.camp(ref="container" :class="{ spectator }" :style="{ minHeight: 
           button(@click="load()") Вернуться к исходному объекту
         section.card(v-else-if="spectator" aria-live="polite")
           h2 {{ selected?.label ?? node.label }}
-          p(v-if="selected") {{ kind(selected) }} · На месте {{ selected.presence_count }}
+          p(v-if="selected") {{ kind(selected) }} · Внутри {{ selected.presence_count }}
           p(v-else) Объектов на карте · {{ map.items.length }}
           p(v-if="(selected ?? node).details.working") Идёт работа на стройке
           p(v-else-if="(selected ?? node).status === 'constructing'") Строится

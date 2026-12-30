@@ -100,7 +100,9 @@ section.world-activity(:aria-label="title")
       app-text-hint(:label="date(item.server_time)" v-slot="{ events }")
         time.event-time(v-new-entry="freshIds.has(item.id) && item.id" tabindex="0" :datetime="new Date(item.server_time * 1000).toISOString()" :aria-label="date(item.server_time)" v-on="events")
           font-awesome-icon(icon="clock" aria-hidden="true")
-      span.event-story {{ narrateActivity(item) }}
+      span.event-story
+        | {{ narrateActivity(item) }}
+        router-link.event-map(v-if="publicFeed && item.node_id" :to="{ path: '/', query: { atlas: String(item.node_id) }, hash: '#atlas' }" :aria-label="'На карте · ' + item.node_name") На карте
   n-button(v-if="next" :loading="loading" @click="more") Показать ещё
 </template>
 <style scoped>
@@ -117,4 +119,5 @@ ol > li.is-new { background-color: var(--primary-soft); }
 .world-activity > :is(.n-button, .n-alert, .n-spin) { margin-block: .5rem; }
 @media (prefers-reduced-motion: reduce) { ol > li { transition: none; } }
 p { margin: .75rem 0; }
+.event-map { margin-inline-start: .5em; white-space: nowrap; }
 </style>
