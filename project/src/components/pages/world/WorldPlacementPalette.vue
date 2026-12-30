@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { NAlert, NButton, NSkeleton } from 'naive-ui';
 import { worldActionButtonTheme } from '@/entities/world/theme';
@@ -12,8 +13,7 @@ import { loadPlacementOptions, previewTransfer, type PlacementGroup } from '@/se
 import { worldError } from '@/services/api/world';
 import { useCampsiteCraft } from '@/hooks/useCampsiteCraft';
 import WorldSectionHeading from './WorldSectionHeading.vue';
-import WorldHelpHint from './WorldHelpHint.vue';
-interface Tile { group: PlacementGroup | null; key: string; name: string; description: string; icon: string; quantity: number; price: string; availability: string; available: boolean; craft?: boolean; execute: () => Promise<void> }
+interface Tile { code?: string; group: PlacementGroup | null; key: string; name: string; description: string; icon: string; quantity: number; price: string; availability: string; available: boolean; craft?: boolean; execute: () => Promise<void> }
 const props = defineProps<{ node: WorldNode; map: WorldMapData | null; selection: MapPoint[]; session: number; revision: number; writable: boolean; command: WorldCommandRunner }>();
 const tiles = shallowRef<Tile[]>([]), error = ref(''), loading = ref(false), working = ref(false);
 const search = ref(''), group = ref('all'), readyOnly = ref(false), selectedKey = ref<string | null>(null);
@@ -36,7 +36,7 @@ async function load() {
   const valid = () => !disposed && current === generation;
   const canSubmit = () => valid() && props.writable;
   const loaders: Promise<void>[] = [loadPlacementOptions(node.id, cell.value).then(items => {
-    for (const item of items) result.push({ group: item.placement_group, key: `${item.requires_crafting ? 'catalogue' : 'inventory'}:${item.id}`, name: item.name, description: item.description, icon: item.icon, quantity: item.quantity, price: '', craft: item.requires_crafting, available: item.available, availability: item.unavailable_reason || (!node.owned_by_me ? 'Требуются права владельца' : node.status !== 'active' ? 'Сначала завершите строительство' : item.requires_crafting ? 'Сначала изготовьте предмет' : item.available ? `В наличии: ${item.quantity}` : 'Нет подходящего свободного места'), execute: async () => {
+    for (const item of items) result.push({ group: item.placement_group, code: item.item_code, key: `${item.requires_crafting ? 'catalogue' : 'inventory'}:${item.id}`, name: item.name, description: item.description, icon: item.icon, quantity: item.quantity, price: '', craft: item.requires_crafting, available: item.available, availability: item.unavailable_reason || (!node.owned_by_me ? 'Требуются права владельца' : node.status !== 'active' ? 'Сначала завершите строительство' : item.requires_crafting ? 'Сначала изготовьте предмет' : item.available ? `В наличии: ${item.quantity}` : 'Нет подходящего свободного места'), execute: async () => {
       if (!item.input) return; const quote = await previewTransfer(item.input);
       if (canSubmit()) await props.command.submit('/storage/transfer', { ...item.input }, quote);
     } });
@@ -80,14 +80,16 @@ section.placement-palette(aria-label="Каталог предметов")
     n-skeleton(v-for="index in 6" :key="index" height="120px" :sharp="false")
   world-catalog-grid.placement-tiles(label="Предметы" v-else)
     .placement-tile-wrap.catalog-tile-wrap(v-for="tile in filteredTiles" :key="tile.key")
-      .tile-information
-        world-help-hint(:label="`Описание: ${tile.name}`" symbol="i")
-          p {{ tile.description || tile.name }}
+      item-cell-content.placement-tile.catalog-tile(
+        as="button" :name="tile.name" :description="tile.description" :code="tile.code" :icon="tile.icon"
+        :quantity="tile.quantity" type="button"
+        :class="{ selected: selectedKey === tile.key, unavailable: !tile.available, ready: tile.available && node.owned_by_me && writable && node.status === 'active' }"
+        :aria-pressed="selectedKey === tile.key"
+        :disabled="working || command.busy.value || !!command.pending.value || loading"
+        @click="selectedKey = tile.key"
+      )
+        template(#info)
           p {{ tile.availability }}
-      button.placement-tile.catalog-tile(type="button" :class="{ selected: selectedKey === tile.key, unavailable: !tile.available, ready: tile.available && node.owned_by_me && writable && node.status === 'active' }" :aria-pressed="selectedKey === tile.key" :disabled="working || command.busy.value || !!command.pending.value || loading" @click="selectedKey = tile.key")
-        font-awesome-icon(:icon="tile.icon || 'cube'" aria-hidden="true")
-        strong {{ tile.name }}
-        span ×{{ tile.quantity }}
         small(v-if="tile.price") {{ tile.price }}
   p.palette-empty(v-if="!loading && !filteredTiles.length") По этим фильтрам предметов нет.
   router-link.placement-craft(:to="craftHref")
@@ -96,7 +98,6 @@ section.placement-palette(aria-label="Каталог предметов")
 </template>
 <style scoped>
 .placement-palette { display: grid; gap: .75rem; min-width: 0; }
-.tile-information { position: absolute; right: .1rem; top: .1rem; z-index: 1; }
 .placement-choice { display: grid; gap: .6rem; padding-bottom: .75rem; border-bottom: 1px solid var(--border); font-size: .875rem; }
 .placement-choice p { margin: 0; color: var(--text-muted); font-size: .8125rem; }
 .placement-choice > .n-button { justify-self: start; }

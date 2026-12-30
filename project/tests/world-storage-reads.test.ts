@@ -22,10 +22,11 @@ const workspace = { node_id: 4, name: 'Дом', storages: [backpack, chest].map(
 
 it('retains the chest link, location and gaps in a complete grid and uses the same workspace references', async () => {
   respond({ items: [backpack, chest] });
-  respond(page(1)); respond(page(2)); respond(workspace);
+  respond(page(1)); respond({ ...page(2), items: [{ ...page(2).items[0], item_code: 'classic-water' }] }); respond(workspace);
   const headers = await loadStorageList(4), view = await loadStorageContents(5);
   expect(view.storage).toEqual(headers[1]);
   expect(view.location?.node_id).toBe(4);
+  expect(view.items.map(item => item.item_code)).toEqual([undefined, 'classic-water']);
   expect(view.items.map(item => item.position)).toEqual([3, 4]);
   expect((await loadWorkspace(4)).storages).toEqual(workspace.storages);
 });
@@ -111,12 +112,12 @@ it('preserves placement filters, hides unavailable actions and accepts an empty 
 it('keeps the placement group through an icon change and separates catalogue and inventory ids', async () => {
   const stack = { id: 21, name: 'Верстак', icon: 'industry', placement_group: 'equipment', quantity: 1, available: true,
     input: { inventory_id: 21, source_storage_id: 2, destination_storage_id: 6, position: 8, quantity: 1, instance_id: null } };
-  const anvil = { id: 21, name: 'Наковальня', icon: 'bed', placement_group: 'equipment', quantity: 0, requires_crafting: true, available: false, input: null };
+  const anvil = { id: 21, item_code: 'classic-anvil', name: 'Наковальня', icon: 'bed', placement_group: 'equipment', quantity: 0, requires_crafting: true, available: false, input: null };
   for (const icon of ['industry', 'bed']) {
     respond({ node_id: 4, items: [stack, { ...anvil, icon }] });
     const [owned, missing] = await loadPlacementOptions(4);
     expect(owned.input?.inventory_id).toBe(21);
-    expect(missing).toMatchObject({ icon, placement_group: 'equipment', available: false, input: null });
+    expect(missing).toMatchObject({ icon, item_code: 'classic-anvil', placement_group: 'equipment', available: false, input: null });
   }
   respond({ node_id: 4, items: [stack, { ...stack, name: anvil.name, icon: 'bed', id: 32001, input: { ...stack.input, inventory_id: 32001 } }] });
   const [bench, received] = await loadPlacementOptions(4);

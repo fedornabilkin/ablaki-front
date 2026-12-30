@@ -6,7 +6,7 @@ import { objectKind } from './mapScene';
 // The sheet names and rectangles are local. Never interpret a node name, template
 // or API field as a file path. The gutters vary slightly between painted rows.
 export type Sheet = 'buildings' | 'resources' | 'woodland' | 'realms' | 'frames' | 'worn' | 'civic' | 'courtyard';
-type Sprite = { sheet: Sheet; box: string };
+export type Sprite = { sheet: Sheet; box: string };
 function sheet(name: Sheet, columns: number[], rows: number[]) {
   return Array.from({ length: 16 }, (_, index): Sprite => {
     const col = index % 4, row = Math.floor(index / 4);
@@ -34,6 +34,12 @@ const objects: Record<Landmark, Sprite> = {
   trap: resources[8], chest: resources[9], dump: resources[10], planned: resources[11],
   bed: resources[13], estate: resources[15],
 };
+
+export function templateArt(kind?: string): Sprite | undefined {
+  if (kind === 'mini-storage') return court[0];
+  if (kind === 'shelter') return realms[12];
+  return kind && Object.prototype.hasOwnProperty.call(objects, kind) ? objects[kind as Landmark] : undefined;
+}
 
 const stages = {
   placed: { label: 'Размещена для строительства', icon: 'flag' },

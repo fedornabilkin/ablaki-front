@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ItemArt from '@/components/ItemArt.vue';
+import ItemCellContent from '@/components/ItemCellContent.vue';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useStore } from 'vuex';
 import { loadCharacterOverview } from '@/services/api/worldCharacter';
@@ -129,12 +129,14 @@ article.sheet(:class="'profile-' + layout")
               small {{ track.xp }} XP
         template(v-if="section === 'food'")
           p(v-if="!profile.health.foods.some(f => f.quantity)") В рюкзаке нет готовой еды.
-          .row(v-for="food in profile.health.foods.filter(f => f.quantity)" :key="food.code")
-            strong.food
-              item-art(:code="food.code" icon="utensils")
-              | {{ food.name }} ×{{ food.quantity }}
-            small +{{ food.restore }} HP
-            button.eat(type="button" :disabled="locked || !food.canEat || !food.quantity" :aria-label="'Съесть ' + food.name" @click="act('food', food.code)") Съесть
+          .foods(v-if="profile.health.foods.some(f => f.quantity)")
+            item-cell-content.food(
+              v-for="food in profile.health.foods.filter(f => f.quantity)" :key="food.code" :code="food.code"
+              icon="utensils" :name="food.name" :quantity="food.quantity"
+              :description="'Восстанавливает ' + food.restore + ' HP'"
+            )
+              small +{{ food.restore }} HP
+              button.eat(type="button" :disabled="locked || !food.canEat || !food.quantity" :aria-label="'Съесть ' + food.name" @click="act('food', food.code)") Съесть
           router-link(:to="demoLayout ? demoPath('backpack',demoLayout) : '/world/workspace/inventory'") Рюкзак →
         template(v-if="section === 'goals'")
           p(v-if="!profile.goals.length") Нет заданий.
@@ -184,7 +186,8 @@ small { color:var(--muted); font-variant-numeric:tabular-nums; }
 .profile-1 .rows .row small { grid-column:2; grid-row:1; }
 .profile-1 .portrait { background:linear-gradient(90deg,#141311fa 0%,#1a1109bb 50%,#18131033),url('@/assets/world/demo-dusk.svg') center / cover; min-height:7rem; }
 .profile-1 .portrait :deep(.n-avatar) { border:2px solid var(--ink); color:white; background:#392616; font-size:1.75rem; }
-.food { display:grid; justify-items:center; text-align:center; }
+.foods { display:grid; gap:.4rem; grid-template-columns:repeat(auto-fill,minmax(min(100%,7rem),1fr)); }
+.foods :deep(.food) { display:grid; gap:.3rem; padding:.35rem; border:1px solid var(--thin); border-radius:.6rem; text-align:center; grid-template-rows:1fr auto auto; }
 .folder { display:grid; grid-template-columns:1.3rem 1fr auto 1rem; text-align:left; align-items:center; gap:.75rem; background:var(--card); padding:.75rem; border:1px solid var(--thin); border-radius:.7rem; }
 .folder[aria-expanded=true] { border-color:var(--edge); color:var(--ink); }
 .profile-2 .vital { border:0; min-height:44px; padding:.4rem; }

@@ -2,7 +2,7 @@ import { readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record } from './world';
 
-export interface MarketItem { inventoryId: number; name: string; icon: string; quantity: number; buy: string; sell: string; base: string; bid: string }
+export interface MarketItem { item_code?: string; inventoryId: number; name: string; icon: string; quantity: number; buy: string; sell: string; base: string; bid: string }
 export interface MarketState { cityId: number; version: number; maximum: number; nextDelivery: number; reserve: string; buy: MarketItem[]; sell: MarketItem[]; buyRemaining: number; sellRemaining: number; fees: { delivery: number; city: number; owner: number; sell: number } }
 function money(value: unknown): string {
   if (typeof value !== 'string' || !/^\d{1,16}\.\d{4}$/.test(value)) throw new Error('invalid-world-response');
@@ -13,7 +13,7 @@ function items(value: unknown): MarketItem[] {
   return value.map(value => {
     const r = record(value), p = record(r.prices);
     if (typeof r.name !== 'string' || r.name.length > 255 || (r.icon !== null && typeof r.icon !== 'string')) throw new Error('invalid-world-response');
-    return { inventoryId: integer(r.inventory_id, 1), name: r.name, icon: r.icon || 'cubes', quantity: integer(r.quantity, 1), buy: money(p.buy_cr), sell: money(p.sell_cr), base: money(p.base_cr), bid: money(p.bid_cr) };
+    return { inventoryId: integer(r.inventory_id, 1), ...(typeof r.item_code === 'string' ? { item_code: r.item_code } : {}), name: r.name, icon: r.icon || 'cubes', quantity: integer(r.quantity, 1), buy: money(p.buy_cr), sell: money(p.sell_cr), base: money(p.base_cr), bid: money(p.bid_cr) };
   });
 }
 export function parseMarket(value: unknown): MarketState {

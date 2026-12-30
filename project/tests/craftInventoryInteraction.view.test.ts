@@ -29,6 +29,12 @@ function find(node: ElementNode, predicate: (node: ElementNode) => boolean): Ele
   if (predicate(node)) return node;
   for (const child of node.children) { const found = find(child, predicate); if (found) return found; }
 }
+function slotCell(node: ElementNode): ElementNode {
+  for (let cell: ElementNode | null = node; cell; cell = cell.parent) {
+    if (cell.props.role === 'listitem') return cell;
+  }
+  throw new Error('Missing physical slot');
+}
 function mount(targetQuantity = 100, change?: (state: CraftState) => void) {
   const state: CraftState = {items: [{id: 5, code: 'log', name: 'Log', description: '', category_id: 1, kind: 'material', rarity: 'common', icon: 'cube', stack_size: 100, destroyable: 1, active: 1, use_xp: 0, gather_quantity: 0}], inventory: [{item_id: 5, quantity: 103}], inventory_slots: [{id: 7, item_id: 5, quantity: 100}, {id: 8, item_id: 5, quantity: 3}], recipes: [], categories: [], stations: [], skills: [], credit: 0, charge_credits: false, starter_available: false, gather_available: false, slot_limit: 100, slots_used: 2};
   const command = vi.fn(), submit = vi.fn(), blocked = ref(false), root = element('root');
@@ -74,7 +80,7 @@ describe('inventory drag and drop', () => {
     });
     view.slot.props.onClick({detail: 1}); await nextTick();
     const matching = find(view.root, n => n.props['aria-label'] === 'Log: 90 шт.')!;
-    expect(matching.parent!.props.class).toContain('matching');
+    expect(slotCell(matching).props.class).toContain('matching');
     find(view.root, n => n.props['aria-label'] === 'Chest: 1 шт.')!.props.onClick({detail: 1}); await nextTick();
     const contents = find(view.root, n => n.props['aria-label'] === 'Содержимое сундука')!;
     expect(contents).toBeTruthy();
@@ -106,10 +112,10 @@ describe('inventory drag and drop', () => {
     const view = mount(90);
     expect(find(view.root, node => node.props.title === 'Корзина')).toBeUndefined();
     const target = find(view.root, node => node.props['aria-label'] === 'Log: 90 шт.')!;
-    target.parent!.getBoundingClientRect = () => ({left: 100, right: 180, top: 200, bottom: 280});
+    slotCell(target).getBoundingClientRect = () => ({left: 100, right: 180, top: 200, bottom: 280});
     view.slot.props.onPointerdown(view.pointer(10, 10));
     view.slot.props.onPointermove(view.pointer(140, 240)); await nextTick();
-    expect(target.parent!.props.class).toContain('drop-target');
+    expect(slotCell(target).props.class).toContain('drop-target');
     view.slot.props.onPointerup(view.pointer(140, 240)); await nextTick();
     expect(view.submit).toHaveBeenCalledExactlyOnceWith({action: 'transfer', id: 5, quantity: 3, slot_id: 8, container_id: 0, position: 1});
     expect(find(view.root, n => !!n.props['data-confirm-button'])).toBeUndefined();
@@ -118,7 +124,7 @@ describe('inventory drag and drop', () => {
   it('does not merge into a full stack', async () => {
     const view = mount();
     const target = find(view.root, node => node.props['aria-label'] === 'Log: 100 шт.')!;
-    target.parent!.getBoundingClientRect = () => ({left: 100, right: 180, top: 200, bottom: 280});
+    slotCell(target).getBoundingClientRect = () => ({left: 100, right: 180, top: 200, bottom: 280});
     view.slot.props.onPointerdown(view.pointer(10, 10));
     view.slot.props.onPointermove(view.pointer(140, 240));
     view.slot.props.onPointerup(view.pointer(140, 240));
