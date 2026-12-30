@@ -43,27 +43,29 @@ export function worldRim(space: AtlasSpace, view: View, scale: number) {
   cut(nx, -ny, top);
   const path = (points: MapPoint[]) => 'M' + points.map(p => p.x + ',' + p.y).join('L') + 'Z';
   const outline = path(polygon);
+  // Once the whole gaze fits outside the seam, it can appear before the hard stop.
+  // Leave the middle of a small world neutral even when all four corners are dark.
+  const insetX = Math.max(48, width * .22), insetY = Math.max(64, height * .24);
+  const spaceForEyes = nx * (width / 2 - insetX - 38) + ny * (height / 2 - insetY - 13);
+  const approach = Math.min(spaceForEyes, Math.min(b.width, b.height) * step * .38);
   return {
     width, height, outline, darkness: path(box) + outline,
-    // Use the camera's true limit, not the instant the rim enters the frame.
+    clearance: approach - nearest * step,
     remaining: Math.max(0, nearest - space.inset) * step,
     watchPoint: {
-      x: view.x + view.width * (nearest === left || nearest === bottom ? .22 : .78),
-      y: view.y + view.height * (nearest === left || nearest === top ? .24 : .76),
+      x: view.x + (nearest === left || nearest === bottom ? insetX : width - insetX) / scale,
+      y: view.y + (nearest === left || nearest === top ? insetY : height - insetY) / scale,
     },
   };
 }
 
-export function rimEncounter() {
-  let armed = true, cooldown = 0;
-  return (remaining: number, panned: boolean, now: number) => {
-    // One roll per approach. Holding against the limit, moving along it or
-    // receiving more animation frames must not increase the probability.
-    if (remaining > 64) armed = true;
-    if (!panned || !armed || remaining > .01) return false;
-    armed = false;
-    if (now < cooldown || Math.random() >= .02) return false;
-    cooldown = now + 5 * 60 * 1000;
-    return true;
+export function rimEncounter(random = Math.random) {
+  let inside = false;
+  return (clearance: number, moved: boolean) => {
+    // A small dead band keeps subpixel motion, redraws and lingering on the same side from rerolling.
+    if (clearance < -8) inside = false;
+    if (inside || !moved || clearance < 0) return false;
+    inside = true;
+    return random() < .5;
   };
 }

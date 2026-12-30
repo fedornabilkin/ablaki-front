@@ -22,7 +22,7 @@ export interface BoardProps {
   selectedNode?: WorldNode;
   presence?: Record<number, number>;
   locationId?: number | null;
-  playerMark?: { id: number; point: MapPoint };
+  playerMark?: number;
   choose: (point: MapPoint, mode?: MapPick) => void;
   selectMarker: (node: WorldNode, mode?: MapPick) => void;
   selectArea: (from: MapPoint, to: MapPoint, additive: boolean) => void;

@@ -232,7 +232,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const labelScale = painted.value && dense ? .96 : dense ? .6 : sparse || props.depth === 5 ? .22 : .32;
   const alert = signals.value.get(node.id);
   const progress = progressFor(node);
-  const overviewLabel = props.overview && (active || board?.playerMark?.id === node.id || props.scale >= labelScale ||
+  const overviewLabel = props.overview && (active || props.scale >= labelScale ||
     (alert || progress !== undefined) && props.scale >= .2);
   const show = props.overview ? overviewLabel || focused.value === node.id
     : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
@@ -257,7 +257,7 @@ function plaque(key: string, x: number, y: number, label: string, active = false
 }
 const captions = computed(() => {
   const labels = [];
-  const player = props.board?.playerMark?.id;
+  const player = props.board?.playerMark;
   for (const m of visible.value) {
     if (!m.label) continue;
     const rise = (!m.sprite ? 53 : m.schematic ? 54 : m.sparse ? 106 : 84) + (m.progress !== undefined ? 14 : 9) / props.scale;
@@ -265,7 +265,7 @@ const captions = computed(() => {
   }
   for (const c of centres.value) {
     const alert = signals.value.get(c.node.id), progress = progressFor(c.node);
-    if (c.node.id !== player && !c.selected && props.scale < .22 && !alert && progress === undefined) continue;
+    if (!c.selected && props.scale < .22 && !alert && progress === undefined) continue;
     const pos = plotCenter(props.grid!, c.point);
     labels.push(plaque('centre-' + c.node.id, pos.x - offset.value.x, pos.y - offset.value.y - 115,
       caption(c.node.label, ''), c.selected, alert, progress, c.node.id === player));
@@ -476,11 +476,9 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       text.coordinates(v-if="scale >= 1.2" :y="sprite ? 65 : 54" text-anchor="middle") {{ coordinates.x }}, {{ coordinates.y }}
     text.label(v-if="!painted && label && (!sprite || !loaded[sprite.sheet])" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
   g(v-if="painted" aria-hidden="true" pointer-events="none")
-    g.player-point(v-if="board?.playerMark && grid" :transform="position(board.playerMark.point) + ' scale(' + 1 / scale + ')'")
-      circle(r="5" fill="#75ffcd" stroke="#082a21" stroke-width="2")
-    g.sprite-label(v-for="c in captions" :key="c.key" :class="{ active: c.active, located: c.player }" :transform="'translate(' + c.x + ' ' + c.y + ') scale(' + 1 / scale + ')'")
+    g.sprite-label(v-for="c in captions" :key="c.key" :class="{ active: c.active }" :transform="'translate(' + c.x + ' ' + c.y + ') scale(' + 1 / scale + ')'")
       rect.plate(:x="-c.width / 2" y="-11" :width="c.width" :height="c.progress === undefined ? 22 : 27" rx="5")
-      font-awesome-icon(v-if="c.player" :icon="faLocationDot" :x="6 - c.width / 2" y="-7" width="13" height="14" color="#77ffcf")
+      font-awesome-icon.player-location(v-if="c.player" :icon="faLocationDot" :x="6 - c.width / 2" y="-7" width="13" height="14" color="#ff8a14")
       text(y="4" :x="(c.alert ? -8 : 0) + (c.player ? 8 : 0)" text-anchor="middle" :style="{ font }") {{ c.label }}
       g.attention(v-if="c.alert" :transform="'translate(' + (c.width / 2 - 11) + ' 0)'")
         circle(r="7" fill="#ffae37")
@@ -509,7 +507,6 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .forum-pin:focus-visible rect { stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .sprite-label .plate { fill: #070808f5; stroke: #ffffff70; }
 .sprite-label > text { fill: #fff; }
-.sprite-label.located .plate { stroke:#77ffcf; stroke-width:1.7; fill:#071a16f5; }
 .sprite-label.active .plate { stroke: var(--primary); stroke-width: 1.5; }
 
 .landmark.active .sprite-hit, .landmark:focus-visible .sprite-hit { stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
