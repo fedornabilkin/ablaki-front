@@ -71,7 +71,8 @@ onMounted(() => { if (typeof document !== 'undefined') document.addEventListener
 onScopeDispose(() => { controller?.abort(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', returned); });
 </script>
 <template lang="pug">
-section.absence(v-if="page || error" aria-label="Пока вас не было")
+p.muted(v-if="!page && !error && owner" role="status") {{ busy ? 'Загружаем сводку…' : 'Сводки за время отсутствия пока нет.' }}
+section.absence(v-else-if="page || error" aria-label="Пока вас не было")
   h2 Пока вас не было
   p(v-if="error" role="alert") {{ error }} #[n-button(size="small" @click="retry") Повторить]
   template(v-if="page")

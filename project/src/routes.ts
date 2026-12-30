@@ -23,6 +23,8 @@ const casinoRoutes: RouteRecordRaw[] = [
 ];
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: () => import('./components/pages/Main.vue') },
+  { path: '/archive', component: () => import('./components/pages/PageArchive.vue'), meta: { requiresAuth: true } },
+  { path: '/archive/games', component: () => import('./components/pages/games/Games.vue'), meta: { requiresAuth: true } },
   { path: '/games/:kind(orel|saper|duel|five)?/:section(my|history)?', component: () => import('./components/pages/games/CasinoRedirect.vue'), meta: { requiresAuth: true } },
   { path: '/users', component: () => import('./components/pages/user/Members.vue') },
   { path: '/users/registration', component: () => import('./components/pages/user/Registration.vue') },
@@ -66,6 +68,7 @@ export const routes: RouteRecordRaw[] = [
     { path: '/world/storage/:id', component: () => import('./components/pages/world/WorldStoragePage.vue'), meta: { requiresAuth: true } },
     { path: '/world/equipment/:id/wear', component: () => import('./components/pages/world/WorldEquipmentWearPage.vue'), meta: { requiresAuth: true } },
     { path: '/world/workspace', redirect: to => ({ path: '/world/workspace/recipes', query: to.query, hash: to.hash }), meta: { requiresAuth: true } },
+    { path: '/world/workspace/legacy-inventory', component: workshop, meta: { requiresAuth: true, workspaceSection: 'inventory' } },
     { path: '/world/workspace/catalog', component: workshop, meta: { requiresAuth: true, workspaceSection: 'recipes' } },
     ...workspaceSections.map((section): RouteRecordRaw => {
       const page = section.id === 'inventory' ? 'backpack' : section.id === 'recipes' ? 'craft' : undefined;

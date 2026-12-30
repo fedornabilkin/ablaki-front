@@ -5,6 +5,6 @@ import GameTypeCards from './GameTypeCards.vue';
 <template lang="pug">
 page-header(page-title="Игры")
 .container.page.stack
-  p.muted Для участия войдите в аккаунт. Ставка и доступные средства показываются перед игрой.
+  p.muted Ставка и доступные средства показываются перед игрой.
   game-type-cards
 </template>

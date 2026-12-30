@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { darkTheme, ruRU, dateRuRU, NConfigProvider, NLoadingBarProvider, NDialogProvider, NNotificationProvider, NMessageProvider } from 'naive-ui';
-import DemoLinks from '@/components/DemoLinks.vue';
+import { faBoxArchive } from '@fortawesome/free-solid-svg-icons';
+import { archiveLocation } from '@/config/pageArchive';
 import NavBar from '@/components/navbar/NavBar.vue';
 import MobileNav from '@/components/navbar/MobileNav.vue';
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
@@ -25,11 +26,17 @@ n-config-provider(:theme="darkTheme" :theme-overrides="themeOverrides" :locale="
               request-state(:loading="true" error="")
             router-view(v-else)
           footer.site-footer.container
-            demo-links
+            router-link.archive-link(v-if="route.path !== '/archive'" :to="archiveLocation(route)")
+              font-awesome-icon(:icon="faBoxArchive" aria-hidden="true")
+              |  Архив страниц
             span Ablakin — каждый день!
           mobile-nav
 </template>
 <style scoped>
+.site-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.75rem 1.25rem; }
+.archive-link { display:inline-flex; align-items:center; justify-content:center; gap:.6rem; padding:0 1rem; min-height:44px; border:1px solid var(--border); border-radius:.6rem; background:var(--bg-surface); color:var(--text); font-weight:600; }
+.archive-link svg { color:var(--primary); }
+.archive-link:hover { border-color:var(--primary); }
 #content { scroll-margin-top: 13rem; }
 </style>
 <style>
