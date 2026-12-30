@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { useStore } from 'vuex';
+import { campaignQuery } from '@/services/campaignQuery';
 import { useRoute, useRouter } from 'vue-router';
 import { NAlert, NButton, NCheckbox, NInput, NSpin } from 'naive-ui';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
@@ -49,7 +50,7 @@ const flow = useTelegramApproval(props.purpose,
     show.value = false;
     if (props.purpose === 'link') { connected.value = true; connectedName.value = flow.username.value; unlinked.value = false; emit('linked'); void refreshIdentity(); return; }
     const redirect = route.query.redirect;
-    void router.replace(typeof redirect === 'string' && /^\/(?![\/\\])/.test(redirect) ? redirect : '/');
+    void router.replace(typeof redirect === 'string' && /^\/(?![\/\\])/.test(redirect) ? redirect : { path: '/', query: campaignQuery(route.query) });
   });
 const { phase, request, error, username, clock } = flow;
 onMounted(async () => {
