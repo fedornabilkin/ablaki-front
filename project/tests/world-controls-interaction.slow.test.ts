@@ -19,6 +19,7 @@ import WorldObjectPreview from '../src/components/pages/world/WorldObjectPreview
 import WorldStoragePanel from '../src/components/pages/world/WorldStoragePanel.vue';
 import WorldStorageGrid from '../src/components/pages/world/WorldStorageGrid.vue';
 import WorldCreditInput from '../src/components/pages/world/WorldCreditInput.vue';
+import EmploymentFields from '../src/components/pages/world/EmploymentFields.vue';
 import WorldPlacedItemPanel from '../src/components/pages/world/WorldPlacedItemPanel.vue';
 import WorldWorkspace from '../src/components/pages/world/WorldWorkspace.vue';
 import WorldGardenPanel from '../src/components/pages/world/WorldGardenPanel.vue';
@@ -95,6 +96,7 @@ clientView(CraftGatherButton, 'components/pages/craft/CraftGatherButton.vue');
 clientView(WorldWorkProgress, 'components/pages/world/WorldWorkProgress.vue');
 clientView(WorldStorageGrid, 'components/pages/world/WorldStorageGrid.vue');
 clientView(WorldCreditInput, 'components/pages/world/WorldCreditInput.vue');
+clientView(EmploymentFields, 'components/pages/world/EmploymentFields.vue');
 clientView(WorldPlacedItemPanel, 'components/pages/world/WorldPlacedItemPanel.vue');
 clientView(WorldStoragePanel, 'components/pages/world/WorldStoragePanel.vue');
 clientView(WorldHarvestPanel, 'components/pages/world/WorldHarvestPanel.vue');
