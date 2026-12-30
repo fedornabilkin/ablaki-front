@@ -153,7 +153,7 @@ function accessLost(id?: number) {
   clear();
   error.value = 'Доступ к карте изменился. Откройте её заново.';
 }
-const { reconcile, committed } = useAtlasUpdates(
+const { reconcile: reconcileMap, committed } = useAtlasUpdates(
   () => !loading.value && !gap.value && owner.value ? active.value : undefined,
   id => selected.value?.id === id || !!board.value?.markerVisible(id),
   buildOpen, (tile, changes, valid) => refreshTile(tile, changes, valid, () => accessLost(tile.node.id)),
@@ -633,6 +633,11 @@ const storage = useAtlasStorage({
   get writable() { return !!writable.value && !updating.value && !loading.value && !!storageNode.value; },
 });
 const { open: storageOpen, selected: warehouse } = storage;
+function reconcile(...args: Parameters<typeof reconcileMap>) {
+  const [id, , recovered] = args;
+  if (recovered && node.value?.id === id) storage.invalidate();
+  reconcileMap(...args);
+}
 const movingDisabled = computed(() => !storage.writable.value || storage.loading.value || storage.locked.value || !!command.pending.value);
 watch(warehouse, positionDock, { flush: 'post' });
 const people = ref(false);

@@ -57,8 +57,8 @@ export async function loadStorageList(node: number | null) {
   const r = record((await readApi(url('storages'), { params: node === null ? {} : { node_id: id(node) } })).data);
   return checkedStorageHeaders(list(r.items, parseStorageHeader, 200));
 }
-export async function loadStorage(storage: number, page = 1) {
-  const view = parseStorageView((await readApi(url(`storage/${id(storage)}`), { params: { page } })).data);
+export async function loadStorage(storage: number, page = 1, signal?: AbortSignal) {
+  const view = parseStorageView((await readApi(url(`storage/${id(storage)}`), { params: { page }, ...(signal && { signal }) })).data);
   if (view.storage.id !== storage || view.currentPage !== page) throw new Error('storage-changed');
   return view;
 }
@@ -69,12 +69,15 @@ function sameGrid(first: StorageView, part: StorageView) {
     && first.total === part.total && first.pageSize === part.pageSize && first.writable === part.writable;
 }
 /** A cell grid must not present items on another API page as empty destinations. */
-export async function loadStorageContents(storage: number): Promise<StorageView> {
-  const first = await loadStorage(storage);
+export async function loadStorageContents(storage: number, signal?: AbortSignal): Promise<StorageView> {
+  return completeGrid(await loadStorage(storage, 1, signal), signal);
+}
+async function completeGrid(first: StorageView, signal?: AbortSignal): Promise<StorageView> {
+  const storage = first.storage.id;
   if (first.pageCount > 100) throw new Error('storage-too-large');
   const items = [...first.items];
   for (let page = 2; page <= first.pageCount; page += 5) {
-    const pages = await Promise.all(Array.from({ length: Math.min(5, first.pageCount - page + 1) }, (_, i) => loadStorage(storage, page + i)));
+    const pages = await Promise.all(Array.from({ length: Math.min(5, first.pageCount - page + 1) }, (_, i) => loadStorage(storage, page + i, signal)));
     if (pages.some(part => !sameGrid(first, part))) throw new Error('storage-changed');
     items.push(...pages.flatMap(part => part.items));
   }
@@ -87,15 +90,26 @@ export async function loadStorageContents(storage: number): Promise<StorageView>
   if (items.length !== first.total || new Set(items.map(item => item.position)).size !== items.length || new Set(items.map(item => item.id)).size !== items.length) throw new Error('storage-changed');
   return { ...first, items };
 }
-export async function loadReachableStores() {
-  const r = record((await readApi(url('storages'), { params: { scope: 'reachable' } })).data);
+export async function loadReachableStores(selected?: number, signal?: AbortSignal) {
+  const params = { scope: 'reachable', ...(selected !== undefined && { include_storage_id: id(selected) }) };
+  const r = record((await readApi(url('storages'), { params, ...(signal && { signal }) })).data);
   if (r.scope !== 'reachable') invalid();
-  return checkedStorageHeaders(list(r.items, (value): ReachableHeader => {
+  const headers = checkedStorageHeaders(list(r.items, (value): ReachableHeader => {
     const header = parseStorageHeader(value), { mini } = record(value);
     if (header.container_inventory_id !== null || (header.kind === 'backpack'
       ? header.node_id !== null : header.kind !== 'stockpile' || header.node_id === null)) invalid();
     return { ...header, mini: typeof mini === 'boolean' ? mini : invalid() };
   }, 10000));
+  // Old servers ignore include_storage_id. Only an absent field permits a separate read.
+  if (r.included === undefined) return { headers, included: undefined };
+  const checked = headers.find(h => h.kind === 'stockpile' && h.id === selected);
+  if (r.included === null && !checked) return { headers, included: undefined };
+  const first = parseStorageView(r.included);
+  const actual = first.storage;
+  if (!checked || first.currentPage !== 1 || actual.id !== checked.id || actual.node_id !== checked.node_id
+    || actual.kind !== checked.kind || actual.container_inventory_id !== null
+    || actual.capacity !== checked.capacity || actual.revision !== checked.revision) invalid();
+  return { headers, included: await completeGrid(first, signal) };
 }
 export async function previewTransfer(input: TransferInput | PackInput) { return parseWorldQuote((await apiClient.post(url('storage/transfer-preview'), input)).data); }
 export type PlacementGroup = 'equipment' | 'furnishing' | 'nature';

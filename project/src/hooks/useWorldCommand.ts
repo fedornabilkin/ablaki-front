@@ -1,3 +1,4 @@
+import { announceInventoryChange } from '@/services/inventorySignals';
 import { budgetSource } from '@/entities/world/budgetSource';
 import { createRequestKey } from '@/services/requestKey';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
@@ -154,6 +155,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>,
       pending.value = null;
       persist(command, true);
       if (group === 'all') restore();
+      if (result.changed_storage_ids?.length || result.packed) announceInventoryChange();
       completed(result, command.path);
       return result;
     } catch (cause) {
@@ -168,6 +170,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>,
           if (group === 'all') restore();
         }
       }
+      if (pending.value === command && command.path === '/storage/transfer') announceInventoryChange();
     } finally { if (!disposed && current === epoch) busy.value = false; }
   }
   function submit(path: string, payload: Record<string, unknown>, quote: WorldQuote) {

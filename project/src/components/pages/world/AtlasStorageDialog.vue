@@ -78,7 +78,7 @@ atlas-object-dialog.atlas-storage-dialog(icon="box" title="Перенос вещ
           :aria-expanded="help" @keydown.esc.stop="help = false")
           font-awesome-icon(icon="info-circle" aria-hidden="true")
       span Перетащите стопку в соседнюю колонку или нажмите Enter на карточке. Что не поместится, останется на месте.
-  section.stash(aria-label="Перенос предметов" :aria-busy="loading || sending" @pointerdown.capture="!$event.isPrimary && cancel()")
+  section.stash(data-defer-reward-focus aria-label="Перенос предметов" :aria-busy="loading || sending" @pointerdown.capture="!$event.isPrimary && cancel()")
     .warehouses(ref="tabs" v-if="stores.length" role="group" aria-label="Доступные склады")
       button(v-for="h in stores" :key="h.id" type="button" :data-store="h.id" :disabled="locked"
         :aria-label="storeName(h.name) + (h.mini ? ', мини-склад' : ', склад') + ', мест: ' + h.capacity" :title="h.name" :aria-pressed="chosen === h.id" @click="switchStore(h.id)")
