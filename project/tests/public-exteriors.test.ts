@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { accessible, zoomTarget } from '../src/entities/world/mapZoom';
 import { ExteriorAddresses } from '../src/entities/world/publicAtlasQuery';
 import { objectArt } from '../src/entities/world/mapArt';
-import { loadPublicAtlas, publicScreen } from '../src/services/api/publicAtlas';
+import { loadPublicAtlas, publicFrames, publicScreen } from '../src/services/api/publicAtlas';
 vi.mock('@/config/config', () => ({ default: { makeApiUrl: (path: string) => '/api/' + path } }));
 afterEach(() => vi.unstubAllGlobals());
 
@@ -73,4 +73,24 @@ it('keeps private landmarks inert and uses the real artwork for a public mini-st
   expect(unknown.label).toBe('Закрытый объект');
   expect(page.map!.items.some(accessible)).toBe(false);
   expect(page.capabilities.world_write).toBe(false);
+});
+
+it('refreshes both yards from one city read, including a hidden building and a revoked anchor', async () => {
+  const keys = new ExteriorAddresses();
+  const [a, b] = publicScreen(data, 4, keys).map!.items;
+  const otherCity = keys.key(91, 1, 0, true);
+  const loaded = new Set([a.id, b.id, 4, otherCity, 91]);
+  const get = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    ...data, exteriors: [data.exteriors[0], { ...data.exteriors[2], yard: { bounds, items: [{ x: 0, y: 0 }] } }],
+  }) });
+  vi.stubGlobal('fetch', get);
+  const { page, related } = await publicFrames(a.id, keys, loaded);
+  expect(page.navigation!.node.id).toBe(a.id);
+  expect([...related.keys()]).toEqual([b.id, 4]);
+  expect(related.get(b.id)?.map?.items[0].details.map_kind).toBeNull();
+  get.mockResolvedValue({ ok: true, json: async () => ({ ...data, cells: data.cells.slice(0, 1) }) });
+  const next = await publicFrames(a.id, keys, loaded);
+  expect(next.related.get(b.id)).toBeNull();
+  expect(next.related.get(4)?.map?.items.map(item => item.id)).toEqual([a.id]);
+  expect(get.mock.calls.map(c => c[0])).toEqual(Array(2).fill('/api/v1/world/atlas?id=4'));
 });

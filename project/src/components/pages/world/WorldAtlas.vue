@@ -661,7 +661,9 @@ if (spectator && typeof document !== 'undefined' && typeof window !== 'undefined
       const tile = active.value;
       if (!tile) { await load(); return; }
       const version = request;
-      const next = await refreshTile(tile, new Set(), () => !disposed && request === version, () => accessLost(tile.node.id));
+      const next = await refreshTile(tile, new Set(), () => !disposed && request === version,
+        () => accessLost(tile.node.id), ids => import('@/services/api/publicAtlas')
+          .then(api => api.publicFrames(tile.node.id, exterior, ids)));
       const saved = mark.value;
       if (next && saved?.tile === tile) {
         const object = next.map.items.find(row => row.id === saved.object?.id);

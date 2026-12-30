@@ -68,6 +68,12 @@ async function snapshot(id: number | null): Promise<Snapshot> {
 // A city and its public yards share one pending GET, never a persisted response.
 const requests = new WeakMap<ExteriorAddresses, Map<number | null, Promise<Snapshot>>>();
 export async function loadPublicAtlas(id: number | null, addresses = new ExteriorAddresses()) {
+  return (await publicFrames(id, addresses)).page;
+}
+
+// Already drawn neighbouring yards are views of this very same city response.
+// Do not issue another GET or keep the previous facade after a placement disappears.
+export async function publicFrames(id: number | null, addresses: ExteriorAddresses, loaded?: Set<number>) {
   const yard = id === null ? undefined : addresses.yard(id);
   const parent = yard?.parent ?? id;
   if (parent !== null && (!Number.isSafeInteger(parent) || parent < 1)) throw new Error('invalid-public-map');
@@ -76,7 +82,21 @@ export async function loadPublicAtlas(id: number | null, addresses = new Exterio
   const current = pending.get(parent) ?? snapshot(parent);
   pending.set(parent, current);
   try {
-    return publicScreen(await current, parent, addresses, yard ? id! : undefined);
+    const data = await current;
+    const page = publicScreen(data, parent, addresses, yard ? id! : undefined);
+    const related = new Map<number, WorldScreen | null>();
+    if (loaded && parent && data.path.at(-1)?.type === 'SETTLEMENT') {
+      const city = yard ? publicScreen(data, parent, addresses) : page;
+      const available = new Set(city.map?.items.map(item => item.id));
+      for (const key of loaded) {
+        if (key === id) continue;
+        if (key === parent) related.set(key, city);
+        else if (addresses.yard(key)?.parent === parent) {
+          related.set(key, available.has(key) ? publicScreen(data, parent, addresses, key) : null);
+        }
+      }
+    }
+    return { page, related };
   } finally {
     if (pending.get(parent) === current) pending.delete(parent);
   }
