@@ -8,7 +8,7 @@ import { canViewBudget, nodeFeatures } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
 import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
-import { publicAtlasQuery } from '@/entities/world/publicAtlasQuery';
+import { ExteriorAddresses, publicAtlasQuery } from '@/entities/world/publicAtlasQuery';
 import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { loadWorldScreen, worldError } from '@/services/api/world';
@@ -49,11 +49,12 @@ const props = defineProps<{ spectator?: boolean; publicRevision?: number }>();
 const spectator = !!props.spectator;
 const emit = defineEmits<{ 'public-denied': [id: number]; 'public-open': [id: number] }>();
 const publicNotice = ref('');
+const exterior = new ExteriorAddresses();
 const readScreen = (id: number | null) => spectator
-  ? import('@/services/api/publicAtlas').then(api => api.loadPublicAtlas(id))
+  ? import('@/services/api/publicAtlas').then(api => api.loadPublicAtlas(id, exterior))
   : loadWorldScreen(id, false, true);
 const route = useRoute(), router = useRouter(), auth = useStore();
-const atlasId = computed(() => spectator ? route.query.atlas : route.params.id);
+const atlasId = computed(() => spectator ? exterior.from(route.query) : route.params.id);
 // Only the original, still loaded tile can supply details and actions to the card.
 const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode; path?: MapPoint[] }>();
 const {
@@ -490,7 +491,7 @@ const removeAfter = router.afterEach?.((to, from, failure) => {
 });
 function encodeFromRoute() { const view = decodeCamera(route.query?.camera); return view && encodeCamera(view); }
 function address(id: number, camera?: string) {
-  if (spectator) return { path: '/', query: publicAtlasQuery(id, route.query, camera), hash: route.hash };
+  if (spectator) return { path: '/', query: exterior.query(id, route.query, camera), hash: route.hash };
   const query = { ...route.query };
   delete query.edge;
   if (camera) query.camera = camera;
@@ -570,7 +571,7 @@ async function load(refresh = false) {
   if (spectator && node.value) publicNotice.value = '';
   loading.value = true; error.value = '';
   try {
-    if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw new Error('invalid-node');
+    if (id !== null && (!Number.isSafeInteger(id) || (id < 1 && !(spectator && exterior.yard(id))))) throw new Error('invalid-node');
     // A preloaded screen is not a current permission check for a public URL.
     let page = spectator || id === null || refresh ? await readScreen(id) : await read(id);
     if (accessRevoked(page)) { deny(); return; }
@@ -594,7 +595,7 @@ async function load(refresh = false) {
     if (!tile) { error.value = 'Карта недоступна.'; return; }
     refreshing = undefined;
     if (refresh) reset();
-    if (spectator) emit('public-open', tile.node.id);
+    if (spectator && tile.node.id > 0) emit('public-open', tile.node.id);
     clear();
     const edge = route.query?.edge;
     requestedEdge = typeof edge === 'string' && /^[1-9]\d*$/.test(edge) ? Number(edge) : undefined;
@@ -611,7 +612,7 @@ async function load(refresh = false) {
   } catch (reason) {
     if (accessDenied(reason)) {
       if (spectator && turn === request && id) {
-        emit('public-denied', id);
+        if (id > 0) emit('public-denied', id);
         const prior = node.value?.id;
         if (prior && prior !== id && !refresh) {
           // Drop the whole snapshot (including a possibly revoked child).
@@ -776,7 +777,7 @@ main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ 
   div(v-if="error && !node" :role="spectator ? 'status' : 'alert'")
     p {{ error }}
     button(:disabled="loading" @click="retry") Повторить
-    router-link(v-if="spectator && atlasId" to="/") Весь мир
+    router-link(v-if="spectator && atlasId" :to="{ path: '/', query: publicAtlasQuery(null, route.query) }") Весь мир
     router-link(v-else-if="!spectator" to="/world") К миру
   template(v-if="node && map && map.bounds && screen?.navigation && bounds && sceneMap")
     nav.trail(data-atlas-trail ref="trail" aria-label="Уровни карты")
@@ -789,7 +790,7 @@ main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ 
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
         header.toolbar
           .facts
-            span(v-if="spectator && !gap") Внутри · {{ count }}
+            span(v-if="spectator && !gap") {{ node.details.exterior ? 'Внешний вид' : 'Внутри · ' + count }}
             button.occupants(v-if="!spectator" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
               font-awesome-icon(icon="users" aria-hidden="true")
               | {{ count }}
@@ -896,7 +897,8 @@ main.container.camp(id="atlas" ref="container" :class="{ spectator }" :style="{ 
         section.card(v-else-if="spectator" aria-live="polite")
           p.warning(v-if="publicNotice" role="status") {{ publicNotice }}
           h2 {{ selected?.label ?? node.label }}
-          p(v-if="selected") {{ kind(selected) }} · Внутри {{ selected.presence_count }}
+          p(v-if="selected?.details.exterior") {{ canOpen ? 'Внешний вид стоянки' : 'Без доступа внутрь' }}
+          p(v-else-if="selected") {{ kind(selected) }} · Внутри {{ selected.presence_count }}
           p(v-else) Объектов на карте · {{ map.items.length }}
           p(v-if="(selected ?? node).details.working") Идёт работа на стройке
           p(v-else-if="(selected ?? node).status === 'constructing'") Строится
@@ -1074,7 +1076,13 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
 .worksite { display: grid; gap: .6rem; min-width: 0; }
 @media (max-width: 640px) { .back-to-map span, .atlas-action span { display:none; } }
-.camp.spectator { scroll-margin-block-start: calc(max(4rem, var(--site-header-height, 4rem)) + .5rem); grid-column: 1 / -1; padding: 0; min-width: 0; max-width: 100%; margin: 0; }
+.camp.spectator { display: flex; flex-direction: column; scroll-margin-block-start: var(--site-header-height, 3rem); grid-column: 1 / -1; padding: 0; min-width: 0; max-width: 100%; margin: 0; }
 .spectator .layout { gap: .5rem; }
+.spectator .trail { order: 1; max-width: 100%; margin: 0; }
+.spectator .canvas { display: flex; flex-direction: column; }
+.spectator .viewport { order: -1; }
+.spectator .toolbar { border: 0; border-top: 1px solid var(--border); padding-block: 0; }
+.spectator .objects { top: auto; bottom: 3rem; }
+.spectator .canvas :deep(.pan-map) { height: clamp(12rem, calc(100svh - var(--site-header-height, 3rem) - 8rem), 46rem); }
 .spectator .card h2 { font-size: 1.1rem; }
 </style>

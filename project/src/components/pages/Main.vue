@@ -20,12 +20,11 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
 </script>
 <template lang="pug">
 .container.page.home
-  section.hero
-    h1 Мир #[span Ablakin]
+  world-atlas(spectator :public-revision="publicRevision" @public-denied="unavailable.add($event)" @public-open="unavailable.delete($event)")
+  .entry
     router-link.enter-world(to="/world")
       font-awesome-icon(icon="compass" aria-hidden="true")
       | Войти в мир
-  world-atlas(spectator :public-revision="publicRevision" @public-denied="unavailable.add($event)" @public-open="unavailable.delete($event)")
   .home-main.stack
     world-activity-panel(public-feed :unavailable="unavailable" @public-change="publicRevision++" :session="store.state.auth.revision")
     n-card.discussions
@@ -54,18 +53,13 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
 </template>
 <style scoped lang="scss">
 .home {
-  display: grid; align-items: start; gap: var(--gutter);
+  display: grid; padding-top: 0; align-items: start; gap: var(--gutter);
   grid-template-columns: minmax(0, 1fr);
   :deep(.n-card-header) { padding-block: .5rem; border-bottom: 1px solid var(--border); }
   :deep(.n-card-header__main) { min-width: 0; }
   :deep(.n-card__content:last-child) { padding-bottom: .25rem; }
 }
-.hero {
-  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
-  flex-wrap: wrap; gap: .5rem;
-}
-h1 { margin: 0; font-size: 1.5rem; line-height: 1.15; letter-spacing: -.035em; }
-h1 span { color: var(--primary); }
+.entry { grid-column: 1 / -1; }
 .enter-world {
   display: inline-flex; gap: .5rem; align-items: center; justify-content: center; padding-inline: 1rem;
   min-height: 2.75rem; background: var(--primary); color: var(--text-on-acc); border-radius: var(--control-radius);
@@ -78,7 +72,6 @@ h1 span { color: var(--primary); }
 @media (max-width: 47.99rem) {
   .home-main, .home-side { display: contents; }
   .discussions { grid-row: 5; }
-  h1 { font-size: 1.25rem; }
   .enter-world { padding-inline: .75rem; }
 }
 </style>

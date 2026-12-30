@@ -1,3 +1,5 @@
+import { ExteriorAddresses } from '@/entities/world/publicAtlasQuery';
+import { exteriors } from './publicExteriors';
 import config from '@/config/config';
 import { nodeTypes, type WorldNode, type WorldScreen } from '@/entities/world/types';
 
@@ -5,12 +7,13 @@ type Card = Pick<WorldNode, 'id' | 'type' | 'label' | 'status' | 'coordinates' |
   map_kind: string | null; plot_kind: string | null; working: boolean;
 };
 interface Snapshot {
+  exteriors?: unknown;
   path: Card[];
   items: Card[];
   cells: { x: number; y: number; state: 'open' }[];
 }
 
-export function publicScreen(data: Snapshot, id: number | null): WorldScreen {
+export function publicScreen(data: Snapshot, id: number | null, addresses = new ExteriorAddresses(), focus?: number): WorldScreen {
   const root = data.path[0];
   const base = {
     contract_version: 1, server_time: 0, world: null, navigation: null, map: null,
@@ -33,10 +36,19 @@ export function publicScreen(data: Snapshot, id: number | null): WorldScreen {
     };
   }
   const breadcrumbs = data.path.map((row, i) => card(row, data.path[i - 1]?.id ?? null));
-  const node = breadcrumbs[breadcrumbs.length - 1];
-  const items = data.items.map(row => card(row, node.id));
+  let node = breadcrumbs[breadcrumbs.length - 1];
+  let items = data.items.map(row => card(row, node.id));
+  let cells = data.cells.filter(c => c.state === 'open' && Number.isInteger(c.x) && Number.isInteger(c.y));
+  const outdoor = exteriors(data.exteriors, node, cells, addresses, focus);
+  items = [...items, ...outdoor.items];
   node.child_count = items.length;
-  const cells = data.cells.filter(c => c.state === 'open' && Number.isInteger(c.x) && Number.isInteger(c.y));
+  if (focus !== undefined) {
+    if (!outdoor.yard) throw Object.assign(new Error('yard-unavailable'), { response: { status: 404 } });
+    node = outdoor.yard;
+    breadcrumbs.push(node);
+    items = outdoor.children;
+    cells = items.map(item => ({ ...item.coordinates, state: 'open' as const }));
+  }
   return {
     ...base,
     navigation: { node, breadcrumbs, parent_id: node.parent_id,
@@ -46,9 +58,26 @@ export function publicScreen(data: Snapshot, id: number | null): WorldScreen {
 }
 
 // No session interceptors, cookies or persistent cache, even when signed in.
-export async function loadPublicAtlas(id: number | null) {
+async function snapshot(id: number | null): Promise<Snapshot> {
   const url = config.makeApiUrl('v1/world/atlas') + (id === null ? '' : '?id=' + id);
   const response = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw Object.assign(new Error('public-map'), { response: { status: response.status } });
-  return publicScreen(await response.json(), id);
+  return response.json();
+}
+
+// A city and its public yards share one pending GET, never a persisted response.
+const requests = new WeakMap<ExteriorAddresses, Map<number | null, Promise<Snapshot>>>();
+export async function loadPublicAtlas(id: number | null, addresses = new ExteriorAddresses()) {
+  const yard = id === null ? undefined : addresses.yard(id);
+  const parent = yard?.parent ?? id;
+  if (parent !== null && (!Number.isSafeInteger(parent) || parent < 1)) throw new Error('invalid-public-map');
+  let pending = requests.get(addresses);
+  if (!pending) requests.set(addresses, pending = new Map());
+  const current = pending.get(parent) ?? snapshot(parent);
+  pending.set(parent, current);
+  try {
+    return publicScreen(await current, parent, addresses, yard ? id! : undefined);
+  } finally {
+    if (pending.get(parent) === current) pending.delete(parent);
+  }
 }
