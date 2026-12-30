@@ -1,5 +1,6 @@
 """One test release, public reads only. Print neither documents nor browser data."""
 import json
+import re
 import shutil
 import sys
 from urllib.parse import parse_qs, urlsplit
@@ -8,8 +9,8 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-OLD = 'fbe05fff69ba92d86be2b5891a730e4e9ec5a3f7'
-NEW = '1d9c6151d3f545ff8013720eb6e117f558fea7d2'
+OLD = '1d9c6151d3f545ff8013720eb6e117f558fea7d2'
+NEW = 'e8a1b8280b4264ec6e2e7df7727c544b6b41b406'
 QA = 'utm_source=telegram&utm_medium=social&utm_campaign=ablakin_world&utm_content=qa_guest_map'
 TAGS = parse_qs(QA)
 BOARD = '#atlas.spectator .pan-map'
@@ -69,6 +70,9 @@ def home(browser, width):
         if req.method not in ('GET', 'OPTIONS') or 'authorization' in req.headers:
             errors.append('non-guest request blocked')
             route.abort()
+        elif '/world/markets/' in req.url or '/AtlasMarketDialog-' in req.url:
+            errors.append('unexpected guest trade request')
+            route.abort()
         elif '/world/atlas?id=-' in req.url:
             errors.append('visual key sent to API')
             route.abort()
@@ -117,6 +121,7 @@ def home(browser, width):
 
 def geography(http):
     mark('Check real camps and descendants via public geography only')
+    market_id = None
     queue, sites, seen = [''], [], set()
 
     def read(query):
@@ -144,6 +149,8 @@ def geography(http):
         if data['path'][-1]['type'] != 'SETTLEMENT':
             continue
         for row in data['items']:
+            if 'рынок' in (row['label'] or '').lower() or row['plot_kind'] == 'market':
+                market_id = row['id']
             if row['plot_kind'] != 'campsite' or len(sites) >= 4:
                 continue
             camp = read('?id=' + str(row['id']))
@@ -155,7 +162,11 @@ def geography(http):
             sites.append((row['id'], expected))
     print('Coverage pages', len(seen), 'camps', len(sites), 'children', sum(len(ids) for _, ids in sites))
     assert sites
-    return sites
+    if market_id:
+        denial = http.get(API + '/v1/world/markets/' + str(market_id), max_redirects=0)
+        print('Guest market inventory HTTP', denial.status)
+        assert denial.status in (401, 403)
+    return sites, market_id
 
 
 def check_layout(p, board):
@@ -203,7 +214,28 @@ def check_site(p, board, site):
         mark('Opened real inner map')
 
 
-def test_page(browser, width, site):
+def check_market(p, board, market_id):
+    mark('Verify lazy market bundle outside guest session')
+    resources = p.evaluate("performance.getEntriesByType('resource').map(r=>r.name)")
+    atlas = next(u for u in resources if re.fullmatch(re.escape(SITE) + r'/assets/WorldAtlas-[\w-]+\.js', u))
+    source = get(p.request, atlas).body().decode('utf-8')
+    name = re.search(r'AtlasMarketDialog-[\w-]+\.js', source).group()
+    trade = get(p.request, SITE + '/assets/' + name).body().decode('utf-8')
+    assert all(s in trade for s in ('atlas-market-dialog', 'Спишется', 'Поступит'))
+    print('Market asset verified', name)
+    if not market_id:
+        print('No public market in sample')
+        return
+    mark('Open market map as guest')
+    p.goto(SITE + '/?atlas=' + str(market_id) + '&' + QA, wait_until='domcontentloaded')
+    board.wait_for()
+    p.wait_for_timeout(1350)
+    assert campaign(p.url)['atlas'] == [str(market_id)]
+    assert not p.locator('#atlas .dock, [aria-label="Открыть рынок"], .atlas-market-dialog').count()
+    print('Guest has no trade controls inside market')
+
+
+def test_page(browser, width, site, market_id):
     mark('Guest home ' + str(width))
     p, verify = home(browser, width)
     board = p.locator(BOARD)
@@ -280,6 +312,9 @@ def test_page(browser, width, site):
         print('Header and layout', p.evaluate('[innerWidth,innerHeight,document.documentElement.scrollWidth]'))
         assert back == initial
     check_site(p, board, site)
+    assert not p.locator('[aria-label="Открыть рынок"], .atlas-market-dialog').count()
+    if width == 390:
+        check_market(p, board, market_id)
     verify()
     p.close()
     print('PASS', width, 'map link tested', bool(hrefs))
@@ -288,7 +323,7 @@ def test_page(browser, width, site):
 def run(pw):
     http = pw.request.new_context()
     check_contract(http)
-    sites = geography(http)
+    sites, market_id = geography(http)
     with pw.chromium.launch(executable_path=shutil.which('google-chrome'), headless=True) as browser:
         if version(http) == OLD:
             mark('Opening previous frontend against new HTTP/WS')
@@ -316,7 +351,7 @@ def run(pw):
         failures = []
         for i, width in enumerate((390, 320, 320, 1280)):
             try:
-                test_page(browser, width, sites[i % len(sites)])
+                test_page(browser, width, sites[i % len(sites)], market_id)
             except Exception as error:
                 failures.append(width)
                 print('FAILED', width, stage, type(error).__name__, __import__('traceback').extract_tb(error.__traceback__)[-1].lineno)
