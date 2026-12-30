@@ -172,6 +172,9 @@ def geography(http):
         print('Public market projection verified, rows', len(goods['items']))
     assert http.get(API + '/v1/world/ground', max_redirects=0).status in (401, 403)
     print('Personal discard preview unavailable to guest')
+    rejected = http.get(API + '/v1/world/storage/tool-repairs?node_id=1', max_redirects=0)
+    assert rejected.status in (401, 403)
+    print('Guest tool list denied', rejected.status)
     return sites, market_id
 
 
@@ -241,6 +244,13 @@ def check_market(p, board, market_id):
     code = source if 'waypost' in source else get(p.request, SITE + '/assets/' + scene.group()).body().decode('utf-8')
     assert 'waypost' in code
     print('Atlas selection and wooden waypost assets verified')
+    assert all(s in source for s in ('Починить инструмент','Выбрать грядку','Работать на грядке'))
+    for part, proof in [('ToolService', 'Ремонт инструмента'), ('WorldMiningPanel', 'abandon_work_id'),
+                        ('WorldCultivationPanel', 'Вскопать'), ('WorldRepairPanel', 'repairMaterials'),
+                        ('WorkOffer', 'За урожай')]:
+        asset = re.search(part + r'-[\w-]+\.js',source).group()
+        assert proof in get(p.request, SITE + '/assets/' + asset).body().decode('utf-8')
+    print('Work, harvesting, hiring and both repairs verified in published chunks')
     name = re.search(r'AtlasMarketDialog-[\w-]+\.js', source).group()
     trade = get(p.request, SITE + '/assets/' + name).body().decode('utf-8')
     assert all(s in trade for s in ('atlas-market-dialog', 'Спишется', 'Поступит'))
