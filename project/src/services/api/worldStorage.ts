@@ -143,3 +143,25 @@ export async function previewRecovery(inventory: number) {
   if (terms.contents_preserved !== true || id(terms.inventory_id) !== inventory) invalid();
   return { quote, inventory_id: inventory, name: text(terms.name, 120), quantity: integer(terms.quantity, 1) };
 }
+
+export async function loadWorkshopTools(node: number) {
+  const row = record((await readApi(url('storage/tool-repairs'), { params: { node_id:id(node) } })).data);
+  if (row.node_id !== node) return invalid();
+  return list(row.items, raw => {
+    const unit=record(raw);
+    return {id:id(unit.id), name:text(unit.name), maximum:id(unit.maximum), current:integer(unit.current,0), slot:id(unit.slot)};
+  }, 10000);
+}
+
+export async function toolRepairQuote(node: number, instance: number) {
+  const input = {node_id:id(node), instance_id:id(instance)};
+  const quote = parseWorldQuote((await apiClient.post(url('storage/tool-repair-preview'), input)).data);
+  const t=quote.terms;
+  if (t.node_id !== node || t.instance_id !== instance || typeof t.cost_cr !== 'string' || !/^\d+\.\d{4}$/.test(t.cost_cr)) return invalid();
+  const materials=list(t.materials, raw => {
+    const m=record(raw);
+    return {name:text(m.name), quantity:id(m.quantity)};
+  });
+  if (!materials.length) return invalid();
+  return {input, quote, name:text(t.name), station:text(t.station), current:integer(t.current,0), maximum:id(t.maximum), price:t.cost_cr, materials};
+}
