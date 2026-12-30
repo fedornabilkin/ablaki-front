@@ -350,7 +350,7 @@ function marketChanged(id: number, changes: Parameters<typeof reconcileMap>[1], 
   if ((!marketOpen.value && !stall.value) || id !== marketNode.value?.id) return;
   // Our own receipt and the cross-tab inventory signal already trigger a read.
   if (recovered || changes.some(e => e.node_id === id && (e.type === 'world.market.restocked'
-      || ((stall.value || e.actor?.id !== owner.value) && (e.type === 'world.market.sold' || e.type === 'world.market.bought'))))) marketRevision.value++;
+      || ((!marketOpen.value || e.actor?.id !== owner.value) && (e.type === 'world.market.sold' || e.type === 'world.market.bought'))))) marketRevision.value++;
 }
 watch([owner, session, () => marketNode.value?.id], () => { marketOpen.value = false; });
 const count = computed(() => !gap.value && node.value ? presence.counts.value[node.value.id] ?? node.value.presence_count ?? 0 : 0);
@@ -758,6 +758,7 @@ if (spectator && typeof document !== 'undefined' && typeof window !== 'undefined
           .then(api => api.publicFrames(tile.node.id, exterior, ids, checkPlacement)));
       const saved = mark.value;
       if (next && saved?.tile === tile) {
+        if (stall.value) marketRevision.value++;
         const object = next.map.items.find(row => row.id === saved.object?.id);
         mark.value = saved.object && !object ? undefined : { ...saved, tile: next, object };
       }
@@ -1086,7 +1087,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") {{ forumSelected ? 'Все темы форума' : 'Доска объявлений · Форум' }}
           button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
         slot(v-if="spectator" name="chronicle")
-        atlas-chronicle(v-if="owner && !gap && accessible(node)" :observe-node="marketOpen ? marketNode?.id : undefined" @observed="marketChanged"
+        atlas-chronicle(v-if="owner && !gap && accessible(node)" :observe-node="marketOpen || stall ? marketNode?.id : undefined" @observed="marketChanged"
           :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>

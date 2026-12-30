@@ -510,7 +510,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       svg.furnishing(v-if="a.sprite && loaded[a.sprite.sheet]" x="-60" y="-83" width="120" height="120" :viewBox="a.sprite.box" overflow="hidden")
         use(:href="'#' + prefix + a.sprite.sheet")
       font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
-      text.label(v-if="!painted && a.label && visibleCell(a.key) && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
+      text.label(v-if="!painted && a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
   g.work-tools(v-for="t in tools" :key="'work-'+t.id" :data-work-id="t.id" :transform="t.transform + ' translate(0 -9) scale(' + badgeScale + ')'" pointer-events="none" aria-hidden="true")
     circle(r="17" fill="#211915e6" stroke="#ffc275" stroke-width="1.3")
     g.strike

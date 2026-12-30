@@ -40,3 +40,22 @@ it('rejects stale offers, reverse rows, overflows, mixed fees and unavailable mo
   delete sell.item.fees;
   expect(marketQuote(state, sell, 1)?.blocked).toContain('расчёт');
 });
+
+it('requires a fresh, delivery-free stock quote for both directions at a depot', () => {
+  const lot = { ...item, revision: 77, item_id: 9, category: 'classic-metal',
+    prices: { ...item.prices, delivery_cr: '0.0000', buy_cr: '1.2223' } };
+  const state = parseMarket({ ...fixture, market: { ...fixture.market, direct: true },
+    buy: { ...fixture.buy, items: [lot] }, sell: { ...fixture.sell, items: [{ ...lot, inventory_id: 41 }] } });
+  expect(state.direct).toBe(true);
+  for (const side of ['buy', 'sell'] as const) {
+    const choice = { side, item: state[side][0] };
+    const result = marketQuote(state, choice, 2)!;
+    expect(result.blocked).toBe('');
+    expect(result.input).toMatchObject({ item_id: 9, stock_revision: 77, inventory_id: side === 'buy' ? 33 : 41 });
+    expect(result.total).toBe(side === 'buy' ? '2.4446' : '0.9998');
+    delete choice.item.stock;
+    expect(marketQuote(state, choice, 2)?.blocked).toContain('расчёт');
+  }
+  const legacy = parseMarket(fixture);
+  expect(marketQuote({ ...legacy, direct: true }, { side: 'buy', item: legacy.buy[0] }, 1)?.blocked).toContain('расчёт');
+});
