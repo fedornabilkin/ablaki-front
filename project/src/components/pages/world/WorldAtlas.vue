@@ -2,6 +2,7 @@
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
 import { describeAttention } from '@/entities/world/mapSignals';
 import WorldGround from './WorldGround.vue';
+import PublicGround from './PublicGround.vue';
 import MarketStand from './MarketStand.vue';
 import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
 import { useAtlasStorage } from '@/hooks/useAtlasStorage';
@@ -1020,6 +1021,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           p.warning(v-if="publicNotice" role="status") {{ publicNotice }}
           h2 {{ selected?.label ?? node.label }}
           market-stand(v-if="stall" :node-id="node.id" :stall="stall" :owner="0" :session="session" :revision="marketRevision")
+          public-ground(v-if="!selected && !stall && node.id > 0 && !subdivision" :key="node.id" :node="node.id")
           p(v-if="selected?.details.exterior") {{ canOpen ? 'Внешний вид стоянки' : 'Без доступа внутрь' }}
           p(v-else-if="selected") {{ kind(selected) }} · Внутри {{ selected.presence_count }}
           p(v-else) Объектов на карте · {{ map.items.length }}
