@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
 import { describeAttention } from '@/entities/world/mapSignals';
+import MarketStand from './MarketStand.vue';
 import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
 import { useAtlasStorage } from '@/hooks/useAtlasStorage';
 import { faWarehouse, faArrowLeft, faArrowRight, faBagShopping, faRightLeft } from '@fortawesome/free-solid-svg-icons';
@@ -198,6 +199,11 @@ const civicSelected = computed(() => {
   if (place?.bench && place.kind === 'workshop' && same(place.bench, localPoint(tile, point))) return 'workshop';
   return place && !occupied(point) ? civicCell(place, point)?.decor?.action : undefined;
 });
+const stall = computed(() => {
+  if (civicSelected.value !== 'market' || !pickedTile.value) return;
+  const place = civicPlace(pickedTile.value);
+  return place && civicCell(place, selection.value[0])?.decor?.stall;
+});
 const forumSelected = computed(() => civicSelected.value === 'forum');
 const attention = computed(() => {
   const id = isCentre.value ? node.value?.id : focus.value?.id;
@@ -336,10 +342,10 @@ const marketBudget = computed(() => {
   return target.id === node.value?.id ? 'header' : 'selected';
 });
 function marketChanged(id: number, changes: Parameters<typeof reconcileMap>[1], recovered: boolean) {
-  if (!marketOpen.value || id !== marketNode.value?.id) return;
+  if ((!marketOpen.value && !stall.value) || id !== marketNode.value?.id) return;
   // Our own receipt and the cross-tab inventory signal already trigger a read.
   if (recovered || changes.some(e => e.node_id === id && (e.type === 'world.market.restocked'
-      || (e.actor?.id !== owner.value && (e.type === 'world.market.sold' || e.type === 'world.market.bought'))))) marketRevision.value++;
+      || ((stall.value || e.actor?.id !== owner.value) && (e.type === 'world.market.sold' || e.type === 'world.market.bought'))))) marketRevision.value++;
 }
 watch([owner, session, () => marketNode.value?.id], () => { marketOpen.value = false; });
 const count = computed(() => !gap.value && node.value ? presence.counts.value[node.value.id] ?? node.value.presence_count ?? 0 : 0);
@@ -548,7 +554,7 @@ const dockLabel = computed(() => {
     const place = civicPlace(tile);
     const prop = place && civicCell(place, point)?.decor;
     const size = prop?.size ?? 100;
-    return { anchor: point, text: service[civicSelected.value].title, rise: size * .7, base: size * .3 };
+    return { anchor: point, text: stall.value?.name ?? service[civicSelected.value].title, rise: size * .7, base: size * .3 };
   }
 });
 let clip: { top: number; bottom: number } | undefined;
@@ -904,7 +910,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           button.info-trigger(ref="info" type="button" aria-label="Сведения о карте" :title="title" aria-controls="atlas-info" :aria-expanded="!!panel" @click="panel ? closeTools() : togglePanel('info')")
             font-awesome-icon(:icon="faCircleInfo" aria-hidden="true")
         atlas-market-dialog(v-if="marketOpen && marketNode" :key="[owner, session, marketNode.id].join(':')" :owner="owner" :session="session"
-          :node-id="marketNode.id" :revision="marketRevision" :budget-mode="marketBudget"
+          :node-id="marketNode.id" :stall="stall" :revision="marketRevision" :budget-mode="marketBudget"
           :wallet="String(auth.getters['auth/credits'] ?? '')" :position="location?.revision"
           :is-here="!!here(marketNode) && !location?.journey" :writable="!!screen.capabilities?.world_write && !locked && !loading" @close="marketOpen = false")
         .objects#atlas-info(v-if="panel" role="region" aria-label="Сведения о карте")
@@ -1009,6 +1015,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             | {{ selected ? 'Выбрано на карте' : 'Обзор' }}
           p.warning(v-if="publicNotice" role="status") {{ publicNotice }}
           h2 {{ selected?.label ?? node.label }}
+          market-stand(v-if="stall" :node-id="node.id" :stall="stall" :owner="0" :session="session" :revision="marketRevision")
           p(v-if="selected?.details.exterior") {{ canOpen ? 'Внешний вид стоянки' : 'Без доступа внутрь' }}
           p(v-else-if="selected") {{ kind(selected) }} · Внутри {{ selected.presence_count }}
           p(v-else) Объектов на карте · {{ map.items.length }}
@@ -1021,6 +1028,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
           h2 {{ civicSelected ? item?.name || service[civicSelected].title : isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p.alert-note(v-if="attention") {{ attention }}
+          market-stand(v-if="stall && marketNode && !marketOpen" :node-id="marketNode.id" :stall="stall" :owner="owner" :session="session" :revision="marketRevision" :budget="!!marketBudget")
           p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}
           p(v-else-if="!cell && subdivision") Выберите клетку на карте.

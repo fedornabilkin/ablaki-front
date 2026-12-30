@@ -8,6 +8,7 @@ import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted, onSco
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
 import { useLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
+import StallAwning from './StallAwning.vue';
 import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
 import { atlasWorkKey, displayedProgress, useWorkTools } from './atlasWork';
 import { describeAttention } from '@/entities/world/mapSignals';
@@ -449,7 +450,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       ellipse(aria-hidden="true" :rx="d.size * .37" :ry="d.size * .15" cy="10" fill="#291b1238")
       svg(v-if="loaded[d.sprite.sheet]" aria-hidden="true" :x="-d.size / 2" :y="-d.size * (d.index >= 12 ? .55 : .70)" :width="d.size" :height="d.size" :viewBox="d.sprite.box" :transform="d.flip ? 'scale(-1 1)' : undefined" overflow="hidden")
         use(:href="'#' + prefix + d.sprite.sheet")
-      g.forum-pin(v-if="d.action" role="button" tabindex="0" :aria-label="service[d.action].title + ' · ' + service[d.action].label"
+      stall-awning(v-if="d.stall" :stall="d.stall" :transform="'scale(' + d.size / 134 + ')'")
+      g.forum-pin(v-if="d.action"  role="button" tabindex="0" :aria-label="d.stall?.name || service[d.action].title + ' · ' + service[d.action].label"
         @click.stop="emit('plot', d.cell, mapPick($event))"
         @keydown.enter.prevent.stop="emit('plot', d.cell, mapPick($event))"
         @keydown.space.prevent.stop="emit('plot', d.cell, mapPick($event))")

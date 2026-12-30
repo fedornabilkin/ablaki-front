@@ -16,7 +16,7 @@ import WorldHelpHint from './WorldHelpHint.vue';
 import WorldCredits from './WorldCredits.vue';
 
 const props = defineProps<{ nodeId: number; owner: number; session: number; isHere: boolean; position?: number;
-  writable: boolean; wallet?: string; revision?: number; budgetMode?: 'header' | 'selected' }>();
+  stall?: import('@/entities/world/marketStalls').Stall; writable: boolean; wallet?: string; revision?: number; budgetMode?: 'header' | 'selected' }>();
 const budget = useMarketBudget(props);
 const emit = defineEmits<{ close: [] }>();
 const messages = useToasts();
@@ -31,6 +31,9 @@ const { state, choice, quantity, quote, maximum, busy, pending, loading, error, 
   previous, atMarket, canConfirm, canRetry, choose, back, confirm, load } = useMarketTrade(props, notify);
 const buy = computed(() => choice.value?.side === 'buy');
 const title = computed(() => !choice.value ? 'Рынок' : buy.value ? 'Покупка' : 'Продажа');
+const filtered = ref(true);
+const rows = (side: 'buy' | 'sell') => (state.value?.[side] ?? []).filter(row =>
+  !filtered.value || !props.stall || row.category === props.stall.code);
 const columns = computed(() => [
   { bag: true, name: 'Рюкзак', verb: 'Продать', side: 'sell' as const, left: state.value?.sellRemaining },
   { bag: false, name: 'Рынок', verb: 'Купить', side: 'buy' as const, left: state.value?.buyRemaining },
@@ -119,20 +122,21 @@ atlas-object-dialog.atlas-market-dialog(icon="store" :title="title" :locked="bus
         strong(v-if="previous") {{ previous }}
         button.confirm(type="button" :disabled="!canRetry" @click="confirm(true)") {{ busy ? 'Проверяем…' : 'Проверить и завершить' }}
       button.retry(v-if="!state && !loading" type="button" @click="load()") Обновить рынок
+    button.filter(v-if="stall && !choice && !pending" type="button" :aria-pressed="filtered" @click="filtered = !filtered") {{ stall.name }} · {{ filtered ? 'Показать всё' : 'Фильтр' }}
     .columns(v-show="!choice && !pending && (state || loading)" :aria-busy="loading")
       section(v-for="col in columns" :key="col.side" :class="[col.bag ? 'bag' : 'store', { over: drag?.over && drag.moving && drag.bag !== col.bag }]" :aria-label="col.name")
         header
           strong {{ col.name }}
           small(v-if="state" :title="col.verb + ' · осталось сделок сегодня'") {{ col.verb }}
         .rows(v-if="state")
-          item-cell-content.tile(v-for="item in state[col.side]" as="button" type="button" draggable="false"
+          item-cell-content.tile(v-for="item in rows(col.side)" as="button" type="button" draggable="false"
             :key="item.inventoryId" :data-row="item.inventoryId" :name="item.name" :icon="item.icon" :description="item.description"
             :code="item.item_code" :quantity="item.quantity" :disabled="locked" :class="{ lifting: drag?.moving && drag.item === item }"
             :aria-label="col.verb + ' · ' + item.name + ', ' + item.quantity + ' шт., ' + cr(item[col.side]) + ' Cr за штуку'"
             @dragstart.prevent @pointerdown="dragged = false; start($event, col.bag, item)" @pointermove="move" @pointerup="release"
             @pointercancel="cancel" @lostpointercapture="cancel" @click="tap($event, col.bag, item)")
             span.price {{ cr(item[col.side]) }} Cr
-          p.empty(v-if="!state[col.side].length") {{ col.bag ? 'Нет сырья для продажи' : 'Товаров пока нет' }}
+          p.empty(v-if="!rows(col.side).length") {{ col.bag ? 'Нет сырья для продажи' : 'Товаров пока нет' }}
       .loading(v-if="loading" role="status")
         font-awesome-icon(icon="spinner" spin)
         | Обновляем рынок…
@@ -145,6 +149,7 @@ atlas-object-dialog.atlas-market-dialog(icon="store" :title="title" :locked="bus
 .stash,.offer,.recovery { display:grid; min-width:0; gap:.65rem; }
 .stash { grid-template-columns:minmax(0,1fr); }
 .offer:focus { outline:none; }
+.filter { padding:.45rem; color:var(--primary); background:transparent; border:0; }
 .market-funds { margin-left:auto; min-width:0; max-width:53%; line-height:1.2; text-align:right; font-size:.9rem; color:var(--primary); }
 .market-funds small { display:block; font-weight:400; color:var(--text-muted); }
 .market-funds > span { display:block; overflow:auto; white-space:nowrap; }
