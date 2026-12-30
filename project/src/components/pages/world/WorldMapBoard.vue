@@ -22,6 +22,7 @@ export interface BoardProps {
   selectedNode?: WorldNode;
   presence?: Record<number, number>;
   locationId?: number | null;
+  playerMark?: { id: number; point: MapPoint };
   choose: (point: MapPoint, mode?: MapPick) => void;
   selectMarker: (node: WorldNode, mode?: MapPick) => void;
   selectArea: (from: MapPoint, to: MapPoint, additive: boolean) => void;
@@ -72,7 +73,7 @@ const layers = computed(() => {
     const drawing = buildMapScene(map.items, map.cells, bounds, atlasOrigin);
     drawing.grid.regions = tiles.map(t => t.bounds);
     const board = {
-      ...props, bounds, map, tiles, selection: [], boundary: undefined,
+      ...props, bounds, map, tiles, playerMark: undefined, selection: [], boundary: undefined,
       selectedNode: undefined, equipment: (p: MapPoint) => map.equipment_cells?.find(e => p.x === e.x && p.y === e.y),
       occupied: (p: MapPoint) => map.items.some(n => n.status !== 'archived' && occupiesCell(n, p)),
     };

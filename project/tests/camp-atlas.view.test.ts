@@ -59,7 +59,13 @@ it('shows the main map before neighbours and keeps the same camera while the nex
   expect(camera).toBeDefined();
   expect(viewText(root)).toContain('Лесная');
   expect(viewText(root)).toContain('Уровень');
+  expect(viewText(root)).not.toContain('Постройки');
+  const info = findView(root, n => n.props.class === 'info-trigger')!;
+  expect(info.props.title).toContain('Лесная');
+  info.props.onClick();
+  await flushView();
   expect(viewText(root)).toContain('Постройки');
+  info.props.onClick();
   expect(viewText(root)).not.toContain('Приобретён');
   expect(findView(root, n => n.tag === 'summary')).toBeDefined();
   expect(viewText(root)).not.toContain('Дальняя');
@@ -149,7 +155,10 @@ it('takes the character location from presence and returns the camera without mo
   await flushView();
   const camera = pane();
   const badge = () => findView(root, n => n.tag === 'button' && n.props.class === 'away');
-  const header = () => viewText(findView(root, n => n.props.class === 'identity')!);
+  const info = () => findView(root, n => n.props.class === 'info-trigger')!;
+  const header = () => viewText(findView(root, n => n.props.id === 'atlas-info')!);
+  expect(findView(root, n => n.props.class === 'identity')).toBeUndefined();
+  info().props.onClick();
   mocks.position.value = { node_id: 9, node_name: 'Дальняя' };
   await flushView();
   expect(header()).toContain('Лесная');
@@ -159,6 +168,9 @@ it('takes the character location from presence and returns the camera without mo
   badge()!.props.onClick();
   await flushView();
   expect(pane()).toBe(camera);
+  expect(info().props.title).toContain('Дальняя');
+  info().props.onClick();
+  await flushView();
   expect(header()).toContain('Дальняя');
   expect(header()).toContain('Вы здесь');
   expect(badge()).toBeUndefined();

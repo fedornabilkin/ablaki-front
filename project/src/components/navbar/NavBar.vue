@@ -32,19 +32,36 @@ const compact = ref(false);
 const header = ref<HTMLElement>();
 let headerObserver: ResizeObserver | undefined;
 function updateCompact() {
-  // Separate thresholds keep the header stable when its own height changes.
+  if (menuOpen.value) return;
+  const trail = atlas.value && document.querySelector('[data-atlas-trail]');
+  if (trail && header.value) {
+    // Both edges move by the same amount when the sticky bar changes height.
+    const visible = trail.getBoundingClientRect().bottom - header.value.getBoundingClientRect().bottom;
+    if (window.scrollY <= 0 || visible > 12) compact.value = false;
+    else if (visible <= .5) compact.value = true;
+    return;
+  }
+  // Other pages do not have an atlas trail.
   if (!compact.value && window.scrollY > 160) compact.value = true;
   else if (compact.value && window.scrollY < 24) compact.value = false;
 }
+watch([atlas, menuOpen], updateCompact, { flush: 'post' });
 onMounted(() => {
+  window.addEventListener('resize', updateCompact);
   updateCompact(); window.addEventListener('scroll', updateCompact, { passive: true });
   document.addEventListener('pointerdown', dismissOutside);
   document.addEventListener('focusin', dismissOutside);
-  const measure = () => document.documentElement.style.setProperty('--site-header-height', `${header.value?.getBoundingClientRect().height || 0}px`);
+  const measure = () => {
+    document.documentElement.style.setProperty('--site-header-height', `${header.value?.getBoundingClientRect().height || 0}px`);
+    updateCompact();
+  };
   measure(); headerObserver = new ResizeObserver(measure);
   if (header.value) headerObserver.observe(header.value);
+  // Also handle restored scroll positions when the asynchronous atlas mounts.
+  if (document.body) headerObserver.observe(document.body);
 });
 onScopeDispose(() => {
+  window.removeEventListener('resize', updateCompact);
   window.removeEventListener('scroll', updateCompact);
   document.removeEventListener('pointerdown', dismissOutside);
   document.removeEventListener('focusin', dismissOutside);
@@ -185,4 +202,5 @@ header.site-header(ref="header" :class="{ compact, atlas, 'world-section': world
   :deep(.bell-button svg) { font-size: 1rem; }
   :deep(.notification-badge) { font-size: .62rem; min-width: 1rem; height: 1rem; right: -.45rem; top: -.33rem; }
 }
+@media (prefers-reduced-motion: reduce) { .navbar, .brand { transition: none; } }
 </style>

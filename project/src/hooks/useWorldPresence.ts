@@ -14,16 +14,29 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
   let generation = 0, controller: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   let arrival: ReturnType<typeof setTimeout> | undefined, unsubscribe = () => {};
   let depart: () => Promise<void> = async () => {};
-  watch([node, session], ([id]) => {
+  // The map may carry its own last pin across a camera jump. Never reuse
+  // counters, permission checks or a destination from the previous anchor.
+  const pendingPin = ref<CharacterLocation | null>(null);
+  watch([node, session], ([id, revision], previous) => {
     const token = ++generation; controller?.abort(); clearTimeout(timer); clearTimeout(arrival); unsubscribe();
     controller = new AbortController(); const signal = controller.signal;
-    counts.value = {}; current.value = null; enabled.value = false; groundEnabled.value = false; destination.value = null; serverTime.value = undefined; busy.value = false; commandError.value = ''; readError.value = '';
+    pendingPin.value = options.readOnly && id && previous?.[1] === revision
+      ? (enabled.value ? current.value : pendingPin.value) : null;
+    if (!pendingPin.value) serverTime.value = undefined;
+    counts.value = {}; current.value = null; enabled.value = false; groundEnabled.value = false; destination.value = null; busy.value = false; commandError.value = ''; readError.value = '';
     depart = async () => {};
     if (!id) return;
     let entering = options.enter !== false, live = false, subscribed = false, sequence = 0;
+    function revoke() {
+      pendingPin.value = null; counts.value = {}; current.value = null;
+      enabled.value = false; groundEnabled.value = false; destination.value = null;
+      clearTimeout(arrival);
+    }
     function apply(state: Awaited<ReturnType<typeof loadPresence>>) {
-      if (token !== generation || (current.value && (state.current.revision < current.value.revision ||
-        state.current.revision === current.value.revision && state.serverTime !== undefined && serverTime.value !== undefined && state.serverTime < serverTime.value))) return false;
+      const last = current.value ?? pendingPin.value;
+      if (token !== generation || (state.enabled && last && (state.current.revision < last.revision ||
+        state.current.revision === last.revision && state.serverTime !== undefined && serverTime.value !== undefined && state.serverTime < serverTime.value))) return false;
+      pendingPin.value = null;
       enabled.value = state.enabled; groundEnabled.value = state.groundEnabled; current.value = state.current; counts.value = state.counts;
       destination.value = state.destination ?? null; serverTime.value = state.serverTime;
       readError.value = '';
@@ -80,18 +93,25 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
             apply(parsePresence(raw)); live = true;
           }, revoked => {
             live = false;
-            if (revoked) { counts.value = {}; current.value = null; enabled.value = false; groundEnabled.value = false; destination.value = null; clearTimeout(arrival); }
+            if (revoked && token === generation) {
+              if (options.readOnly) ++sequence; // Ignore in-flight HTTP from before revocation.
+              revoke();
+            }
           });
         }
       } catch (cause) {
-        if (token === generation && request === sequence && !signal.aborted) readError.value = worldError(cause);
+        if (token === generation && request === sequence && !signal.aborted) {
+          pendingPin.value = null;
+          if (options.readOnly && isAxiosError(cause) && [401, 403, 404].includes(cause.response?.status ?? 0)) revoke();
+          readError.value = worldError(cause);
+        }
       }
       finally { if (token === generation && request === sequence) { clearTimeout(timer); timer = setTimeout(refresh, 30000); } }
     }
     void refresh();
   }, { immediate: true });
   onScopeDispose(() => { generation++; unsubscribe(); controller?.abort(); clearTimeout(timer); clearTimeout(arrival); });
-  return { enabled, groundEnabled, counts, current, destination, serverTime, busy, error, go: () => depart() };
+  return { enabled, groundEnabled, pendingPin, counts, current, destination, serverTime, busy, error, go: () => depart() };
 }
 
 export const worldTravelKey: InjectionKey<{

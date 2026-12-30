@@ -1,18 +1,21 @@
 import { localPoint, standard, type AtlasTile } from './campAtlas';
 import { occupiesCell, type MapPoint } from './coordinates';
-import { civic, court } from './mapArt';
+import { civic, court, templateArt, workshop } from './mapArt';
 import { objectKind } from './mapScene';
 import { accessible } from './mapZoom';
 import { withinMap } from './mapSelection';
 import type { PlacedWorldItem } from './types';
 
 const furniture = new Map([
-  ['classic-bed', 0], ['classic-anvil', 1], ['classic-furnace', 2], ['classic-bench', 3],
+  ['classic-bed', civic[0]], ['classic-anvil', civic[1]], ['classic-furnace', civic[2]], ['classic-bench', civic[3]],
+  ['classic-table', workshop[12]], ['classic-alchemy', workshop[5]], ['classic-campfire', templateArt('fire')],
 ]);
-const legacy = new Map([['Кровать', 0], ['Наковальня', 1], ['Плавильня', 2], ['Верстак', 3]]);
+const legacy = new Map([
+  ['Кровать', 'classic-bed'], ['Наковальня', 'classic-anvil'], ['Плавильня', 'classic-furnace'], ['Верстак', 'classic-bench'],
+  ['Стол', 'classic-table'], ['Алхимический стол', 'classic-alchemy'], ['Костёр', 'classic-campfire'], ['Костер', 'classic-campfire'],
+]);
 export function furnishing(item: PlacedWorldItem) {
-  const index = item.map_art ? furniture.get(item.map_art) : legacy.get(item.name ?? '');
-  return index === undefined ? undefined : civic[index];
+  return furniture.get(item.map_art ?? legacy.get(item.name ?? '') ?? '');
 }
 
 export const service = {

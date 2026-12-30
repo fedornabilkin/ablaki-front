@@ -2,6 +2,7 @@
 let nextScene = 0;
 </script>
 <script setup lang="ts">
+import { faLocationDot } from '@fortawesome/free-solid-svg-icons';
 import { sheets } from '@/entities/world/artSheets';
 import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted, onScopeDispose } from 'vue';
 import type { MapPoint } from '@/entities/world/coordinates';
@@ -231,7 +232,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const labelScale = painted.value && dense ? .96 : dense ? .6 : sparse || props.depth === 5 ? .22 : .32;
   const alert = signals.value.get(node.id);
   const progress = progressFor(node);
-  const overviewLabel = props.overview && (active || props.scale >= labelScale ||
+  const overviewLabel = props.overview && (active || board?.playerMark?.id === node.id || props.scale >= labelScale ||
     (alert || progress !== undefined) && props.scale >= .2);
   const show = props.overview ? overviewLabel || focused.value === node.id
     : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
@@ -250,23 +251,24 @@ const focusedSprite = computed(() => {
   return marker?.sprite && loaded.value[marker.sprite.sheet] ? marker : undefined;
 });
 // Draw text after all roofs, keeping the hit targets and tab order intact.
-function plaque(key: string, x: number, y: number, label: string, active = false, alert = '', progress?: number) {
-  const width = Math.ceil(metrics?.measureText(label).width ?? label.length * 7) + 16 + (alert ? 17 : 0);
-  return { key, x, y, label, active, alert, progress, width };
+function plaque(key: string, x: number, y: number, label: string, active = false, alert = '', progress?: number, player = false) {
+  const width = Math.ceil(metrics?.measureText(label).width ?? label.length * 7) + 16 + (alert ? 17 : 0) + (player ? 17 : 0);
+  return { key, x, y, label, active, alert, progress, width, player };
 }
 const captions = computed(() => {
   const labels = [];
+  const player = props.board?.playerMark?.id;
   for (const m of visible.value) {
     if (!m.label) continue;
     const rise = (!m.sprite ? 53 : m.schematic ? 54 : m.sparse ? 106 : 84) + (m.progress !== undefined ? 14 : 9) / props.scale;
-    labels.push(plaque(m.key, m.x, m.y - rise, m.label, m.active || focused.value === m.node.id, m.alert, m.progress));
+    labels.push(plaque(m.key, m.x, m.y - rise, m.label, m.active || focused.value === m.node.id, m.alert, m.progress, m.node.id === player));
   }
   for (const c of centres.value) {
     const alert = signals.value.get(c.node.id), progress = progressFor(c.node);
-    if (!c.selected && props.scale < .22 && !alert && progress === undefined) continue;
+    if (c.node.id !== player && !c.selected && props.scale < .22 && !alert && progress === undefined) continue;
     const pos = plotCenter(props.grid!, c.point);
     labels.push(plaque('centre-' + c.node.id, pos.x - offset.value.x, pos.y - offset.value.y - 115,
-      caption(c.node.label, ''), c.selected, alert, progress));
+      caption(c.node.label, ''), c.selected, alert, progress, c.node.id === player));
   }
   for (const a of annotations.value) {
     if (a.icon && a.label && props.scale >= (a.sprite ? .23 : .45)) {
@@ -301,7 +303,7 @@ const usedSheets = computed(() => {
   for (const { sprite } of visible.value) if (sprite) used.add(sprite.sheet);
   for (const { sprite } of centres.value) if (sprite) used.add(sprite.sheet);
   for (const prop of streets.value?.propsOnMap ?? []) used.add(prop.sprite.sheet);
-  if (annotations.value.some(a => a.sprite)) used.add('civic');
+  for (const { sprite } of annotations.value) if (sprite) used.add(sprite.sheet);
   if (terrain.value?.dressing.length) used.add('woodland');
   return [...used];
 });
@@ -446,8 +448,8 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       title {{ a.title }}
       path(:d="diamond" fill="transparent")
       path.map-free(v-if="a.free && !painted" d="M-7 0H7 M0 -7V7")
-      svg.furnishing(v-if="a.sprite && loaded.civic" x="-60" y="-83" width="120" height="120" :viewBox="a.sprite.box" overflow="hidden")
-        use(:href="'#' + prefix + 'civic'")
+      svg.furnishing(v-if="a.sprite && loaded[a.sprite.sheet]" x="-60" y="-83" width="120" height="120" :viewBox="a.sprite.box" overflow="hidden")
+        use(:href="'#' + prefix + a.sprite.sheet")
       font-awesome-icon(v-else-if="a.icon" :icon="a.icon" x="-14" y="-14" width="28" height="28")
       text.label(v-if="!painted && a.label && scale >= .45 && !a.purchase" :transform="'translate(0 ' + (a.icon ? 30 : 4) + ') scale(' + badgeScale + ')'" text-anchor="middle" :style="{ font }") {{ caption(a.label, '') }}
   g.work-tools(v-for="t in tools" :key="'work-'+t.id" :data-work-id="t.id" :transform="t.transform + ' translate(0 -9) scale(' + badgeScale + ')'" pointer-events="none" aria-hidden="true")
@@ -461,7 +463,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       g.status-icon(v-if="stage?.stage === 'repair' && !details.signs.some(s => s[0] === 'wrench')" :transform="'translate(-40 -45) scale(' + badgeScale + ')'" :aria-label="stage.label")
         circle(r="11")
         font-awesome-icon(icon="wrench" x="-7" y="-7" width="14" height="14" aria-hidden="true")
-      g.here(v-if="here" :transform="'translate(-34 -6) scale(' + badgeScale + ')'" aria-label="Вы здесь")
+      g.here(v-if="here && !painted" :transform="'translate(-34 -6) scale(' + badgeScale + ')'" aria-label="Вы здесь")
         circle(r="10")
         font-awesome-icon(icon="user" x="-5" y="-6" width="10" height="12" aria-hidden="true")
       g.status-icon(v-for="([symbol, title], i) in details.signs" :key="title" :transform="'translate(' + (26 - i * 26) + ' -34)'" :aria-label="title")
@@ -474,9 +476,12 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       text.coordinates(v-if="scale >= 1.2" :y="sprite ? 65 : 54" text-anchor="middle") {{ coordinates.x }}, {{ coordinates.y }}
     text.label(v-if="!painted && label && (!sprite || !loaded[sprite.sheet])" :transform="'translate(0 27) scale(' + 1 / scale + ')'" y="13" text-anchor="middle" :style="{ font }") {{ label }}
   g(v-if="painted" aria-hidden="true" pointer-events="none")
-    g.sprite-label(v-for="c in captions" :key="c.key" :class="{ active: c.active }" :transform="'translate(' + c.x + ' ' + c.y + ') scale(' + 1 / scale + ')'")
+    g.player-point(v-if="board?.playerMark && grid" :transform="position(board.playerMark.point) + ' scale(' + 1 / scale + ')'")
+      circle(r="5" fill="#75ffcd" stroke="#082a21" stroke-width="2")
+    g.sprite-label(v-for="c in captions" :key="c.key" :class="{ active: c.active, located: c.player }" :transform="'translate(' + c.x + ' ' + c.y + ') scale(' + 1 / scale + ')'")
       rect.plate(:x="-c.width / 2" y="-11" :width="c.width" :height="c.progress === undefined ? 22 : 27" rx="5")
-      text(y="4" :x="c.alert ? -8 : 0" text-anchor="middle" :style="{ font }") {{ c.label }}
+      font-awesome-icon(v-if="c.player" :icon="faLocationDot" :x="6 - c.width / 2" y="-7" width="13" height="14" color="#77ffcf")
+      text(y="4" :x="(c.alert ? -8 : 0) + (c.player ? 8 : 0)" text-anchor="middle" :style="{ font }") {{ c.label }}
       g.attention(v-if="c.alert" :transform="'translate(' + (c.width / 2 - 11) + ' 0)'")
         circle(r="7" fill="#ffae37")
         text(y="4" text-anchor="middle" font-weight="900" font-size="12" fill="#1c1102") !
@@ -504,6 +509,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
 .forum-pin:focus-visible rect { stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .sprite-label .plate { fill: #070808f5; stroke: #ffffff70; }
 .sprite-label > text { fill: #fff; }
+.sprite-label.located .plate { stroke:#77ffcf; stroke-width:1.7; fill:#071a16f5; }
 .sprite-label.active .plate { stroke: var(--primary); stroke-width: 1.5; }
 
 .landmark.active .sprite-hit, .landmark:focus-visible .sprite-hit { stroke: var(--primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
