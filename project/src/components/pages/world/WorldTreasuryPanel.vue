@@ -12,8 +12,8 @@ import { useListQuery } from '@/hooks/useListQuery';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import { loadObligations, previewCollection, previewPayment } from '@/services/api/worldEconomy';
 import { worldError } from '@/services/api/world';
-const props = defineProps<{ nodeId: number; session: number; canCollect: boolean; canPay: boolean; treasuryEnabled?: boolean; command: WorldCommandRunner }>();
-const { page } = useListQuery({}, { prefix: 'obligations' });
+const props = defineProps<{ embedded?: boolean; nodeId: number; session: number; canCollect: boolean; canPay: boolean; treasuryEnabled?: boolean; command: WorldCommandRunner }>();
+const { page } = useListQuery({}, { prefix: 'obligations', local: props.embedded });
 const state = shallowRef<Awaited<ReturnType<typeof loadObligations>> | null>(null);
 const collection = shallowRef<Awaited<ReturnType<typeof previewCollection>> | null>(null);
 const payment = shallowRef<Awaited<ReturnType<typeof previewPayment>> | null>(null);
@@ -74,12 +74,13 @@ section.world-treasury
     ul.obligations
       li(v-for="item in state.items" :key="item.id")
         p #[world-credits(:value="item.amount")]  · обязательство №{{ item.id }}
-        router-link(:to="`/world/nodes/${item.parent_node_id}`") Получатель — объект №{{ item.parent_node_id }}
+        span(v-if="embedded") Получатель — объект №{{ item.parent_node_id }}
+        router-link(v-else :to="`/world/nodes/${item.parent_node_id}`") Получатель — объект №{{ item.parent_node_id }}
         p(v-if="item.paid_at !== null") Оплачено {{ date(item.paid_at) }}
         template(v-else)
           p(:class="{ overdue: item.due_at <= state.server_time }") {{ item.due_at <= state.server_time ? 'Срок оплаты прошёл: ' : 'Оплатить до: ' }}{{ date(item.due_at) }}
           n-button(:theme-overrides="worldActionButtonTheme" :disabled="!canPay || busy || Boolean(pending) || calculating" @click="preview(item.id)") Рассчитать оплату
-    page-pager(v-model:page="page" query-prefix="obligations" :result="state" :disabled="busy")
+    page-pager(:local="embedded" v-model:page="page" query-prefix="obligations" :result="state" :disabled="busy")
   section(v-if="payment" aria-live="polite")
     world-payment-sources(mode="budget" :price="payment.amount")
     p Оплата обязательства №{{ payment.input.obligation_id }}: #[world-credits(:value="payment.amount")]  в казну объекта №{{ payment.parent_node_id }}.

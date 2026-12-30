@@ -60,7 +60,7 @@ it('replays the exact quoted transfer after a reload and keeps a mismatched rece
   }
   post.mockResolvedValueOnce({ data });
   await restored.retry();
-  expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(data));
+  expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(data), path);
   expect(post.mock.calls.every(call => JSON.stringify(call) === JSON.stringify(first))).toBe(true);
   expect(storage.size).toBe(0);
 });

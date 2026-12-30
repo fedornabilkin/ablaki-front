@@ -10,8 +10,8 @@ import { useListQuery } from '@/hooks/useListQuery';
 import { loadTreasuryReceipts, receiptStates } from '@/services/api/worldTreasuryReceipts';
 import { worldError } from '@/services/api/world';
 import WorldHelpHint from './WorldHelpHint.vue';
-const props = defineProps<{ nodeId: number; session: number }>();
-const list = useListQuery({ status: 'open' }, { prefix: 'receipts' }), { page, search, filters } = list;
+const props = defineProps<{ embedded?: boolean; nodeId: number; session: number }>();
+const list = useListQuery({ status: 'open' }, { prefix: 'receipts', local: props.embedded }), { page, search, filters } = list;
 const params = computed(() => ({ page: page.value, q: list.params.value.q || '', status: filters.value.status || 'all' }));
 const filterFields = [{ key: 'status', label: 'Поступления', options: [
   { value: 'open', label: 'Несобранные' }, { value: 'catching_up', label: 'Ожидают расчёта потерь' }, { value: 'closed', label: 'Закрытые' }, { value: 'all', label: 'Все' },
@@ -71,7 +71,7 @@ section.world-receipts#treasury-receipts
         n-alert(closable v-if="item.pending" type="info") Ожидают расчёта периодов: {{ item.pending }}. Показана сумма только первого из них; итоговые потери могут быть больше.
         p(v-else-if="item.nextAmount === '0.0000'") Сейчас списания нет. Дробный остаток сохраняется для последующих периодов.
       p Обработано периодов потерь: {{ item.processed }}.
-    page-pager(v-model:page="page" query-prefix="receipts" :result="state")
+    page-pager(:local="embedded" v-model:page="page" query-prefix="receipts" :result="state")
 </template>
 <style scoped>
 .world-receipts { display: grid; gap: .75rem; min-width: 0; }

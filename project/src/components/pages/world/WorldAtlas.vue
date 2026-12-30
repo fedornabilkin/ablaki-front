@@ -2,6 +2,7 @@
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
 import { describeAttention } from '@/entities/world/mapSignals';
 import { civicCell, civicPlace, service } from '@/entities/world/civicArt';
+import { budgetSource } from '@/entities/world/budgetSource';
 import { canViewBudget } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
@@ -211,7 +212,14 @@ const placement = computed(() => capabilities.value.placement);
 const placementKey = computed(() => [node.value?.id, ...(path.value?.map(p => p.x + '/' + p.y) ?? []), cell.value?.x, cell.value?.y, owner.value, session.value].join(':'));
 const palette = ref<Palette>(), updating = ref(false);
 const notice = ref('');
-const command = useWorldCommand(session, owner, result => {
+const budgetRevision = ref(0);
+const command = useWorldCommand(session, owner, (result, path) => {
+  // Budget receipts have their own refresh. Re-selecting a map cell here can reopen construction.
+  if (budgetSource(path)) {
+    budgetRevision.value++;
+    if (path.endsWith('/invest')) void auth.dispatch('auth/fetchData').catch(() => undefined);
+    return;
+  }
   // Profession receipts affect the player's available actions, without listing a changed map.
   if (active.value && (!result.changed_node_ids.length || result.changed_node_ids.includes(active.value.node.id))) void updateCell();
 });
@@ -689,7 +697,8 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
           .facts
             template(v-if="!gap && owner")
               .budget(v-if="canViewBudget(node)")
-                world-hero-finances(:node="node" :owner="owner" :session="session" :revision="node.revision")
+                world-hero-finances(:key="[owner, session, node.id].join(':')" :node="node" :owner="owner" :session="session" :revision="node.revision"
+                :atlas-command="command" :payment-revision="budgetRevision" :writable="!!writable && !updating" :disabled="loading")
               button.occupants(v-if="count !== undefined" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" @click="people = true")
                 font-awesome-icon(icon="users" aria-hidden="true")
                 | {{ count }}
