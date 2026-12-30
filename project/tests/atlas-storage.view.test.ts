@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { useAtlasStorage } from '../src/hooks/useAtlasStorage';
 import { ref, h, type SetupContext } from 'vue';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
+import WorldObjectArt from '../src/components/pages/world/WorldObjectArt.vue';
 import AtlasStorageDialog from '../src/components/pages/world/AtlasStorageDialog.vue';
 import { atlasStores, matchesTransfer } from '../src/entities/world/atlasStorage';
 import type { ReachableHeader as StorageHeader, StorageItem, StorageView } from '../src/services/api/worldStorage';
@@ -9,14 +10,17 @@ import type { ReachableHeader as StorageHeader, StorageItem, StorageView } from 
 vi.mock('naive-ui', () => ({
   NPopover: { setup: (_: unknown, { slots }: SetupContext) => () => h('aside', slots.trigger?.()) },
 }));
+const toasts = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }));
+vi.mock('../src/hooks/useToasts', () => ({ useToasts: () => toasts }));
 const api = vi.hoisted(() => ({ list: vi.fn(), load: vi.fn(), preview: vi.fn() }));
 vi.mock('../src/services/api/worldStorage', () => ({
   loadReachableStores: api.list, loadStorageContents: api.load, previewTransfer: api.preview,
 }));
 vi.mock('../src/services/api/world', () => ({ worldError: () => 'Нет доступа' }));
 vi.mock('../src/components/pages/world/AtlasObjectDialog.vue', () => ({
-  default: (_: unknown, { slots }: any) => slots.default(),
+  default: (_: unknown, { slots }: any) => [slots['heading-extra']?.(), slots.default()],
 }));
+clientView(WorldObjectArt, 'components/pages/world/WorldObjectArt.vue');
 clientView(AtlasStorageDialog, 'components/pages/world/AtlasStorageDialog.vue');
 
 const header = (id: number, kind: StorageHeader['kind'], node_id: number | null): StorageHeader =>
@@ -72,7 +76,9 @@ it('moves one whole card and refreshes both panes only after a receipt', async (
     expect(api.preview).toHaveBeenCalledExactlyOnceWith(input);
     expect(t.command.submit).toHaveBeenCalledExactlyOnceWith('/storage/transfer', input, quote);
     expect(api.load).toHaveBeenCalledTimes(4);
-    expect(viewText(t.root)).toContain('Перенесено 3 шт.');
+    expect(toasts.success).toHaveBeenCalledOnce();
+    expect(toasts.success.mock.calls[0][0]().children).toBe('Перенесено 3 шт.');
+    expect(viewText(t.root)).not.toContain('Перенесено');
   } finally { t.app.unmount(); }
 });
 
@@ -84,7 +90,7 @@ it.each([true, false])('quick action is one command, no per-item reads, from bag
     t.command.submit.mockResolvedValueOnce({ packed: { quantity: 7, remaining: 4 } });
     await Promise.all([t.storage.transfer(bag), t.storage.transfer(bag)]);
     expect(t.command.submit).toHaveBeenCalledExactlyOnceWith('/storage/transfer', all, expect.anything());
-    expect(t.storage.receipt.value).toContain('Осталось 4 шт.');
+    expect(toasts.success.mock.calls[0][0]().children).toContain('Осталось 4 шт.');
     expect(api.load).not.toHaveBeenCalled();
   } finally { t.app.unmount(); }
 });
@@ -110,7 +116,7 @@ it('refuses a stale revision and removes all private rows after access denial', 
     api.preview.mockResolvedValueOnce({ ...quote, expected_revisions: { ...quote.expected_revisions, 'storage:8': 7 } });
     t.send(); await flushView();
     expect(t.command.submit).not.toHaveBeenCalled();
-    expect(viewText(t.root)).toContain('Содержимое или доступ изменились');
+    expect(toasts.error.mock.calls[0][0]().children).toContain('Содержимое или доступ изменились');
     api.list.mockRejectedValueOnce(new Error());
     t.revision.value++; await flushView();
     expect(viewText(t.root)).not.toContain('Бревно');
@@ -145,7 +151,8 @@ it('keeps the receipt when the subsequent read fails without resending', async (
   try {
     api.load.mockRejectedValueOnce(new Error());
     t.send(); await flushView();
-    expect(viewText(t.root)).toContain('Перенесено 3 шт.');
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.warning.mock.calls[0][0]().children).toBe('Перенесено 3 шт. Нет доступа');
     expect(viewText(t.root)).toContain('Нет доступа');
     expect(t.command.submit).toHaveBeenCalledTimes(1);
     expect(t.command.retry).not.toHaveBeenCalled();
@@ -155,9 +162,12 @@ it('keeps the receipt when the subsequent read fails without resending', async (
 it('does not open a different store when the selected warehouse disappears', async () => {
   const t = await open();
   try {
-    api.list.mockResolvedValueOnce([pack, header(6, 'stockpile', 10)]);
+    api.list.mockResolvedValue([pack, header(6, 'stockpile', 10)]);
     t.revision.value++; await flushView();
     expect(viewText(t.root)).toContain('больше недоступен');
+    t.revision.value++; await flushView();
+    expect(t.storage.chosen.value).toBe(stock.id);
+    expect(t.storage.pair.value).toBeUndefined();
     expect(api.load).toHaveBeenCalledTimes(2);
     expect(t.by('Бревно,')).toBeUndefined();
   } finally { t.app.unmount(); }
@@ -191,5 +201,77 @@ it('cancels a vertical drag and pointercancel, then accepts only a drop in the o
     expect(api.preview).not.toHaveBeenCalled();
     start(); tile.onPointerup(drop); await flushView();
     expect(t.command.submit).toHaveBeenCalledExactlyOnceWith('/storage/transfer', input, quote);
+  } finally { t.app.unmount(); }
+});
+
+it('keeps the panel and trigger while dropping stale rows and a late warehouse response', async () => {
+  const other = { ...stock, id: 7, mini: true, node_id: 11, name: 'Навес · Склад' };
+  api.list.mockResolvedValue([pack, stock, other]);
+  const t = await open();
+  try {
+    const tab = t.by('Навес,')!;
+    expect(viewText(tab)).toBe('');
+    expect(findView(tab, n => n.tag === 'image')).toBeDefined();
+    expect(t.by('Как переносить вещи')).toBeDefined();
+    expect(viewText(t.root)).not.toContain('Перетащите');
+    const columns = () => findView(t.root, n => n.props.class === 'columns');
+    const shell = columns();
+    let finish!: (view: StorageView) => void;
+    api.load.mockImplementationOnce(async () => view(pack, [log]))
+      .mockImplementationOnce(() => new Promise(done => { finish = done; }));
+    tab.props.onClick(); await flushView();
+    expect(columns()).toBe(shell);
+    expect(tab.props['aria-pressed']).toBe(true);
+    expect(t.by('Бревно,')).toBeUndefined();
+    expect(viewText(t.root)).toContain('Навес');
+    expect(t.storage.loading.value).toBe(true);
+    t.storage.choose(stock.id); await flushView();
+    finish(view(other, [{ ...log, id: 99, name: 'Чужой остаток' }])); await flushView();
+    expect(t.storage.pair.value?.store.storage.id).toBe(stock.id);
+    expect(t.by('Чужой остаток')).toBeUndefined();
+    expect(t.by('Бревно,')).toBeDefined();
+  } finally { t.app.unmount(); }
+});
+
+it('holds the address until the receipt, announces a lost response and retries only explicitly', async () => {
+  const other = header(7, 'stockpile', 11);
+  api.list.mockResolvedValue([pack, stock, other]);
+  const pending = ref<any>(null);
+  const t = await open(pending);
+  try {
+    let finish!: () => void;
+    t.command.submit.mockImplementationOnce(() => new Promise<void>(done => { finish = done; }));
+    t.send(); await flushView();
+    expect(viewText(t.root)).toContain('Переносим на склад');
+    t.storage.choose(other.id);
+    expect(t.storage.chosen.value).toBe(stock.id);
+    t.send(); expect(api.preview).toHaveBeenCalledOnce();
+    pending.value = { path: '/storage/transfer', body: input };
+    finish(); await flushView();
+    expect(toasts.warning.mock.calls[0][0]().props.role).toBe('alert');
+    expect(toasts.success).not.toHaveBeenCalled();
+    t.send(); await flushView();
+    expect(t.command.submit).toHaveBeenCalledOnce();
+    expect(t.command.retry).not.toHaveBeenCalled();
+    t.command.retry.mockImplementationOnce(async () => {
+      pending.value = null;
+      return { packed: { quantity: 1, remaining: 2 } };
+    });
+    await t.storage.transfer();
+    expect(toasts.success.mock.calls[0][0]().children).toBe('Перенесено 1 шт. Осталось 2 шт.');
+    expect(t.command.retry).toHaveBeenCalledOnce();
+    expect(api.preview).toHaveBeenCalledOnce();
+  } finally { t.app.unmount(); }
+});
+
+it('announces a failed transfer without a success toast or a stale inline result', async () => {
+  const t = await open();
+  try {
+    t.command.submit.mockImplementationOnce(async () => { t.command.error.value = 'Нет места'; });
+    t.send(); await flushView();
+    expect(toasts.error.mock.calls[0][0]().children).toBe('Нет места');
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(t.command.error.value).toBe('');
+    expect(t.storage.sending.value).toBe(false);
   } finally { t.app.unmount(); }
 });

@@ -7,6 +7,8 @@ const emit = defineEmits<{ close: [] }>();
 app-dialog.atlas-object-dialog(:show="true" :icon="icon" :title="title"
   :closable="!locked" :mask-closable="!locked" :close-on-esc="!locked"
   :style="{ width: 'min(29rem, calc(100vw - 1rem))' }" @update:show="!$event && !locked && emit('close')")
+  template(#heading-extra)
+    slot(name="heading-extra")
   slot
 </template>
 <style>

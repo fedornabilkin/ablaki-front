@@ -788,8 +788,9 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             span {{ error }}
             button(:disabled="loading" @click="retry") Повторить
           p.warning(v-if="!gap && issues.length" role="alert") Пересечение объектов или выход за карту · {{ issues.join(' · ') }}
-        p.warning(v-if="!storageOpen && (storage.sending.value || storage.receipt.value || storage.error.value)" role="status")
-          | {{ storage.sending.value ? 'Переносим…' : storage.error.value || storage.receipt.value }}
+        p.warning(v-if="!storageOpen && (storage.sending.value || storage.error.value)" role="status")
+          font-awesome-icon(v-if="storage.sending.value" icon="spinner" spin aria-hidden="true")
+          | {{ storage.progress.value || storage.error.value }}
         p.warning(v-if="status" role="status") {{ status }}
       aside
         details.surroundings(ref="menu" @pointerdown.capture="cancelEdge" @keydown.capture="cancelEdge" @toggle="menu?.open && (panel = undefined)")

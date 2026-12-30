@@ -8,6 +8,7 @@ import { rowHeight, spacing } from '../src/entities/world/mapScene';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
 
+vi.mock('../src/hooks/useToasts', () => ({ useToasts: () => ({}) }));
 const mocks = vi.hoisted(() => ({ router: { options: { history: { state: { position: 2 } } },
   push: vi.fn(), beforeEach: vi.fn(), afterEach: vi.fn() }, auth: null as any, read: vi.fn(), templates: vi.fn() }));
 vi.mock('vuex', () => ({ useStore: () => mocks.auth }));

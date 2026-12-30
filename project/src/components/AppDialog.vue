@@ -11,6 +11,7 @@ n-modal.app-dialog(:theme-overrides="worldModalTheme" preset="card" :show="show"
     .dialog-heading
       font-awesome-icon(v-if="icon" :icon="icon" aria-hidden="true")
       span {{ title }}
+      slot(name="heading-extra")
   slot
   template(v-if="$slots.footer" #footer)
     slot(name="footer")

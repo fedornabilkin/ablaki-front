@@ -7,6 +7,7 @@ import PanMap from '../src/components/pages/world/PanMap.vue';
 import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
 import type { WorldNode, WorldScreen } from '../src/entities/world/types';
 
+vi.mock('../src/hooks/useToasts', () => ({ useToasts: () => ({}) }));
 const mocks = vi.hoisted(() => ({ route: null as any, auth: null as any, read: vi.fn(), position: null as any }));
 vi.mock('../src/components/pages/world/AtlasChronicle.vue', () => ({ default: { render: () => null } }));
 vi.mock('../src/hooks/useWorldPresence', () => ({
