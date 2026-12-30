@@ -40,6 +40,7 @@ const AtlasForum = defineAsyncComponent(() => import('./AtlasForum.vue'));
 const AtlasCellActions = defineAsyncComponent(() => import('./AtlasCellActions.vue'));
 const WorldBuildPalette = defineAsyncComponent(() => import('./WorldBuildPalette.vue'));
 const WorldPlacementPalette = defineAsyncComponent(() => import('./WorldPlacementPalette.vue'));
+const WorkOffer = defineAsyncComponent(() => import('./WorkOffer.vue'));
 const WorldGardenPanel = defineAsyncComponent(() => import('./WorldGardenPanel.vue'));
 const WorldRepairPanel = defineAsyncComponent(() => import('./WorldRepairPanel.vue'));
 
@@ -1035,6 +1036,9 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
           h2 {{ civicSelected ? item?.name || service[civicSelected].title : isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p.alert-note(v-if="attention") {{ attention }}
+          work-offer(v-if="focus?.owned_by_me && focus.status === 'active' && typeof focus.details.garden_rate === 'string' && owner && canOpen"
+            :key="[owner,session,focus.id].join(':')" :owner="owner" :node-id="focus.id" :session="session"
+            :enabled="!!focus.details.garden_hire" :rate="focus.details.garden_rate" :writable="!!screen.capabilities?.world_write && !locked && !loading" @changed="updateCell()")
           market-stand(v-if="stall && marketNode && !marketOpen" :node-id="marketNode.id" :stall="stall" :owner="owner" :session="session" :revision="marketRevision" :budget="!!marketBudget")
           p(v-if="selected && !build") {{ here(selected) ? 'Вы здесь · ' : '' }}{{ selected.owned_by_me ? 'Ваш объект' : selected.owner?.user?.username ?? kind(selected) }} · Внутри {{ selected.child_count }}
           p(v-else-if="item?.quantity") Количество · {{ item.quantity }}

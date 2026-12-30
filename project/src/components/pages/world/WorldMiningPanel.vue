@@ -14,7 +14,7 @@ import { useServerClock } from '@/hooks/useServerClock';
 import { worldError } from '@/services/api/world';
 import { formatDuration } from '@/entities/world/duration';
 import { investmentAmount } from '@/entities/world/credits';
-import WorldCreditInput from './WorldCreditInput.vue';
+import EmploymentFields from './EmploymentFields.vue';
 import WorldCredits from './WorldCredits.vue';
 import WorldHelpHint from './WorldHelpHint.vue';
 import WorldWorkProgress from './WorldWorkProgress.vue';
@@ -36,7 +36,7 @@ const selected = computed(() => state.value?.actions?.find(action => action.code
 const options = computed(() => state.value?.actions?.map(action => ({ value: action.code, label: action.output.map(item => `${item.name} × ${item.quantity}`).join(', ') })) ?? []);
 const runner = useSimpleWorldCommand(computed(() => `${props.owner}.${props.nodeId}.mining`), computed(() => props.session));
 const pendingSettings = computed(() => runner.pending.value?.path.endsWith('/settings') ?? false);
-const normalizedHireReward = computed(() => { try { return investmentAmount(hireReward.value.trim().replace(',', '.')); } catch { return null; } });
+const normalizedHireReward = computed(() => { try { return investmentAmount((hireEnabled.value ? hireReward.value : state.value?.employment?.base_reward_cr ?? hireReward.value).trim().replace(',', '.')); } catch { return null; } });
 const employmentBlocked = computed(() => !props.writable || !state.value?.employment?.owner || runner.busy.value || (!!runner.pending.value && !pendingSettings.value) || (!runner.pending.value && (!normalizedHireReward.value || places.value == null)));
 const checking = ref(false);
 const visible = usePageVisibility();
@@ -76,14 +76,14 @@ async function load() {
   catch (cause) { if (!disposed && current === generation && read === readRevision) error.value = worldError(cause); }
   finally { if (current === generation && read === readRevision) reading.value = false; }
 }
-async function act(action: 'start' | 'heartbeat' | 'stop', retry = false) {
+async function act(action: 'start' | 'heartbeat' | 'stop', retry = false, abandon?: number) {
   if (!props.writable || runner.busy.value || (retry && pendingSettings.value) || (!retry && runner.pending.value)) return;
   if (!retry && action !== 'stop' && actionBlocked.value) return;
   if (!retry && action === 'heartbeat' && !state.value?.working && !state.value?.pending_quantity) return;
   readRevision++; reading.value = false; nextHeartbeatAt = performance.now() + 10000;
   checking.value = action === 'heartbeat' && !retry;
   const current = generation; error.value = '';
-  const result = retry ? await runner.retry() : await runner.submit(`objects/${props.nodeId}/mining/${action}`, action === 'start' && selected.value ? { action_code: selected.value.code, ...(selectedDestination.value === 'mini_storage' ? { output_destination: 'mini_storage' } : {}) } : {});
+  const result = retry ? await runner.retry() : await runner.submit(`objects/${props.nodeId}/mining/${action}`, abandon ? { abandon_work_id: abandon } : action === 'start' && selected.value ? { action_code: selected.value.code, ...(selectedDestination.value === 'mini_storage' ? { output_destination: 'mini_storage' } : {}) } : {});
   if (result && !disposed && current === generation) {
     const produced = state.value?.produced_quantity;
     if (retry) {
@@ -148,16 +148,11 @@ world-panel.mining-panel(inset aria-label="Получение ресурсов")
   n-button(v-if="error" size="small" :loading="reading" :disabled="reading || runner.busy.value || !!runner.pending.value" @click="load") Обновить состояние
   n-alert(v-if="saved" type="success" closable @close="saved = ''") {{ saved }}
   world-disclosure.mine-employment(v-if="state?.employment?.owner" label="Работа для других игроков" icon="users")
-    .mining-heading
-      h4 Работа для других игроков
-      world-help-hint(label="Условия найма шахтёров")
-        p Работнику нужно не менее 60% здоровья и исправный инструмент либо работающая буровая. Шахта должна действовать с прочностью от 50% и иметь собственный склад с местом. Оплата резервируется из бюджета шахты при принятии партии. Принятая цена сохраняется при изменении условий.
-        p Добыча работников автоматически поступает в ближайший мини-склад шахты с местом для всей партии. Постройте мини-склад внутри шахты перед включением найма.
-        p(v-if="(state.employment.reward_multiplier ?? 1) > 1") С буровой базовая ставка умножается на {{ state.employment.reward_multiplier }}. В поле указывается базовая ставка.
-    n-checkbox(v-model:checked="hireEnabled" :disabled="runner.busy.value || !!runner.pending.value") Разрешить оплачиваемую добычу
-    label Базовая оплата партии
-      world-credit-input(v-model:value="hireReward" exact :disabled="runner.busy.value || !!runner.pending.value")
-    label(v-if="state.employment.places != null")
+    employment-fields(v-model:enabled="hireEnabled" v-model:rate="hireReward" unit="За партию" :disabled="runner.busy.value || !!runner.pending.value")
+      p Оплата резервируется из бюджета объекта. Для выплаты всю партию нужно доставить в ближайший мини-склад внутри объекта.
+      p Работнику требуется не менее 60% здоровья и подходящий инструмент. Прочность объекта должна быть не ниже 50%.
+      p(v-if="(state.employment.reward_multiplier ?? 1) > 1") Буровая умножает ставку на {{ state.employment.reward_multiplier }}.
+    label(v-if="state.employment.places != null && hireEnabled")
       span Рабочие места
       n-input-number(v-model:value="places" :min="0" :max="100" :precision="0" :disabled="runner.busy.value || !!runner.pending.value")
     p(v-if="(state.employment.reward_multiplier ?? 1) > 1") Оплата партии: #[world-credits(:value="state.employment.reward_cr")].
@@ -183,6 +178,7 @@ world-panel.mining-panel(inset aria-label="Получение ресурсов")
         template(#icon)
           font-awesome-icon(:icon="state.working ? 'pause' : 'hammer'" aria-hidden="true")
         | {{ actionLabel }}
+    n-button(v-if="state.can_abandon && state.work_id && !state.working" type="error" secondary :disabled="!writable || runner.busy.value || !!runner.pending.value" @click="act('stop', false, state.work_id)") Отказаться без оплаты
 </template>
 <style scoped>
 .mining-destinations { display: flex; flex-wrap: wrap; gap: .4rem; }

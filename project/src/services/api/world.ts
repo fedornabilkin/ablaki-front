@@ -25,7 +25,8 @@ export function parseWorldNode(value: unknown): WorldNode {
   for (const [key, entry] of Object.entries(record(row.details))) {
     if (['map_kind', 'building_kind', 'climate', 'settlement_kind', 'plot_kind', 'resource_kind', 'exposure_class', 'operational_status'].includes(key)) details[key] = entry === null ? null : text(entry, 40);
     else if (key === 'settings_json') details[key] = entry === null ? null : text(entry, 65536);
-    else if (key === 'production_enabled' || key === 'repair_active') details[key] = boolean(entry);
+    else if (key === 'garden_rate') details[key] = text(entry, 32);
+    else if (key === 'garden_hire' || key === 'production_enabled' || key === 'repair_active') details[key] = boolean(entry);
     else if (key === 'work_progress') details.work_progress = integer(entry, 0, 100);
     // Convert once on receipt. Revisiting a cached tile cannot renew the heartbeat.
     else if (key === 'work_live_seconds') details.work_live_until = Date.now() + 1000 * integer(entry, 0, 60);

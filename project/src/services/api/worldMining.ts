@@ -6,7 +6,7 @@ export interface DrillBonus { node_id: number; output_multiplier: number; reward
 export interface SourceAction { code: string; work_seconds: number; cooldown_seconds: number; available_at?: number; experience?: number; unavailable_reason?: string | null; output: { code: string; name: string; quantity: number }[]; tools: string[]; tool_names?: string[]; daily_limit: number | null; drilling?: DrillBonus }
 export interface MineEmployment { places?: number; enabled: boolean; reward_cr: string; base_reward_cr?: string; reward_multiplier?: number; storage_id: number | null; owner: boolean; available: boolean; reason: string | null; accepted_reward_cr: string | null; storages: { id: number; name: string; capacity: number }[] }
 export interface MiningState { node_id: number; ready: boolean; working: boolean; workers: number; produced_quantity: number; pending_quantity: number; seconds_per_unit: number; server_time: number;
-  work_id?: number | null; required_seconds?: number; live_work?: { accounted_at: number; last_seen_at: number }[];
+  can_abandon?: boolean; work_id?: number | null; required_seconds?: number; live_work?: { accounted_at: number; last_seen_at: number }[];
   employment?: MineEmployment; unavailable_reason?: string | null;
   output_storages?: { id: number; name: string; kind: 'backpack' | 'stockpile'; capacity: number }[];
   output_destination?: 'backpack' | 'mini_storage' | null;
@@ -68,7 +68,7 @@ export function parseMining(value: unknown, expectedNode?: number): MiningState 
   }
   const quota = row.quota === undefined || row.quota === null ? undefined : record(row.quota);
   if (row.output_destination !== undefined && row.output_destination !== null && row.output_destination !== 'backpack' && row.output_destination !== 'mini_storage') throw new Error('invalid-world-response');
-  return { ...(employment ? {employment} : {}), node_id: integer('node_id'), ready: row.ready, working: row.working, workers: integer('workers'), produced_quantity: integer('produced_quantity'), pending_quantity: integer('pending_quantity'), seconds_per_unit: integer('seconds_per_unit'), server_time: integer('server_time'),
+  return { ...(row.can_abandon === true ? {can_abandon:true} : {}), ...(employment ? {employment} : {}), node_id: integer('node_id'), ready: row.ready, working: row.working, workers: integer('workers'), produced_quantity: integer('produced_quantity'), pending_quantity: integer('pending_quantity'), seconds_per_unit: integer('seconds_per_unit'), server_time: integer('server_time'),
     ...(row.unavailable_reason === undefined ? {} : { unavailable_reason: row.unavailable_reason === null ? null : string(row.unavailable_reason) }),
     ...(row.worked_seconds === undefined ? {} : { worked_seconds: uint(row.worked_seconds) }),
     ...(row.work_id === undefined ? {} : { work_id: row.work_id === null ? null : uint(row.work_id) }),
