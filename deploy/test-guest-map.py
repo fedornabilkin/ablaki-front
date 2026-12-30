@@ -9,8 +9,8 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-OLD = 'c5fc0bcd876192f1bf578c3f21330cca8698c95f'
-NEW = '948be1770c5268747eb129c834131969921f26f8'
+OLD = '948be1770c5268747eb129c834131969921f26f8'
+NEW = 'c2c03e9a32cbe087ce389e3405fc11d578e76bae'
 QA = 'utm_source=telegram&utm_medium=social&utm_campaign=ablakin_world&utm_content=qa_guest_map'
 TAGS = parse_qs(QA)
 BOARD = '#atlas.spectator .pan-map'
@@ -149,7 +149,7 @@ def geography(http):
         if data['path'][-1]['type'] != 'SETTLEMENT':
             continue
         for row in data['items']:
-            if 'рынок' in (row['label'] or '').lower() or row['plot_kind'] == 'market':
+            if row['map_kind'] == 'market':
                 market_id = row['id']
             if row['plot_kind'] != 'campsite' or len(sites) >= 4:
                 continue
@@ -166,6 +166,12 @@ def geography(http):
         denial = http.get(API + '/v1/world/markets/' + str(market_id), max_redirects=0)
         print('Guest market inventory HTTP', denial.status)
         assert denial.status in (401, 403)
+        goods = get(http, API + '/v1/world/atlas?view=stalls&id=' + str(market_id)).json()
+        assert set(goods) == {'items', 'categories'}
+        assert all(set(i) == {'category', 'item_code', 'name', 'quantity'} for i in goods['items'])
+        print('Public market projection verified, rows', len(goods['items']))
+    assert http.get(API + '/v1/world/ground', max_redirects=0).status in (401, 403)
+    print('Personal discard preview unavailable to guest')
     return sites, market_id
 
 
@@ -250,7 +256,15 @@ def check_market(p, board, market_id):
     p.wait_for_timeout(1350)
     assert campaign(p.url)['atlas'] == [str(market_id)]
     assert not p.locator('#atlas .dock, [aria-label="Открыть рынок"], .atlas-market-dialog').count()
-    print('Guest has no trade controls inside market')
+    mark('Check category selection and read-only public goods')
+    booths = p.locator('.forum-pin[aria-label="Алхимия"]')
+    booths.first.press('Enter')
+    p.locator('.stand').wait_for()
+    p.wait_for_function("!document.querySelector('.stand')?.textContent.includes('Проверяем')")
+    text = p.locator('.stand').inner_text()
+    assert 'Алхимия' in text and 'Не удалось' not in text and 'Cr' not in text
+    assert not p.locator('#atlas .dock, [aria-label="Открыть рынок"], .atlas-market-dialog').count()
+    print('Guest has no trade controls inside market, visible stalls', p.locator('.forum-pin').count())
 
 
 def test_page(browser, width, site, market_id):
@@ -262,7 +276,7 @@ def test_page(browser, width, site, market_id):
     mark('Pan by keyboard and check campaign')
     board.focus()
     p.keyboard.press('ArrowRight')
-    p.wait_for_function("new URL(location.href).searchParams.has('camera')")
+    p.wait_for_function("Number(new URL(location.href).searchParams.get('camera')?.split(',')[0]) > 0")
     p.wait_for_timeout(650)
     initial = campaign(p.url)
     links = p.locator('a.event-map')
@@ -299,7 +313,9 @@ def test_page(browser, width, site, market_id):
         mark('No mappable stories on this snapshot, link scenario skipped')
     mark('Change camera and reload')
     board.focus()
+    prev_y = campaign(p.url).get('camera', ['0,0,1'])[0].split(',')[1]
     p.keyboard.press('ArrowDown')
+    p.wait_for_function("y => Number(new URL(location.href).searchParams.get('camera')?.split(',')[1]) > Number(y)", arg=prev_y)
     p.wait_for_timeout(850)
     current = campaign(p.url)
     assert 'camera' in current
