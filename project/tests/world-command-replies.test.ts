@@ -223,3 +223,6 @@ for (const rate_bps of [0,null]) {
   quoted('/nodes/4/finance-policy', {scope:'children',rate_bps}, {changed_node_ids:[4]}, {changed_node_ids:[7]});
 }
 quoted('/nodes/7/collect', {}, {changed_node_ids:[7]}, {changed_node_ids:[7,8]});
+
+quoted('/storage/tool-repair', {node_id:7,instance_id:4},
+  {changed_node_ids:[7],changed_storage_ids:[3],restored:100,restored_instance_id:4}, {restored_instance_id:5});
