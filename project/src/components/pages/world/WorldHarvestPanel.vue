@@ -150,7 +150,7 @@ world-panel.harvest-panel(:inset="embedded" :class="{ 'harvest-panel--embedded':
         section.harvest-action-block(v-else aria-label="Покупка урожая")
           .harvest-action-heading
             router-link.harvest-inventory-link(to="/world/workspace/inventory")
-              font-awesome-icon(icon="box-open" aria-hidden="true")
+              font-awesome-icon(icon="bag-shopping" aria-hidden="true")
               |  Рюкзак
             world-help-hint(label="Подготовка рюкзака")
               p Если рюкзак ещё не подготовлен, откройте инвентарь и получите стартовый набор. Покупка поступит туда же.

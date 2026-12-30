@@ -62,6 +62,7 @@ section.placed-item
 </template>
 <style scoped>
 .placed-item { display: grid; gap: .75rem; overflow-wrap: anywhere; }
+.placed-item > .item-card { width:min(100%,12rem); justify-self:center; }
 p, dl { margin: 0; }
 dl { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }dt { color: var(--text-muted); }dd { margin: 0; text-align: right; }
 </style>
