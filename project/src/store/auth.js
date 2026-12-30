@@ -55,6 +55,7 @@ export const auth = {
         token: state => state.token,
         headerToken: state => state.token ? 'Bearer ' + state.token : '',
         user: state => state.user,
+        credits: state => state.user?.person?.credit_exact ?? state.user?.person?.credit ?? null,
     },
     mutations: {
         auth_request(state) {
@@ -111,23 +112,23 @@ export const auth = {
                 }
             }
         },
-        fetchData({commit, state, dispatch}) {
+        fetchData({commit, state, dispatch}, {fresh = false} = {}) {
             if (!state.token) {
                 if (state.status === null) commit('auth_error');
                 return Promise.resolve(null);
             }
             const revision = state.revision;
             const pending = pendingProfiles.get(state);
-            if (pending?.revision === revision) return pending.promise;
+            if (!fresh && pending?.revision === revision) return pending.promise;
             commit('auth_request');
             const request = {revision, promise: null};
             request.promise = apiGetProfile().then(profile => {
-                if (revision !== state.revision) return null;
-                if (!profile?.id) throw new Error('Сервер вернул некорректный профиль');
+                if (revision !== state.revision || pendingProfiles.get(state) !== request) return null;
+                if (!profile?.id || (state.user && Number(profile.id) !== Number(state.user.id))) throw new Error('Сервер вернул некорректный профиль');
                 commit('fetch_user_success', profile);
                 return profile;
             }).catch(error => {
-                if (revision === state.revision) {
+                if (revision === state.revision && pendingProfiles.get(state) === request) {
                     if (error.response?.status === 401) dispatch('clearData');
                     else commit('profile_error');
                 }
@@ -143,14 +144,11 @@ export const auth = {
             commit('logout');
             persistToken('');
         },
-        setData({commit, state}, userData) {
-            if (state.token) commit('fetch_user_success', userData);
-        },
-        addCredit({commit, state}, credits) {
-            if (!state.user) return;
-            commit('fetch_user_success', {...state.user, person: {
-                ...state.user.person, credit: Number(state.user.person.credit) + credits,
-            }});
+        setData({state, dispatch}, userData) {
+            // Old game responses may contain a partial or replayed gamer record.
+            if (state.token && state.user && (!userData?.id || Number(userData.id) === Number(state.user.id))) {
+                return dispatch('fetchData', {fresh: true}).catch(() => undefined);
+            }
         },
         addBalance({commit, state}, balance) {
             if (!state.user) return;

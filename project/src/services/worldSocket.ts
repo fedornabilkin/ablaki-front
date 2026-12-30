@@ -1,3 +1,4 @@
+import { notifyBalances } from './balanceSignals';
 type Channel = 'world' | 'object' | 'personal' | 'chronicle' | 'inbox' | 'presence' | 'online';
 type Subscription = {
   channel: Channel;
@@ -39,7 +40,7 @@ function connect() {
   ws.onopen = () => {
     if (socket !== ws) return;
     if (!subscriptions.size) { ws.close(); return; }
-    send(token ? { op: 'auth', token } : { op: 'guest' });
+    send(token ? { op: 'auth', token, balances: true } : { op: 'guest' });
   };
   ws.onmessage = event => {
     if (socket !== ws) return;
@@ -50,6 +51,10 @@ function connect() {
         publicChronicle = m.public_chronicle === 2;
         for (const [key, entry] of subscriptions) subscribe(key, entry);
         pulse();
+        // Reconcile the gap between the last authenticated read and this handshake.
+        if (token) notifyBalances({ personal: true, objects: true });
+      } else if (ready && token && m.balances_changed) {
+        notifyBalances({ personal: m.balances_changed.personal === true, objects: m.balances_changed.objects === true });
       } else {
         const entry = subscriptions.get(m.key);
         if (!entry || (entry.channel === 'chronicle' && !publicChronicle)) return;

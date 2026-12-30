@@ -35,7 +35,7 @@ it('previews an affordable partial batch and sends the requested count to the se
   await state.act('transfer', 'post', { amount: state.amount.value, count: state.count.value });
   expect(context.mutate).toHaveBeenCalledExactlyOnceWith('transfer', 'post', { amount: 5, count: 10 });
   expect(state.notice.value).toBe('Создано переводов: 1 из 10.');
-  expect(context.store.dispatch).toHaveBeenCalledWith('auth/fetchData');
+  expect(context.store.dispatch).toHaveBeenCalledWith('auth/fetchData', {fresh: true});
 });
 it('rejects invalid quantities and prevents duplicate submission while a batch is pending', async () => {
   const state = context.state;

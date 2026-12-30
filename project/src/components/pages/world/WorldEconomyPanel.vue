@@ -16,6 +16,7 @@ import { useRoute } from 'vue-router';
 import { NAlert, NButton, NSpin } from 'naive-ui';
 import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
 import { worldError } from '@/services/api/world';
+import { useBudgetBalance, budgetRevision } from '@/store/budgets';
 import { loadNodeEconomy } from '@/services/api/worldEconomy';
 import WorldTreasuryPanel from './WorldTreasuryPanel.vue';
 import WorldBudgetGrant from './WorldBudgetGrant.vue';
@@ -29,7 +30,10 @@ const props = defineProps<{ nodeId: number; revision: number; session: number; c
 const emit = defineEmits<{ balance: [value: string | null] }>();
 const route = useRoute();
 const operationForHash = () => props.atlas ? '' : route.hash === '#budget-grant' ? 'grant' : 'treasury';
-const state = shallowRef<Awaited<ReturnType<typeof loadNodeEconomy>> | null>(null);
+const account = useBudgetBalance(() => props.session, () => props.nodeId);
+const snapshot = shallowRef<Awaited<ReturnType<typeof loadNodeEconomy>> | null>(null);
+const state = computed(() => snapshot.value && { ...snapshot.value,
+  balances: snapshot.value.balances ? account.balances.value : null });
 const error = ref(''), loading = ref(false), reading = ref(false), formKey = ref(0);
 const receipt = ref<{ amount: string; recipient?: string } | null>(null);
 const reportOpen = ref(!props.atlas && route.hash === '#finance-report');
@@ -91,16 +95,19 @@ watch(() => route.hash, hash => { if (props.atlas) return; if (hash === '#budget
 let generation = 0;
 async function load(preserve = false) {
   const current = ++generation;
-  if (!preserve) state.value = null;
+  const accept = account.begin();
+  if (!preserve) snapshot.value = null;
   reading.value = true; loading.value = !state.value; error.value = '';
   try {
     const result = await loadNodeEconomy(props.nodeId, 1, true);
     if (generation !== current) return;
-    state.value = result;
+    accept(result.balances);
+    snapshot.value = result;
     if (props.atlas) emit('balance', result.balances?.available ?? null);
   } catch (cause) {
     if (generation !== current) return;
-    state.value = null;
+    accept(null);
+    snapshot.value = null;
     if (props.atlas) { operation.value = ''; emit('balance', null); }
     error.value = worldError(cause);
   } finally {
@@ -119,7 +126,7 @@ watch([() => props.nodeId, () => props.session], () => {
   operation.value = operationForHash();
   void load();
 }, { immediate: true, flush: 'sync' });
-watch([() => props.revision, () => props.paymentRevision], () => { void load(true); });
+watch([() => props.revision, () => props.paymentRevision, budgetRevision], () => { void load(true); });
 async function invest(value: { amount: string; purpose: string }) {
   const node = props.nodeId, session = props.session;
   if (!canInvest.value || busy.value || pending.value) return;
@@ -158,9 +165,9 @@ section.world-economy(:class="{ compact: atlas }" aria-label="Финансы о�
         template(v-if="state.unified && show('collect')")
           world-section-heading(v-if="!atlas" title="Доступно в бюджете" icon="coins" level="h3")
           .finance-available(v-if="!atlas" title="Доступно в бюджете" aria-label="Доступно в бюджете")
-            world-credits(:value="state.balances.available" exact)
+            world-credits(live :identity="nodeId" :value="state.balances.available" exact)
           world-stat(v-if="!atlas && Number(state.balances.reserved) > 0" label="Занято под обязательства" icon="lock")
-            world-credits(:value="state.balances.reserved" exact)
+            world-credits(live :identity="nodeId" :value="state.balances.reserved" exact)
           .finance-total(v-if="!atlas && state.branch?.children")
             span Баланс всей ветви
             world-credits(:value="state.branch.totals.get(nodeId)" exact)
@@ -175,13 +182,13 @@ section.world-economy(:class="{ compact: atlas }" aria-label="Финансы о�
               p(v-if="!state.treasury_enabled") Казна выключена. Новые поступления сразу переходят в бюджет с сохранением отчислений.
           .finance-balances
             world-stat(label="Бюджет" icon="coins")
-              world-credits(:exact="atlas" :value="state.balances.budget")
+              world-credits(live :identity="nodeId" :exact="atlas" :value="state.balances.budget")
             world-stat(label="Резерв" icon="lock")
-              world-credits(:exact="atlas" :value="state.balances.reserved")
+              world-credits(live :identity="nodeId" :exact="atlas" :value="state.balances.reserved")
             world-stat(label="Доступно" icon="check")
-              world-credits(:exact="atlas" :value="state.balances.available")
+              world-credits(live :identity="nodeId" :exact="atlas" :value="state.balances.available")
             world-stat(v-if="state.treasury_enabled || state.balances.treasury !== '0.0000'" label="Казна" icon="box")
-              world-credits(:exact="atlas" :value="state.balances.treasury")
+              world-credits(live :identity="nodeId" :exact="atlas" :value="state.balances.treasury")
           n-alert(closable v-if="state.catching_up" type="info") Расчёт потерь за прошедшее время ещё не завершён. Обновите данные немного позже, чтобы собрать казну.
           world-disclosure(v-if="state.treasury_enabled || state.balances.treasury !== '0.0000'" :open="!atlas && route.hash === '#treasury-receipts'" label="Поступления в казну" icon="scroll")
             world-treasury-receipts(:embedded="atlas" :node-id="nodeId" :session="session")

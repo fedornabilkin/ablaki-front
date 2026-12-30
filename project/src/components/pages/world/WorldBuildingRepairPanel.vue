@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { budgetRevision } from '@/store/budgets';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
@@ -22,7 +23,7 @@ async function load() {
   catch (cause) { if (!disposed && current === generation) error.value = worldError(cause); }
   finally { if (!disposed && current === generation) loading.value = false; }
 }
-watch([() => props.nodeId, () => props.session], load, { immediate: true, flush: 'sync' });
+watch([budgetRevision, () => props.nodeId, () => props.session], load, { immediate: true, flush: 'sync' });
 watch([busy, () => props.writable], clear, { flush: 'sync' });
 async function preview() {
   if (locked.value || calculating.value || loading.value) return;
@@ -45,7 +46,7 @@ section.world-building-repair#building-repair
   n-spin(v-if="loading" aria-label="Загрузка условий ремонта")
   template(v-else-if="state")
     p(v-if="state.supported && !state.writable") Платные действия мира сейчас недоступны.
-    p Свободный бюджет постройки: #[world-credits(:value="state.budget")] . Пополнить его можно в разделе бюджета этого здания.
+    p Свободный бюджет постройки: #[world-credits(live exact :identity="nodeId" :value="state.budget")] . Пополнить его можно в разделе бюджета этого здания.
     template(v-if="state.repair")
       p Прочность: {{ state.repair.condition_before }} / {{ state.repair.condition_after }}. Ремонт: #[world-credits(:value="state.repair.price")] .
       p Материалы из доступных ячеек рюкзака:

@@ -1,3 +1,4 @@
+import { beginWorldPayment } from '../balanceSignals';
 import { reasons, type Attention } from '@/entities/world/mapSignals';
 import { treeNode } from '@/entities/world/tree';
 import { checkCommandReceipt } from './worldCommandReceipt';
@@ -266,9 +267,14 @@ function budgetGrantReceipt(data: unknown, source: number, body: Record<string, 
 }
 export async function sendWorldCommand(path: string, body: Record<string, unknown>) {
   if (!isWorldCommandPath(path)) invalid();
+  const confirmed = beginWorldPayment(path);
   const { data } = await apiClient.post(url(path), body);
   const grant = /^\/nodes\/([1-9]\d*)\/budget-grant$/.exec(path);
-  if (grant) return budgetGrantReceipt(data, Number(grant[1]), body);
+  if (grant) {
+    const receipt = budgetGrantReceipt(data, Number(grant[1]), body);
+    confirmed(receipt);
+    return receipt;
+  }
   const result = parseWorldCommandResult(data);
   checkCommandReceipt(path, body, record(data), result);
   const collection = /^\/nodes\/([1-9]\d*)\/budget-collect$/.exec(path);
@@ -279,6 +285,7 @@ export async function sendWorldCommand(path: string, body: Record<string, unknow
       || new Set(changed).size !== changed.length) invalid();
     result.count = integer(record(data).count, 1, changed.length - 1);
   }
+  confirmed(result);
   return result;
 }
 export const isWorldCommandPath = (path: string): boolean => /^\/economy\/storage\/[1-9]\d*\/expand$/.test(path) || /^\/professions\/[1-9]\d*\/(enroll|level-up)$/.test(path) || /^\/beds\/[1-9]\d*\/(dig|sow|water|harvest|cancel)$/.test(path) || path === '/onboarding/join' || path === '/workspace/craft' || path === '/storage/recover' || path === '/storage/transfer' || path === '/storage/chest-repair' || /^\/nodes\/[1-9]\d*\/(move|archive|invest|budget-grant|budget-collect|supplies-starter|supplies-gather|collect|pay|finance-policy|order-publish|order-deliver|order-cancel|premises-publish|premises-buy|premises-withdraw|shelter-claim|shelter-deploy|shelter-fold|shelter-lodge|shelter-leave|shelter-repair|harvest-price|harvest-buy|harvest-withdraw|garden-publish|garden-withdraw|garden-buy|garden-expand|map-explore|map-buy|warehouse-expand|equipment-expand|housing-lodge|housing-leave|construction-pause|construction-resume|construction-cancel|building-pause|building-resume|building-repair|repair-contract|demolish)$/.test(path);
