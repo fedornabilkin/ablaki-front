@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { loadStorageContents, loadStorageList, loadPlacementOptions, loadRecovery } from '../src/services/api/worldStorage';
+import { loadReachableStores, loadStorageContents, loadStorageList, loadPlacementOptions, loadRecovery } from '../src/services/api/worldStorage';
 import { loadEconomyStorage, previewEconomyStorage } from '../src/services/api/worldEconomyStorage';
 import { loadWorkspace } from '../src/services/api/worldWorkspace';
 import { loadWarehouse, previewWarehouseExpansion } from '../src/services/api/worldWarehouse';
@@ -135,4 +135,41 @@ it('uses only recognised groups and never infers placement rights from a filter'
   expect(options.map(item => item.placement_group)).toEqual([null, null, 'furnishing', 'nature', 'equipment']);
   expect(options.every(item => !item.available && !item.input)).toBe(true);
   expect(transport.apiClient.post).not.toHaveBeenCalled();
+});
+
+const stock = { ...backpack, id: 11, kind: 'stockpile', node_id: 22, mini: false };
+const reachable = { scope: 'reachable', items: [{ ...backpack, mini: false }, stock] };
+const warehousePage = (index: number) => ({ ...page(index), storage: stock, location: { node_id: 22, name: 'Склад' }, container: null });
+
+it('includes the first checked page and follows only subsequent pages, not the backpack', async () => {
+  respond({ ...reachable, included: warehousePage(1) }); respond(warehousePage(2));
+  const result = await loadReachableStores(11);
+  expect(result.included?.items.map(i => i.id)).toEqual([41, 42]);
+  expect(transport.readApi).toHaveBeenCalledTimes(2);
+  expect(transport.readApi).toHaveBeenCalledWith(expect.stringContaining('world/storages'), expect.objectContaining({ params: { scope: 'reachable', include_storage_id: 11 } }));
+  expect(transport.readApi).toHaveBeenLastCalledWith(expect.stringContaining('world/storage/11'), { params: { page: 2 } });
+});
+
+it('distinguishes legacy headers, revocation and malformed included contents', async () => {
+  respond(reachable);
+  expect((await loadReachableStores(11)).included).toBeUndefined();
+  respond({ scope: 'reachable', items: reachable.items.slice(0, 1), included: null });
+  expect((await loadReachableStores(11)).included).toBeUndefined();
+  for (const response of [
+    { ...reachable, included: null }, { ...reachable, included: page(1) }, { ...reachable, included: warehousePage(2) },
+    { ...reachable, items: [], included: warehousePage(1) },
+    { ...reachable, included: { ...warehousePage(1), storage: { ...stock, revision: 99 } } },
+  ]) {
+    respond(response);
+    await expect(loadReachableStores(11)).rejects.toThrow();
+  }
+  expect(transport.readApi).toHaveBeenCalledTimes(7);
+});
+
+it('reads the whole backpack including subsequent pages and rejects an intervening change', async () => {
+  const packPage = (i: number) => ({ ...page(i), storage: backpack, container: null, location: null });
+  respond(packPage(1)); respond(packPage(2));
+  expect((await loadStorageContents(2)).items.map(i => i.id)).toEqual([41, 42]);
+  respond(packPage(1)); respond({ ...packPage(2), storage: { ...backpack, revision: 2 } });
+  await expect(loadStorageContents(2)).rejects.toThrow('storage-changed');
 });
