@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { budgetRevision } from '@/store/budgets';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import { worldActionButtonTheme } from '@/entities/world/theme';
@@ -30,7 +31,7 @@ async function load() {
   catch (cause) { if (!disposed && current === generation) error.value = worldError(cause); }
   finally { if (!disposed && current === generation) loading.value = false; }
 }
-watch([() => props.nodeId, () => props.session, params], load, { immediate: true, flush: 'sync' });
+watch([budgetRevision, () => props.nodeId, () => props.session, params], load, { immediate: true, flush: 'sync' });
 watch([busy, () => props.writable], clear, { flush: 'sync' });
 watch(form, clear, { flush: 'sync' });
 watch([() => props.nodeId, () => props.session], () => { form.name = ''; form.kind = 'canopy'; form.area = null; form.slots = null; form.price = ''; form.expansion_limit = null; form.expansion_base_price = ''; }, { flush: 'sync' });
@@ -67,7 +68,7 @@ section.world-premises#premises
   n-spin(v-if="loading" aria-label="Загрузка помещений")
   template(v-else-if="state")
     p(v-if="state.area") Площадь площадки: занято {{ state.area.used }} из {{ state.area.total }}, доступно {{ state.area.available }}.
-    p(v-if="state.can_buy") Доступно в бюджете площадки: #[world-credits(:value="state.budget_available ?? '0.0000'")] .
+    p(v-if="state.can_buy") Доступно в бюджете площадки: #[world-credits(live exact :identity="nodeId" :value="state.budget_available ?? '0.0000'")] .
     n-alert(closable v-if="state.area?.unaccounted_building" type="warning") На площадке есть постройка без учтённой площади. Покупка временно недоступна.
     p(v-if="state.area && !state.can_buy") Покупка станет доступна после включения хранения и экономики мира.
     p(v-if="!state.area") Для покупки откройте свою стартовую площадку.

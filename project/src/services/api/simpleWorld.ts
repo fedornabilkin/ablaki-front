@@ -1,3 +1,4 @@
+import { beginWorldPayment } from '../balanceSignals';
 import { descriptionField } from '@/entities/craft/itemDescription';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { apiClient, readApi } from '@/services/httpClient';
@@ -155,10 +156,12 @@ function checkWorkCommand(path: string, body: Record<string, unknown>, result: R
 }
 
 export async function command(path: string, body: Record<string, unknown>, key: string) {
+  const confirmed = beginWorldPayment(path);
   const result = record((await apiClient.post(url(path), body, { headers: { 'Idempotency-Key': key } })).data);
   // Validate before the queue releases the key. Keep the original receipt for callers.
   checkWorkCommand(path, body, result);
   checkDirectReceipt(path, body, result);
+  confirmed(result);
   return result;
 }
 export async function startState() {

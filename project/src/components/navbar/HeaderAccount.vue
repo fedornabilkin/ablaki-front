@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useStore } from 'vuex';
-import { formatCredits } from '@/entities/world/credits';
+import { formatExactCredits } from '@/entities/world/credits';
 import { person } from '@/services/api/portal';
 import { formatAccountNumber } from '@/services/api/header';
 import AnimatedNumber from '@/components/AnimatedNumber.vue';
@@ -14,7 +14,8 @@ const user = computed(() => store.getters['auth/user']);
 const account = computed(() => person(user.value));
 const session = computed(() => store.state.auth.revision);
 const ratingLabel = computed(() => 'Рейтинг: ' + formatAccountNumber(account.value.rating));
-const creditLabel = computed(() => 'Кредиты: ' + formatCredits(account.value.credit));
+const credits = computed(() => store.getters['auth/credits'] ?? account.value.credit);
+const creditLabel = computed(() => 'Кредиты: ' + formatExactCredits(credits.value));
 </script>
 <template lang="pug">
 .account-overview(aria-label="Мой счёт")
@@ -23,7 +24,7 @@ const creditLabel = computed(() => 'Кредиты: ' + formatCredits(account.va
     animated-number(:value="account.rating" :identity="session")
   span.metric(role="group" :title="creditLabel" :aria-label="creditLabel")
     font-awesome-icon(icon="coins" aria-hidden="true")
-    animated-number(:value="account.credit" :identity="session")
+    animated-number(money :value="credits" :identity="session")
   notification-bell
   router-link.account-login(to="/users/profile" :aria-label="'Профиль ' + user.username" :title="user.username")
     user-avatar(:user="user" picture-only :online="false" :size="compact ? 28 : 34")

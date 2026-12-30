@@ -48,7 +48,7 @@ async function act(path: string, method: 'post' | 'put' | 'delete', body?: unkno
     if (method === 'post' && result && typeof result === 'object' && 'created' in result && 'requested' in result) notice.value = `Создано переводов: ${result.created} из ${result.requested}.`;
     amount.value = null; count.value = 1; receiveId.value = null; receiveCode.value = '';
     await refresh();
-    try { await store.dispatch('auth/fetchData'); }
+    try { await store.dispatch('auth/fetchData', { fresh: true }); }
     catch { actionError.value = 'Операция выполнена, но счёт не обновился. Обновите профиль перед следующей операцией.'; }
   } catch (cause) { actionError.value = errorText(cause); }
   finally { busy.value = false; }
@@ -57,7 +57,7 @@ async function act(path: string, method: 'post' | 'put' | 'delete', body?: unkno
 <template lang="pug">
 page-header(page-title="Переводы кредитов")
 .container.page.stack
-  p Доступно: #[world-credits(:value="balance")]
+  p Доступно: #[world-credits(live exact :identity="sessionRevision" :value="store.getters['auth/credits'] ?? balance")]
   n-alert(v-if="actionError" type="error") {{ actionError }}
   n-alert(v-if="notice" type="success") {{ notice }}
   .cards

@@ -13,7 +13,7 @@ defineEmits<{ select: [id: string]; refresh: [] }>();
     div
       small Доступно в бюджете
       strong
-        world-credits(:value="state.balances.available" exact)
+        world-credits(live :identity="state.node_id" :value="state.balances.available" exact)
     button.report(type="button" aria-label="Финансовый отчёт" title="Финансовый отчёт" :aria-pressed="report" :disabled="busy" @click="$emit('select','report')")
       font-awesome-icon(icon="scroll" aria-hidden="true")
       span Отчёт
@@ -22,9 +22,9 @@ defineEmits<{ select: [id: string]; refresh: [] }>();
   details
     summary
       span Резерв
-      world-credits(:value="state.balances.reserved" exact)
+      world-credits(live :identity="state.node_id" :value="state.balances.reserved" exact)
     .line Всего на счёте
-      world-credits(:value="state.balances.budget" exact)
+      world-credits(live :identity="state.node_id" :value="state.balances.budget" exact)
     .line(v-if="state.branch?.children") С дочерними объектами
       world-credits(:value="state.branch.totals.get(state.node_id)" exact)
     .line(v-if="state.unified && state.rule?.parent_node_id") {{ state.rule.parentName }} · {{ (state.rule.rate_bps ?? 0) / 100 }}%

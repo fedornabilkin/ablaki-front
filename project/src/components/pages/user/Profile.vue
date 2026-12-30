@@ -13,8 +13,8 @@ import { formatAccountNumber } from '@/services/api/header';
 const store = useStore();
 const user = computed(() => store.getters['auth/user']);
 const account = computed(() => person(user.value));
-const { loading, error, refresh } = usePageRequest(() => store.dispatch('auth/fetchData'), null);
 const claiming = ref(false);
+const { loading, error, refresh } = usePageRequest(() => store.dispatch('auth/fetchData', {fresh: claiming.value}), null);
 const rewardNotice = ref('');
 const rewardError = ref('');
 async function claim(kind: 'bonus' | 'rating') {
@@ -51,7 +51,7 @@ page-header(page-title="Профиль")
           .metric {{ formatAccountNumber(account.balance) }} Кг
           router-link(to="/balance") История баланса →
         n-card(title="Кредиты")
-          .metric #[world-credits(:value="account.credit")]
+          .metric #[world-credits(live exact :identity="store.state.auth.revision" :value="store.getters['auth/credits'] ?? account.credit")]
           router-link(to="/transfer") Переводы →
         n-card(title="Рейтинг")
           .metric {{ formatAccountNumber(account.rating) }}
