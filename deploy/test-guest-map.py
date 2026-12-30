@@ -132,6 +132,10 @@ def test_page(browser, width):
         index = next((i for i, href in enumerate(hrefs) if campaign(href)['atlas'] != initial['atlas']), 0)
         link = links.nth(index)
         target = campaign(hrefs[index])['atlas']
+        link.scroll_into_view_if_needed()
+        p.wait_for_timeout(480)
+        print('Same focus after scrolling to the link', initial == campaign(p.url))
+        initial = campaign(p.url)
         mark('Follow chronicle link')
         if width < 640:
             link.tap()
@@ -141,6 +145,8 @@ def test_page(browser, width):
         p.wait_for_timeout(1550)
         board.wait_for()
         assert campaign(p.url)['atlas'] == target
+        previous = campaign(p.evaluate('history.state.back'))
+        print('History has same map and camera before reload', previous == initial)
     else:
         mark('No mappable stories on this snapshot, link scenario skipped')
     mark('Change camera and reload')
@@ -158,7 +164,20 @@ def test_page(browser, width):
         p.go_back()
         board.wait_for()
         p.wait_for_timeout(1150)
-        assert campaign(p.url) == initial
+        back = campaign(p.url)
+        print('Previous entry restored', back == previous, 'same map', back.get('atlas') == initial.get('atlas'),
+              'same camera', back.get('camera') == initial.get('camera'), 'exact match', back == initial)
+        if back != initial:
+            p.wait_for_timeout(1800)
+            back = campaign(p.url)
+            print('After settling', back == initial, 'same map', back.get('atlas') == initial.get('atlas'),
+                  'same camera', back.get('camera') == initial.get('camera'))
+            if 'camera' in back and 'camera' in initial:
+                start = list(map(float, initial['camera'][0].split(',')))
+                end = list(map(float, back['camera'][0].split(',')))
+                print('Displacement within one scene unit', max(abs(a-b) for a,b in zip(start[:2],end[:2])) <= 1,
+                      'equal zoom', start[2] == end[2])
+        assert back == initial
     verify()
     p.close()
     print('PASS', width, 'map link tested', bool(hrefs))
@@ -191,8 +210,14 @@ def run(pw):
             old.close()
         else:
             mark('Already published, old tab check skipped')
-        for width in (390, 320, 1280):
-            test_page(browser, width)
+        failures = []
+        for width in (320, 390, 1280):
+            try:
+                test_page(browser, width)
+            except Exception as error:
+                failures.append(width)
+                print('FAILED', width, stage, type(error).__name__, __import__('traceback').extract_tb(error.__traceback__)[-1].lineno)
+        assert not failures
         assert version(http) == NEW
         print('Verified frontend', NEW)
 
