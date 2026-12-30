@@ -1,3 +1,4 @@
+import { budgetSource } from '@/entities/world/budgetSource';
 import { createRequestKey } from '@/services/requestKey';
 import { onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { isAxiosError } from 'axios';
@@ -13,17 +14,40 @@ import { harvestInput, type HarvestAction } from '@/services/api/worldHarvest';
 import { equipmentExpansionInput } from '@/services/api/worldEquipmentExpansion';
 
 interface PendingCommand { path: string; body: Record<string, unknown> & { request_key: string; quote_id?: string; expected_revisions?: Record<string, number> } }
+type CommandGroup = 'budget' | 'actions' | 'all';
+
 /** A retry resends the immutable snapshot, never a newly calculated price or key. */
-export function useWorldCommand(session: Ref<number>, owner: Ref<number>, completed: (result: WorldCommandResult, path: string) => void) {
+export function useWorldCommand(session: Ref<number>, owner: Ref<number>,
+  completed: (result: WorldCommandResult, path: string) => void, group: CommandGroup = 'all') {
   const busy = ref(false), error = ref(''), pending = shallowRef<PendingCommand | null>(null);
   let epoch = 0, disposed = false;
-  const key = () => owner.value ? `ablaki.world.pending.${owner.value}` : '';
-  function persist(value: PendingCommand | null) {
-    try { const id = key(); if (id) { if (value) sessionStorage.setItem(id, JSON.stringify(value)); else sessionStorage.removeItem(id); } } catch { /* In-memory retry remains available. */ }
+  const accepts = (path: string) => group === 'all' || group === (budgetSource(path) ? 'budget' : 'actions');
+  // Retain the original slot, including payments left by older clients. A second
+  // outstanding group may use the spare slot but never replace the first.
+  function slots() {
+    if (!owner.value) return [];
+    const key = `ablaki.world.pending.${owner.value}`;
+    return [key, key + '.other'].map(id => ({ id, command: decode(sessionStorage.getItem(id)) }));
+  }
+  function persist(value: PendingCommand, clear = false) {
+    try {
+      const entries = slots();
+      const own = entries.find(({ command }) => command?.path === value.path && command.body.request_key === value.body.request_key);
+      if (clear) {
+        if (own) sessionStorage.removeItem(own.id);
+      } else if (!own) {
+        const empty = entries.find(entry => !entry.command);
+        if (empty) sessionStorage.setItem(empty.id, JSON.stringify(value));
+      }
+    } catch { /* In-memory retry remains available. */ }
   }
   function restore() {
     try {
-      const raw = key() ? sessionStorage.getItem(key()) : null;
+      pending.value = slots().find(({ command }) => command && accepts(command.path))?.command ?? null;
+    } catch { /* Storage may be unavailable. */ }
+  }
+  function decode(raw: string | null): PendingCommand | undefined {
+    try {
       if (!raw || raw.length > 32768) return;
       const value = JSON.parse(raw);
       if (!value || typeof value.path !== 'string' || !isWorldCommandPath(value.path)) return;
@@ -111,22 +135,39 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>, comple
       } else if (typeof body.reason !== 'string' || body.reason.length > 255 || body.reason.trim() === '') return;
       if (value.path.endsWith('/move') && (!Number.isSafeInteger(body.parent_id) || body.parent_id < 1)) return;
       if (!immediate) body.expected_revisions = parseRevisions(body.expected_revisions);
-      pending.value = { path: value.path, body };
+      return { path: value.path, body };
     } catch { /* Untrusted local storage cannot become an unchecked command. */ }
   }
   async function send(command: PendingCommand) {
-    if (busy.value || disposed) return;
+    if (busy.value || disposed || !accepts(command.path)) return;
+    // Another still-mounted view may have submitted since this one opened.
+    if (!pending.value) {
+      restore();
+      if (pending.value) return;
+    }
+    const verifyingBudget = pending.value === command && !!budgetSource(command.path);
     const current = ++epoch; busy.value = true; error.value = ''; pending.value = command; persist(command);
     try {
       const result = await sendWorldCommand(command.path, command.body);
       if (disposed || current !== epoch) return;
       if (result.request_key !== command.body.request_key) throw new Error('mismatched-command-result');
-      pending.value = null; persist(null); completed(result, command.path);
+      pending.value = null;
+      persist(command, true);
+      if (group === 'all') restore();
+      completed(result, command.path);
       return result;
     } catch (cause) {
       if (disposed || current !== epoch) return;
       error.value = worldError(cause);
-      if (isAxiosError(cause) && cause.response && cause.response.status < 500 && ![408, 425, 429].includes(cause.response.status)) { pending.value = null; persist(null); }
+      if (isAxiosError(cause) && cause.response) {
+        const status = cause.response.status;
+        // A denial during reconciliation cannot disprove an earlier debit.
+        if (status < 500 && ![408, 425, 429].includes(status) && !(verifyingBudget && [401, 403, 404].includes(status))) {
+          pending.value = null;
+          persist(command, true);
+          if (group === 'all') restore();
+        }
+      }
     } finally { if (!disposed && current === epoch) busy.value = false; }
   }
   function submit(path: string, payload: Record<string, unknown>, quote: WorldQuote) {

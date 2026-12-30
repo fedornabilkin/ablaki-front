@@ -2,7 +2,6 @@
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
 import { describeAttention } from '@/entities/world/mapSignals';
 import { civicCell, civicPlace, service } from '@/entities/world/civicArt';
-import { budgetSource } from '@/entities/world/budgetSource';
 import { useAtlasStorage } from '@/hooks/useAtlasStorage';
 import { faWarehouse, faArrowLeft, faArrowRight, faBagShopping, faRightLeft } from '@fortawesome/free-solid-svg-icons';
 import { canViewBudget, nodeFeatures } from '@/entities/world/nodeLayout';
@@ -216,17 +215,16 @@ const placementKey = computed(() => [node.value?.id, ...(path.value?.map(p => p.
 const palette = ref<Palette>(), updating = ref(false);
 const notice = ref('');
 const budgetRevision = ref(0);
-const command = useWorldCommand(session, owner, (result, path) => {
-  // Budget receipts have their own refresh. Re-selecting a map cell here can reopen construction.
-  if (budgetSource(path)) {
-    budgetRevision.value++;
-    if (path.endsWith('/invest')) void auth.dispatch('auth/fetchData').catch(() => undefined);
-    return;
-  }
+// A missing budget receipt must not lock the map or discard its own retry key.
+const budgetCommand = useWorldCommand(session, owner, (_, path) => {
+  budgetRevision.value++;
+  if (path.endsWith('/invest')) void auth.dispatch('auth/fetchData').catch(() => undefined);
+}, 'budget');
+const command = useWorldCommand(session, owner, result => {
   if (result.packed) return;
   // Profession receipts affect the player's available actions, without listing a changed map.
   if (active.value && (!result.changed_node_ids.length || result.changed_node_ids.includes(active.value.node.id))) void updateCell();
-});
+}, 'actions');
 async function updateCell(placedId?: number) {
   const tile = active.value;
   if (!tile || updating.value) return;
@@ -722,7 +720,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             template(v-if="!gap && owner")
               .budget(v-if="canViewBudget(node)")
                 world-hero-finances(:key="[owner, session, node.id].join(':')" :node="node" :owner="owner" :session="session" :revision="node.revision"
-                :atlas-command="command" :payment-revision="budgetRevision" :writable="!!writable && !updating" :disabled="loading")
+                :atlas-command="budgetCommand" :payment-revision="budgetRevision" :writable="!!writable && !updating" :disabled="loading")
               world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
           template(v-if="storageNode")
             button.storage-trigger(type="button" aria-label="Хранилище объекта" title="Хранилище объекта" aria-haspopup="dialog"

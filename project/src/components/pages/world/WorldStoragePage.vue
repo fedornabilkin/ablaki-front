@@ -15,7 +15,7 @@ const storageId = computed(() => Number(route.params.id));
 const nodeId = computed(() => route.query.node_id === undefined ? null : Number(route.query.node_id));
 const valid = computed(() => [storageId.value, ...(nodeId.value === null ? [] : [nodeId.value])].every(id => Number.isSafeInteger(id) && id > 0 && id <= 2147483647));
 useWorldPresence(computed(() => valid.value && owner.value ? nodeId.value : null), session, { enter: false });
-const command = useWorldCommand(session, owner, () => { revision.value++; });
+const command = useWorldCommand(session, owner, () => { revision.value++; }, 'actions');
 const { error, pending, busy } = command;
 </script>
 <template lang="pug">

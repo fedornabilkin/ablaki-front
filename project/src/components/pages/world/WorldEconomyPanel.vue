@@ -62,6 +62,8 @@ function select(id: string) {
 }
 const show = (id: string) => !props.atlas || operation.value === id;
 const ownPending = computed(() => budgetSource(pending.value?.path ?? '') === props.nodeId);
+const canVerify = computed(() => ownPending.value && canWrite.value && !reading.value && !!state.value?.balances &&
+  (!pending.value?.path.endsWith('/invest') || canInvest.value));
 const verifying = ref(false), confirmed = ref(false), failure = ref('');
 watch(busy, (running) => {
   if (!props.atlas) return;
@@ -69,7 +71,7 @@ watch(busy, (running) => {
   else failure.value = props.command.error.value;
 });
 async function verify() {
-  if (!ownPending.value || !canWrite.value || busy.value || verifying.value) return;
+  if (!canVerify.value || busy.value || verifying.value) return;
   verifying.value = true;
   try {
     if (await props.command.retry()) {
@@ -147,7 +149,7 @@ section.world-economy(:class="{ compact: atlas }" aria-label="Финансы о�
       p(v-if="busy" role="status") Ожидаем ответ…
       template(v-else-if="pending")
         p(role="alert") {{ ownPending ? 'Результат операции пока неизвестен.' : 'Сначала проверьте предыдущую операцию в месте её выполнения.' }}
-        button.try-again(v-if="ownPending && canWrite" type="button" :disabled="verifying" @click="verify") Проверить результат
+        button.try-again(v-if="canVerify" type="button" :disabled="verifying" @click="verify") Проверить результат
       p(v-else-if="failure" role="alert") {{ failure }}
       p(v-else-if="confirmed" role="status") Операция подтверждена
       world-finance-report(v-if="operation === 'report'" embedded :node-id="nodeId" :session="session")
