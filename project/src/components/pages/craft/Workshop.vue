@@ -142,13 +142,6 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
     n-button(:theme-overrides="worldActionButtonTheme" secondary @click="showControls = true")
       font-awesome-icon(icon="eye")
       |  Управление
-  .demo-bag-tools(v-if="demoLayout")
-    strong(v-if="state")
-      span(:aria-label="'Занято ячеек: ' + state.slots_used + ' из ' + (state.active_slots ?? 20)")
-        font-awesome-icon(icon="bag-shopping" aria-hidden="true")
-        |  {{ state.slots_used }} / {{ state.active_slots ?? 20 }}
-      progress(:max="Math.max(state.active_slots ?? 20, 1)" :value="state.slots_used" :title="'Постоянных мест · ' + (state.permanent_slots ?? 20)" aria-label="Заполнение рюкзака")
-    button.starter(v-if="state?.starter_available" type="button" :disabled="blocked" @click="command('starter')") Стартовый набор
   .workshop-main(v-if="!mapMode || error || pending || (loading && !state)")
     .workshop-messages(v-if="error || pending || (loading && !state)" :class="{floating: mapMode}")
       n-alert(v-if="error" type="error" role="alert" closable @close="error = ''") {{ error }}
@@ -186,6 +179,8 @@ onScopeDispose(() => { historyRevision++; observer?.disconnect(); window.removeE
             router-link(:to="{ path: craftHref, query: { recipe_id: r.id } }") Изготовить →
         p(v-if="!filtered.length") Рецептов по этому фильтру нет.
       craft-inventory.workshop-content(:demo-layout="demoLayout" v-if="tab === 'inventory'" :key="session" :state="state" :blocked="blocked" :slot-command="slotCommand" :session="session" :slot-revision="slotRevision" :slot-writable="slotWritable" @command="command" @submit="craft.submit")
+        template(#starter)
+          button.starter(v-if="demoLayout && state.starter_available" type="button" :disabled="blocked" @click="command('starter')") Стартовый набор
       section.workshop-content(v-if="tab === 'history'" aria-label="История крафта")
         world-economy-history(:session="session")
         n-alert(v-if="historyError" type="error") {{ historyError }}
@@ -281,10 +276,6 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .workshop.bag-demo:not(.map-mode) { width:100%; padding:0; gap:.6rem; display:flex; flex-direction:column; }
 .workshop.bag-demo .workshop-main,.bag-demo .workshop-content { min-width:0; width:100%; padding:0; background:none; border:none; }
-.demo-bag-tools { display:flex; align-items:center; gap:.4rem; }
-.demo-bag-tools { width:100%; flex-wrap:wrap; }
-.demo-bag-tools strong { display:flex; flex:1; align-items:center; gap:.65rem; color:var(--text); font-variant-numeric:tabular-nums; white-space:nowrap; min-height:1.5rem; }
-.demo-bag-tools progress { width:0; flex:1; height:.5rem; accent-color:var(--ink); }
 .starter { padding:.35rem .7rem; border:1px solid var(--edge); border-radius:.6rem; background:var(--wash); color:var(--ink); cursor:pointer; min-height:44px; }
 
 </style>

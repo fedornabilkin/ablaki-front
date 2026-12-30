@@ -4,17 +4,12 @@ import { computed } from 'vue';
 
 import type { CraftItem, CraftSlot } from '@/services/api/classicCraft';
 import { inventoryCells } from '@/entities/craft/inventory';
-const props = defineProps<{ slots: CraftSlot[]; count: number; active: number; items: Map<number, CraftItem>; selected?: CraftSlot; blocked: boolean; target?: number; dragging?: number; label: string; categoryId?: number; filter?: string; filledOnly?: boolean; swipe?: boolean }>();
+const props = defineProps<{ slots: CraftSlot[]; count: number; active: number; items: Map<number, CraftItem>; selected?: CraftSlot; blocked: boolean; target?: number; dragging?: number; label: string; matches?: (slot: CraftSlot) => boolean; swipe?: boolean }>();
 const emit = defineEmits<{ element: [position: number, element: unknown]; choose: [event: MouseEvent, slot: CraftSlot]; down: [event: PointerEvent, slot: CraftSlot]; move: [event: PointerEvent]; up: [event: PointerEvent]; cancel: []; destination: [position: number]; unlock: [position: number] }>();
 // Filter after assigning physical positions so a filtered tap cannot target another slot.
 const cells = computed(() => inventoryCells(props.slots, props.count)
   .map((slot, index) => ({ slot, index }))
-  .filter(({ slot }) => {
-    if (!slot) return !props.filledOnly && !props.categoryId && !props.filter;
-    const item = props.items.get(slot.item_id);
-    return (!props.categoryId || item?.category_id === props.categoryId)
-      && (!props.filter || item?.name.toLocaleLowerCase().includes(props.filter));
-  }));
+  .filter(({ slot }) => !slot || !props.matches || props.matches(slot)));
 </script>
 <template lang="pug">
 .inventory-grid(:aria-label="label" role="list")

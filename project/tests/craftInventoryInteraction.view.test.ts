@@ -1,5 +1,5 @@
 import { createRenderer, h, nextTick, ref, ssrContextKey } from 'vue';
-import { clientView } from './helpers/clientView';
+import { clientView, findView, mountView, viewText } from './helpers/clientView';
 import { describe, expect, it, vi } from 'vitest';
 import CraftInventory from '../src/components/pages/craft/CraftInventory.vue';
 import CraftSlotGrid from '../src/components/pages/craft/CraftSlotGrid.vue';
@@ -147,5 +147,64 @@ describe('inventory drag and drop', () => {
     await nextTick();
     expect(find(view.root, n => !!n.props['data-confirm-button'])).toBeUndefined();
     expect(view.command).not.toHaveBeenCalled(); view.app.unmount();
+  });
+});
+
+describe('backpack search and categories', () => {
+  it('keeps real free slots and capacity while toggling a category and searching', async () => {
+    const input = {
+      items: [
+        {id: 5, code: 'classic-log', name: 'Бревно', category_id: 1},
+        {id: 6, code: 'classic-space-elixir', name: 'Эликсир', category_id: 2},
+      ],
+      categories: [{id: 1, name: 'Деревообработка'}, {id: 2, name: 'Алхимия'}],
+      inventory_slots: [{id: 42, item_id: 5, position: 1, quantity: 8}, {id: 17, item_id: 6, position: 3, quantity: 1}],
+      permanent_slots: 20, active_slots: 22, slots_used: 2, slots_expire_at: 2000000000,
+    };
+    const submit = vi.fn();
+    vi.stubGlobal('document', { activeElement: null });
+    const { root, app } = mountView(ClientInventory, () => ({ state: input, demoLayout: 1, blocked: false, onSubmit: submit }));
+    const button = (title: string) => findView(root, n => n.props['aria-label'] === title);
+    const toggle = () => button('Алхимия')!.props.onClick();
+    const search = (text: string) => button('Поиск в рюкзаке')!.props['onUpdate:modelValue'](text);
+    const check = () => {
+      expect(button('Заполнение рюкзака')?.props).toMatchObject({ max: 22, value: 2 });
+      expect(button('Пустой слот 1')).toBeUndefined();
+      expect(button('Пустой слот 3')).toBeUndefined();
+      expect(button('Пустой слот 2')).toBeDefined();
+      expect(button('Пустой слот 22')).toBeDefined();
+      expect(button('Пустой слот 23')).toBeUndefined();
+    };
+    try {
+      expect(button('Все предметы')).toBeUndefined();
+      expect(button('Свободные слоты')).toBeUndefined();
+      check();
+      button('Бревно: 8 шт.')!.props.onClick({detail: 1});
+      await nextTick();
+      toggle();
+      await nextTick();
+      check();
+      expect(button('Бревно: 8 шт.')).toBeUndefined();
+      expect(button('Эликсир: 1 шт.')).toBeDefined();
+      expect(button('Алхимия')?.props['aria-pressed']).toBe(true);
+      button('Пустой слот 2')!.props.onClick();
+      expect(submit).not.toHaveBeenCalled();
+      search(' БРЕВ ');
+      await nextTick();
+      expect(viewText(root)).toContain('Ничего не найдено');
+      check();
+      toggle();
+      await nextTick();
+      expect(button('Алхимия')?.props['aria-pressed']).toBe(false);
+      expect(button('Эликсир: 1 шт.')).toBeUndefined();
+      button('Бревно: 8 шт.')!.props.onClick({detail: 1});
+      await nextTick();
+      button('Пустой слот 22')!.props.onClick();
+      expect(submit).toHaveBeenCalledExactlyOnceWith({action: 'transfer', id: 5, slot_id: 42, quantity: 8, container_id: 0, position: 22});
+      search('');
+      await nextTick();
+      expect(button('Эликсир: 1 шт.')).toBeDefined();
+      check();
+    } finally { app.unmount(); vi.unstubAllGlobals(); }
   });
 });
