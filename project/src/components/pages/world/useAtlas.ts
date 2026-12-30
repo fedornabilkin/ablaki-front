@@ -146,13 +146,17 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen
       extend();
     });
   }
-  async function refreshTile(tile: AtlasTile, changed: Set<number>, current: () => boolean, denied: () => void) {
+  async function refreshTile(tile: AtlasTile, changed: Set<number>, current: () => boolean, denied: () => void,
+    group?: (ids: Set<number>) => Promise<{ page: WorldScreen; related: Map<number, WorldScreen | null> }>) {
     const turn = generation;
     const valid = () => turn === generation && active.value === tile && current();
     screens.invalidate(tile.node.id);
     for (const id of changed) screens.invalidate(id);
     try {
-      const page = await fetchScreen(tile.node.id);
+      const loaded = () => camera.space.value ? camera.loaded.value : local.value;
+      const ids = new Set(group ? loaded().map(t => t.node.id) : []);
+      if (container?.navigation) ids.add(container.navigation.node.id);
+      const { page, related } = group ? await group(ids) : { page: await fetchScreen(tile.node.id), related: undefined };
       if (turn !== generation) return;
       if (accessRevoked(page)) { denied(); return; }
       const fresh = atlasTile(page);
@@ -167,8 +171,23 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen
       }
       for (const id of changed) screens.invalidate(id);
       const next = { ...fresh, offset: tile.offset, bounds: tile.bounds };
-      if (camera.space.value) camera.replace(tile, next, changed);
-      local.value = local.value.map(t => t === tile ? next : t);
+      const replacements = new Map<AtlasTile, AtlasTile>([[tile, next]]);
+      if (related?.size) {
+        for (const [id, freshPage] of related) {
+          screens.invalidate(id);
+          if (freshPage) screens.seed(freshPage);
+          else { changed.add(id); scheduled.delete(id); }
+          if (container?.navigation?.node.id === id) container = freshPage ?? undefined;
+        }
+        for (const old of loaded()) {
+          const view = related.get(old.node.id);
+          if (!view) continue;
+          const sibling = atlasTile(view);
+          if (sibling) replacements.set(old, { ...sibling, offset: old.offset, bounds: old.bounds });
+        }
+      }
+      if (camera.space.value) camera.replace(tile, next, changed, replacements);
+      local.value = local.value.filter(t => related?.get(t.node.id) !== null).map(t => replacements.get(t) ?? t);
       active.value = next;
       return next;
     } catch (cause) {

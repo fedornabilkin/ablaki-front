@@ -270,12 +270,14 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
   function hold() {
     if (frame) frame = { ...frame, track: false };
   }
-  function replace(tile: AtlasTile, next: AtlasTile, changed: ReadonlySet<number>) {
+  function replace(tile: AtlasTile, next: AtlasTile, changed: ReadonlySet<number>,
+    replacements: ReadonlyMap<AtlasTile, AtlasTile> = new Map([[tile, next]])) {
     // An old interior may still be in flight when a fresh parent removes access.
     for (const id of changed) pending.delete(id);
     busy.value = pending.size > 0;
     for (const [key, old] of pages) {
-      if (old === tile) pages.set(key, next);
+      const replacement = replacements.get(old);
+      if (replacement) pages.set(key, replacement);
       else if (changed.has(old.node.id)) pages.delete(key);
     }
     for (const [key, source] of sources) {
