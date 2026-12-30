@@ -7,7 +7,7 @@ import { investmentAmount } from '@/entities/world/credits';
 export type ActivityScope = 'object' | 'world' | 'personal' | 'chronicle';
 export interface Activity {
   id: string; cursor: number; version: 1; type: string; server_time: number;
-  node_id?: number; world_id?: number; node_name?: string; rank?: number;
+  node_id?: number; map_node_id?: number; world_id?: number; node_name?: string; rank?: number;
   display_mode?: 'ranked' | 'force' | 'local' | 'mute';
   actor?: { id: number; name: string } | null;
   action?: string;
@@ -39,10 +39,14 @@ export function parseActivity(value: unknown): Activity {
     'world.character.arrived', 'world.character.departed', 'world.character.activity', 'world.supply.gathered'].includes(base.type)) return base;
   if (!Array.isArray(r.items) || r.items.length > 100) throw new Error('invalid-activity');
   const actor = r.actor === null ? null : record(r.actor);
-  const event: Activity = { ...base, node_id: integer(r.node_id, 1), world_id: integer(r.world_id, 1), node_name: text(r.node_name),
+  // A plain public story carries the world ID for older readers only.
+  // Its public location is absent even when this compatibility ID is set.
+  const node_id = r.map_node_id === null ? undefined : integer(r.node_id, 1);
+  const event: Activity = { ...base, node_id, world_id: integer(r.world_id, 1), node_name: text(r.node_name),
     rank: r.rank === undefined ? undefined : integer(r.rank, 1, 4),
     actor: actor ? { id: integer(actor.id, 1), name: text(actor.name) } : null,
     items: r.items.map(value => { const item = record(value); return { code: text(item.code), name: text(item.name), quantity: integer(item.quantity, 1) }; }) };
+  if (node_id && r.map_node_id === node_id) event.map_node_id = node_id;
   if (r.display_mode === 'ranked' || r.display_mode === 'force' || r.display_mode === 'local' || r.display_mode === 'mute') {
     event.display_mode = r.display_mode;
   }
@@ -72,7 +76,7 @@ export function parseActivityPage(value: unknown): ActivityPage {
 }
 export async function activityHistory(scope: ActivityScope, node: number | null, signal: AbortSignal, cursor?: string, after?: number) {
   const isPublic = scope === 'chronicle';
-  return parseActivityPage((await readApi(config.makeApiUrl(isPublic ? 'v1/world/chronicle' : 'v1/world/activity'),
+  return parseActivityPage((await readApi(config.makeApiUrl(isPublic ? 'v1/world/atlas/chronicle' : 'v1/world/activity'),
     { signal, params: isPublic ? { cursor, after } : { scope, node_id: node ?? undefined, cursor, after } })).data);
 }
 /** Incremental SSE decoder: handles split UTF-8, CRLF, bounded frames and cancellation. */

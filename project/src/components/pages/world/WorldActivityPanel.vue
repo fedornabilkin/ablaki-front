@@ -1,16 +1,23 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router';
+import { publicAtlasQuery } from '@/entities/world/publicAtlasQuery';
 import AppTextHint from '@/components/AppTextHint.vue';
-import { computed, onMounted, onBeforeUnmount, ref, watchPostEffect, type ObjectDirective } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, watch, watchPostEffect, type ObjectDirective } from 'vue';
 import { NButton, NAlert, NSpin } from 'naive-ui';
 import { useWorldActivity } from '@/hooks/useWorldActivity';
 import type { ActivityScope } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
 
-const props = defineProps<{ nodeId?: number; world?: boolean; publicFeed?: boolean; session: number; owner?: number }>();
+const props = defineProps<{ nodeId?: number; world?: boolean; publicFeed?: boolean; unavailable?: ReadonlySet<number>; session: number; owner?: number }>();
+const route = useRoute();
 const personal = ref(false);
 const title = computed(() => personal.value ? 'Личная хроника' : props.world || props.publicFeed ? 'Хроника мира' : 'Хроника объекта');
 const scope = computed<ActivityScope>(() => props.publicFeed ? 'chronicle' : personal.value ? 'personal' : props.world ? 'world' : 'object');
 const { items, freshIds, next, loading, error, more, markSeen, reload } = useWorldActivity(scope, computed(() => props.nodeId ?? null), computed(() => props.session), computed(() => props.owner ?? 0));
+const emit = defineEmits<{ 'public-change': [] }>();
+watch(() => items.value[0]?.cursor, (cursor, before) => {
+  if (props.publicFeed && before !== undefined && cursor !== undefined && cursor > before) emit('public-change');
+});
 const toggleLabel = computed(() => personal.value ? (props.world ? 'К хронике мира' : 'К хронике объекта') : 'Личная хроника');
 const date = (value: number) => new Date(value * 1000).toLocaleString('ru-RU');
 
@@ -96,7 +103,9 @@ section.world-activity(:aria-label="title")
       app-text-hint(:label="date(item.server_time)" v-slot="{ events }")
         time.event-time(v-new-entry="freshIds.has(item.id) && item.id" tabindex="0" :datetime="new Date(item.server_time * 1000).toISOString()" :aria-label="date(item.server_time)" v-on="events")
           font-awesome-icon(icon="clock" aria-hidden="true")
-      span.event-story {{ narrateActivity(item) }}
+      span.event-story
+        | {{ narrateActivity(item) }}
+        router-link.event-map(v-if="publicFeed && item.map_node_id && !unavailable?.has(item.map_node_id)" :to="{ path: '/', query: publicAtlasQuery(item.map_node_id, route.query), hash: '#atlas' }" :aria-label="'На карте · ' + item.node_name") На карте
   n-button(v-if="next" :loading="loading" @click="more") Показать ещё
 </template>
 <style scoped>
@@ -113,4 +122,5 @@ ol > li.is-new { background-color: var(--primary-soft); }
 .world-activity > :is(.n-button, .n-alert, .n-spin) { margin-block: .5rem; }
 @media (prefers-reduced-motion: reduce) { ol > li { transition: none; } }
 p { margin: .75rem 0; }
+.event-map { margin-inline-start: .5em; white-space: nowrap; }
 </style>
