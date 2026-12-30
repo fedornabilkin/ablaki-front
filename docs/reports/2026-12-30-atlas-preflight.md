@@ -1,6 +1,6 @@
 # Бюджет, склад и рюкзак. Проверка перед выпуском 30 декабря 2026
 
-**Повторная проверка выполнена.** На test опубликован клиент [073a763](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744564631/job/163246485914) с исправлением восстановления платежей и компактным рюкзаком. [Результаты](../plan/done/2026-12-30-backpack.md). Дождаться ручной приёмки и отдельного разрешения на production.
+**На test опубликован интерфейс [7dc2af0](https://github.com/fedornabilkin/ablaki-front/actions/runs/52746555911/job/163253102315).** Различаются значки исследования и входа на карту. Сохранены [восстановление платежей и компактный рюкзак](../plan/done/2026-12-30-backpack.md). Дождаться ручной приёмки и отдельного разрешения на production.
 
 [Планы и варианты следующего шага](../plan/README.md#что-выбрать-дальше) · [Порядок выпуска](#порядок-выпуска) · [Все различия](#состав-пакета)
 
@@ -11,11 +11,11 @@
 | Состояние | API | Интерфейс |
 | --- | --- | --- |
 | Последняя подтверждённая публикация production | [4ba5b74](https://github.com/fedornabilkin/ablaki/actions/runs/52700312713/job/163097991376) | [566f8c6](https://github.com/fedornabilkin/ablaki-front/actions/runs/52700653636/job/163099286132) |
-| Текущий test | [34d44ce](https://github.com/fedornabilkin/ablaki/actions/runs/52736994647/job/163221726301) | [073a763](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744564631/job/163246485914) · [расширенные проверки](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744564631/job/163246678461) |
-| Кандидат в production | [1df1132](https://github.com/fedornabilkin/ablaki/commit/1df11327ba03bb9350bbb328ad7abcf474d4bedd) · [CI](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709) | [b1f1dff](https://github.com/fedornabilkin/ablaki-front/commit/b1f1dff30f371d6e045fe3894834e5074ba2269d) · [CI](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744295244) |
+| Текущий test | [34d44ce](https://github.com/fedornabilkin/ablaki/actions/runs/52736994647/job/163221726301) | [7dc2af0](https://github.com/fedornabilkin/ablaki-front/actions/runs/52746555911/job/163253102315) · [расширенные проверки](https://github.com/fedornabilkin/ablaki-front/actions/runs/52746555911/job/163253337162) |
+| Кандидат в production | [1df1132](https://github.com/fedornabilkin/ablaki/commit/1df11327ba03bb9350bbb328ad7abcf474d4bedd) · [CI](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709) | [3ae4b56](https://github.com/fedornabilkin/ablaki-front/commit/3ae4b5639b378023ef47a3c99b5dd4de46aabcf7) · [CI](https://github.com/fedornabilkin/ablaki-front/actions/runs/52746272486) |
 | Прежняя проверенная основа рюкзака | `1df1132` | [6b549e7](https://github.com/fedornabilkin/ablaki-front/commit/6b549e700990073a3e3e48d0bf9bb200474a786b) · [прежний test f552c7b](https://github.com/fedornabilkin/ablaki-front/actions/runs/52737739568/job/163223550950) |
 
-В `feature/16-backpack-layout` над прежней основой находятся [восстановление платежей](https://github.com/fedornabilkin/ablaki-front/commit/df7413510d0482b2573dff2f1df6981e81b0d468), [компоновка](https://github.com/fedornabilkin/ablaki-front/commit/66923c5bf192da8b052f1ce1035cd5d938aec666) и [границы подписей](https://github.com/fedornabilkin/ablaki-front/commit/b1f1dff30f371d6e045fe3894834e5074ba2269d). Отдельно подготовлены [пакет test](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744295244/job/163245038680) и [пакет production](https://github.com/fedornabilkin/ablaki-front/actions/runs/52744295244/job/163245038230). Подготовка пакета production не переключала сайт.
+В `feature/17-atlas-lens` над прежней основой находятся [восстановление платежей](https://github.com/fedornabilkin/ablaki-front/commit/df7413510d0482b2573dff2f1df6981e81b0d468), [компоновка](https://github.com/fedornabilkin/ablaki-front/commit/66923c5bf192da8b052f1ce1035cd5d938aec666), [границы подписей](https://github.com/fedornabilkin/ablaki-front/commit/b1f1dff30f371d6e045fe3894834e5074ba2269d) и [значки атласа](https://github.com/fedornabilkin/ablaki-front/commit/3ae4b5639b378023ef47a3c99b5dd4de46aabcf7). Отдельно подготовлены [пакет test](https://github.com/fedornabilkin/ablaki-front/actions/runs/52746272486/job/163251680924) и [пакет production](https://github.com/fedornabilkin/ablaki-front/actions/runs/52746272486/job/163251680349). Подготовка пакета production не переключала сайт.
 
 ## Что проверено
 
@@ -35,17 +35,24 @@
 - Отдельно на сервере получили `409 REVISION_CHANGED` при изменении склада после расчёта и `403 REMOTE_STORAGE` после ухода персонажа. В обоих случаях остались прежними строки вещей, ревизии хранилищ, баланс и число операций, перемещений, событий публикации и проводок. Денежной цены у переноса нет. Старый формат `position/quantity` переместил одну вещь, повтор с исходным ключом сохранил результат. Проверка цены постоянных слотов относится к [отдельной приёмке рюкзака](../plan/2026-12-28-interface-improvement.md#рюкзак-и-карточки-на-test--30-декабря-2026).
 - В рюкзаке ввели «Доска» и через футер открыли архив. Пройдены девять ссылок и возврат на каждой ширине, всего 27 открытий без ошибок страницы и горизонтального переполнения. Предупреждение о работе с игровыми данными видно. Из демо игровые команды не отправляли. Раскладки, список архива, ссылки и маршруты уже входят в `566f8c6`. Изменения общих компонентов рюкзака и персонажа видны и в демо. Демо используют текущий аккаунт, поэтому на production ручную проверку ограничить чтением.
 
+### Значки атласа
+
+В Chromium на локальной сборке с синтетическими ответами API открывали атлас через пункт «Мир» (`/world/camp`) и прямые ссылки `/world/atlas/{id}`. Проверили SVG, подсказки и доступные имена при выборе клеток на 320, 390 и 1280 px. Касаниями в эмуляции и с клавиатуры прошли от мира до уровня 7. Отдельно проверили вложенные участки 5 → 6 → 7 и переход с помощью мыши. На седьмом уровне участка нет перехода ниже. На закрытой стройке и недоступной клетке лупа не появилась. У исследованного участка одновременно видны монеты и лупа с плюсом. Запросов на изменение данных не было.
+
+При публикации GitHub Actions проверил архив, ссылку на входной скрипт в HTML и совпадение SHA-256 этого скрипта с файлом сборки. Из облака прямой запрос страницы test вернул HTTP 403. Выбор клетки на устройстве в авторизованной сессии test остаётся пунктом ручной приёмки.
+
 ### Автоматические проверки
 
 - API `1df1132`. В CI прошли [регрессия](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709/job/163215595233), [NPC](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709/job/163215595302) и [экономика](https://github.com/fedornabilkin/ablaki/actions/runs/52735507709/job/163215595348) на PostgreSQL 16. Локально прошли 22 набора PHP, 20 HTTP-сценариев, 20 тестов выпуска API, минимальная проверка сервера. Проверены 373 правила маршрутов, 2 261 сочетание метода и пути, 676 отказов и 302 политики.
 - В тестах развёртывания прошли 44 проверки конвейера, 22 сценария обычного выпуска, 13 проверок плана и 5 проверок продвижения версии. В дополнительной репетиции по 26 фактическим путям API выбран обычный запуск PHP и `make up` без установки мира, остановки записей и пересчёта профиля. Это временный Git-репозиторий с подменёнными служебными командами. Непрерывность работы настоящего сервера не измерялась.
-- Клиент `df74135`. Прошли 1 085 тестов в 104 файлах, сборка приложения и подготовка обоих архивов в GitHub. Для неизменённого механизма публикации прошли 58 проверок. Оба кандидата продолжают соответствующие версии master. Проверен `git diff --check`.
+- Ранее проверенный клиент `df74135`. Прошли 1 085 тестов в 104 файлах, сборка приложения и подготовка обоих архивов в GitHub. Для неизменённого механизма публикации прошли 58 проверок. Оба кандидата продолжают соответствующие версии master. Проверен `git diff --check`.
+- Текущий клиент `3ae4b56` и сборка test `7dc2af0` прошли по 1 086 тестов в 104 файлах. На версии test прошли 58 проверок процедуры выпуска и [контроль после выкладки](https://github.com/fedornabilkin/ablaki-front/actions/runs/52746555911/job/163253337162).
 
 ## Порядок выпуска
 
-**Интеграция на test.** При полном слиянии прежней рабочей ветки с test возникали шесть конфликтов. Перенесли только три коммита поверх `f552c7b`. В [разнице](https://github.com/fedornabilkin/ablaki-front/compare/f552c7b20d949d368ef2f64158fcbeab4b5900ba..073a763099c770fcb046cc0e4eea9fa6710268f0) 13 файлов приложения и тестов. Дерево `project/` совпало с кандидатом `b1f1dff`. Его идентификатор `a1a1961ff1919afa6f0976f69d3da2d824ffd8d0`. Пройдены 1 086 тестов и 58 проверок выкладки.
+**Интеграция на test.** Поверх `073a763` перенесли [только значки и проверки](https://github.com/fedornabilkin/ablaki-front/compare/073a763099c770fcb046cc0e4eea9fa6710268f0..7dc2af07ec8f14b15c49b744ab385959be83a410). Изменились три файла. Дерево `project/` у test и `3ae4b56` совпадает (`ea23a01f164f42b126ae3f7c1360a4dad80910da`). API и схема БД для этого изменения не затронуты.
 
-1. Проверить на телефоне вход из меню, видимость свободных мест, удобство поиска и возврат из склада. На test не имитировать обрыв платежа реального пользователя. [Испытания отказов](../plan/done/2026-12-30-backpack.md) прошли на синтетических данных. При сдвиге веток повторить сверку и затронутые проверки.
+1. Проверить на телефоне вход из меню, различимость двух луп над клеткой, видимость свободных мест, удобство поиска и возврат из склада. На test не имитировать обрыв платежа реального пользователя. [Испытания отказов](../plan/done/2026-12-30-backpack.md) прошли на синтетических данных. При сдвиге веток повторить сверку и затронутые проверки.
 2. Перед production получить отдельное подтверждение. Сверить оба master с фактическими развёрнутыми SHA, проверенные артефакты, параметры API/WS, контрольные суммы и доступное место. Сохранить предыдущие сборки и статические файлы. Подтвердить свежую восстановимую резервную копию PostgreSQL 16, доступность журнала для восстановления на момент переключения и проверку восстановления в изоляции. Зафиксировать исходные обезличенные счётчики операций и состояние служб. При расхождении базы сравнения, новой миграции, незавершённом релизе, блокировке записи или отсутствии резерва остановиться.
 3. **Сначала сервер.** По согласованной процедуре опубликовать только проверенную игровую ветку. Ещё раз сверить дерево, если изменился итоговый SHA. В составе нет миграций БД, изменения профиля экономики и зависимостей. Не переустанавливать мир, не переносить дворы, не создавать страны, не переписывать справочник и пользовательские описания. Изменение файлов справочника на test ранее затронуло установщик. На production для такого набора путей обычный сценарий не вызывает `world-update` при отсутствии `world-release.pending`. При иной классификации остановиться до запуска. Проверить совпадение отпечатка PHP и Composer с активной установкой, PHP 8.3.36 и наличие автозагрузчика. При несовпадении штатная замена окружения может остановить nginx и PHP. Такой выпуск требует отдельной репетиции.
 4. Дождаться готовности API, PostgreSQL, PHP, worker, cron и WebSocket. Проверить отсутствие ожидающих миграций, доступность чтения мира, бюджета и хранилищ, обратную совместимость старого запроса переноса. В изоляции проверить `scope=reachable`, расчёт `stack/all`, неизменность цен, отказ без прав и повтор с прежним ключом. Остановить выпуск при ошибке. Старый сервер требует позицию и количество, поэтому новый клиент раньше API включать нельзя.
@@ -59,7 +66,7 @@
 
 ## Состав пакета
 
-В API из 60 различий с production в пакет входят 26. Исключены 34 отличия, включая механизмы выпуска, защиту записи, перенос дворов, тестовую установку, документацию и проверки. В интерфейсе из 80 отличий входят 77. Все файлы приложения и тестов клиента совпадают с test. Три различия процедур выкладки и документации исключены. Для каждого файла сравнение выполнено по содержимому Git.
+В API из 60 различий с production в пакет входят 26. Исключены 34 отличия, включая механизмы выпуска, защиту записи, перенос дворов, тестовую установку, документацию и проверки. В интерфейсе из 82 отличий входят 79. Все файлы приложения и тестов клиента совпадают с test. Три различия процедур выкладки и документации исключены. Для каждого файла сравнение выполнено по содержимому Git.
 
 Не сливать test целиком. В кандидате нет новых страниц прототипов, эксперимента с десятью персонажами и изменений отдельного стенда. В списках ниже A означает добавление, M — изменение, D — отсутствие файла в test относительно production. При выпуске исключённых путей сохраняется содержимое production.
 
@@ -145,10 +152,10 @@ M  yii2/tests/release/world-domain-regression.php
 
 ### ablaki-front
 
-[Production → test](https://github.com/fedornabilkin/ablaki-front/compare/566f8c62815b537ee5a4a1b84be429cf9b8a00ec..073a763099c770fcb046cc0e4eea9fa6710268f0) · [Production → кандидат](https://github.com/fedornabilkin/ablaki-front/compare/566f8c62815b537ee5a4a1b84be429cf9b8a00ec..b1f1dff30f371d6e045fe3894834e5074ba2269d) · [Кандидат → test](https://github.com/fedornabilkin/ablaki-front/compare/b1f1dff30f371d6e045fe3894834e5074ba2269d..073a763099c770fcb046cc0e4eea9fa6710268f0)
+[Production → test](https://github.com/fedornabilkin/ablaki-front/compare/566f8c62815b537ee5a4a1b84be429cf9b8a00ec..7dc2af07ec8f14b15c49b744ab385959be83a410) · [Production → кандидат](https://github.com/fedornabilkin/ablaki-front/compare/566f8c62815b537ee5a4a1b84be429cf9b8a00ec..3ae4b5639b378023ef47a3c99b5dd4de46aabcf7) · [Кандидат → test](https://github.com/fedornabilkin/ablaki-front/compare/3ae4b5639b378023ef47a3c99b5dd4de46aabcf7..7dc2af07ec8f14b15c49b744ab385959be83a410)
 
 <details>
-<summary>В кандидате (77)</summary>
+<summary>В кандидате (79)</summary>
 
 ```text
 M  project/src/components/ItemCellContent.vue
@@ -187,6 +194,7 @@ M  project/src/components/pages/world/WorldTreasuryReceipts.vue
 M  project/src/components/pages/world/WorldWorkspace.vue
 A  project/src/entities/craft/itemDescription.ts
 M  project/src/entities/world/artSheets.ts
+M  project/src/entities/world/atlasCellControls.ts
 A  project/src/entities/world/atlasPosition.ts
 A  project/src/entities/world/atlasStorage.ts
 A  project/src/entities/world/budgetSource.ts
@@ -194,6 +202,7 @@ M  project/src/entities/world/civicArt.ts
 M  project/src/entities/world/mapArt.ts
 M  project/src/entities/world/types.ts
 M  project/src/entities/world/worldRim.ts
+M  project/src/fontawesome.js
 A  project/src/hooks/useAtlasStorage.ts
 M  project/src/hooks/useGatherCountdown.ts
 M  project/src/hooks/useListQuery.ts
