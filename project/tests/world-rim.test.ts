@@ -52,20 +52,37 @@ describe('world perimeter', () => {
   });
 });
 
-it('rolls only on reaching the rim by panning and throttles a successful encounter for five minutes', () => {
-  const random = vi.spyOn(Math, 'random').mockReturnValueOnce(.02).mockReturnValue(.01);
-  const approach = rimEncounter();
-  expect(approach(90, true, 0)).toBe(false);
-  expect(approach(0, false, 0)).toBe(false);
+it('draws once per entry into visible darkness and never on a redraw', () => {
+  const random = vi.fn().mockReturnValueOnce(.5).mockReturnValueOnce(.499999).mockReturnValueOnce(0);
+  const approach = rimEncounter(random);
+  expect(approach(-20, true)).toBe(false);
+  expect(approach(3, false)).toBe(false);
   expect(random).not.toHaveBeenCalled();
-  expect(approach(0, true, 0)).toBe(false);
-  for (let i = 0; i < 80; i++) expect(approach(i % 2, true, i)).toBe(false);
+  expect(approach(1, true)).toBe(false);
+  for (let i = 0; i < 80; i++) expect(approach(i % 3 - 1, true)).toBe(false);
   expect(random).toHaveBeenCalledTimes(1);
-  approach(70, true, 1000);
-  expect(approach(0, true, 1000)).toBe(true);
-  approach(Infinity, true, 2000);
-  expect(approach(0, true, 300000)).toBe(false);
-  expect(random).toHaveBeenCalledTimes(2);
-  approach(90, true, 301000);
-  expect(approach(0, true, 301001)).toBe(true);
+  approach(-30, true);
+  expect(approach(3, true)).toBe(true);
+  expect(approach(10, true)).toBe(false);
+  expect(approach(10, false)).toBe(false);
+  approach(-Infinity, false);
+  expect(approach(0, true)).toBe(true);
+  expect(random).toHaveBeenCalledTimes(3);
+});
+
+it.each([[299, 304], [369, 355], [840, 625]])('fits the gaze before the stop at %i × %i, including deep views', (w, h) => {
+  const scale = Math.min(1, w / (10.6 * spacing), h / (10.6 * rowHeight));
+  const centred = { x: spacing / 2 - w / scale / 2, y: rowHeight / 2 - h / scale / 2, width: w / scale, height: h / scale };
+  expect(worldRim(world, centred, scale)!.clearance).toBeLessThan(-8);
+  for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+    const moved = { ...centred, x: centred.x + dx * 2 * spacing, y: centred.y + dy * 2 * rowHeight };
+    const edge = worldRim(world, moved, scale)!;
+    expect(edge.clearance).toBeGreaterThan(0);
+    expect(edge.remaining).toBeGreaterThan(0);
+    expect(worldRim(camp, layerView(moved, 625), scale / 625)!.clearance).toBeCloseTo(edge.clearance);
+    const px = (edge.watchPoint.x - moved.x) * scale, py = (edge.watchPoint.y - moved.y) * scale;
+    expect(Math.min(px, w - px)).toBeGreaterThan(38);
+    expect(Math.min(py, h - py)).toBeGreaterThan(60);
+    expect((Math.abs(px - w / 2) - 36) / spacing + (Math.abs(py - h / 2) - 10) / rowHeight).toBeGreaterThan(scale);
+  }
 });

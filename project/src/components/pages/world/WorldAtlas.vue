@@ -18,7 +18,6 @@ import { accessDenied, accessRevoked, useAtlas } from './useAtlas';
 import { useAtlasUpdates } from './useAtlasUpdates';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
 import { faCircleInfo, faLocationDot } from '@fortawesome/free-solid-svg-icons';
-import AtlasPlayerPin from './AtlasPlayerPin.vue';
 import { atlasPosition } from '@/entities/world/atlasPosition';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
@@ -762,7 +761,6 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               span {{ p.x }}, {{ p.y }}
             p(v-if="capabilities.canPlace") Для размещения выберите свободную клетку.
         .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
-          atlas-player-pin(v-if="pinLocation" :location="pinLocation" :server-time="presence.serverTime?.value")
           span.level(:title="mapTitle")
             span.long Уровень
             span.short Ур.
@@ -783,7 +781,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               :title="control.label" :aria-label="control.progress || control.label" :disabled="control.disabled" :aria-expanded="control.expanded"
               :aria-busy="control.code === 'survey' ? !!control.progress : undefined" @click="useControl(control, $event)")
               font-awesome-icon(:icon="control.progress ? 'spinner' : control.icon" :spin="!!control.progress" aria-hidden="true")
-          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="visibleLocation?.node_id ?? null" :player-mark="playerMark || undefined" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
+          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="visibleLocation?.node_id ?? null" :player-mark="playerMark?.id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="cellPrice" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading || searching || updating" role="status" aria-label="Загрузка карты")

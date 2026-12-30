@@ -12,16 +12,16 @@ const prefix = 'world-rim-' + ++nextRim;
 const rim = shallowRef<ReturnType<typeof worldRim>>();
 const encounter = rimEncounter();
 const eyes = shallowRef<MapPoint>();
-let anchor: MapPoint | undefined;
-function hide() { anchor = eyes.value = undefined; }
-function draw(space: AtlasSpace, view: View, scale: number, panned: boolean) {
+function hide() { eyes.value = undefined; }
+function draw(space: AtlasSpace, view: View, scale: number, moved: boolean) {
   const edge = rim.value = worldRim(space, view, scale);
-  const show = encounter(edge?.remaining ?? Infinity, panned, Date.now());
-  if (!edge) { hide(); return; }
+  const show = encounter(edge?.clearance ?? -Infinity, moved);
+  if (!edge || edge.clearance < -8) { hide(); return; }
   if (show && !document.hidden && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-    anchor = edge.watchPoint;
+    // Keep the gaze in the same screen corner as the camera approaches the seam.
+    // The existing clip path masks it entirely outside the dark area.
+    eyes.value = { x: (edge.watchPoint.x - view.x) * scale, y: (edge.watchPoint.y - view.y) * scale };
   }
-  if (anchor) eyes.value = { x: (anchor.x - view.x) * scale, y: (anchor.y - view.y) * scale };
 }
 defineExpose({ draw });
 </script>

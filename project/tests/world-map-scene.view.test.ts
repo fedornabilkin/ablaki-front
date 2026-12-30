@@ -769,3 +769,31 @@ it('stops tools at the server deadline even when the map stays open or is zoomed
     expect(tool()).toBeUndefined();
   } finally { app.unmount(); }
 });
+
+it('marks the character only inside a normal visible caption, including a selected object', async () => {
+  const node = { ...camp, id: 1 };
+  const scene = buildMapScene([camp]);
+  const state = reactive({ scale: .12, selected: undefined as number | undefined, mark: camp.id as number | undefined });
+  const board = { node, map: { items: [camp] }, occupied: () => true, equipment: () => undefined };
+  const { root, app } = mountView(WorldMapScene, () => ({
+    overview: true, board: { ...board, locationId: camp.id, playerMark: state.mark },
+    markers: scene.markers, grid: scene.grid, view: { x: 0, y: 0, ...scene.area }, scale: state.scale, selected: state.selected,
+  }));
+  const pin = () => findView(root, n => n.props.class === 'player-location');
+  const label = () => findView(root, n => n.props.class?.includes('sprite-label'));
+  try {
+    expect(label()).toBeUndefined();
+    expect(findView(root, n => n.props.class === 'player-point' || n.props.class === 'here')).toBeUndefined();
+    state.selected = camp.id; await flushView();
+    expect(pin()?.parent).toBe(label());
+    expect(pin()?.props.color).toBe('#ff8a14');
+    state.selected = undefined; await flushView();
+    expect(pin()).toBeUndefined();
+    state.scale = .6; await flushView();
+    expect(pin()).toBeDefined();
+    const classes = label()!.props.class;
+    state.mark = undefined; await flushView();
+    expect(pin()).toBeUndefined();
+    expect(label()!.props.class).toBe(classes);
+  } finally { app.unmount(); }
+});

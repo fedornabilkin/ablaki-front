@@ -27,7 +27,7 @@ function cancelRange() {
 const pane = ref<HTMLElement>();
 const plane = ref<HTMLElement>();
 const rim = ref<InstanceType<typeof WorldRim>>();
-let panned = false;
+let cameraMoved = false;
 let view: View = { width: 0, height: 0, x: 0, y: 0 };
 const minZoom = computed(() => props.space?.minZoom ?? .5);
 const maxZoom = computed(() => props.space?.maxZoom ?? 2.5);
@@ -72,8 +72,8 @@ function paint() {
   if (props.space) emit('viewport', { view, zoom, pivot: pivotPoint, track });
   emit('cameraChange');
   const scale = baseScale * zoom;
-  if (props.space) rim.value?.draw(props.space, view, scale, panned);
-  panned = false;
+  if (props.space) rim.value?.draw(props.space, view, scale, cameraMoved);
+  cameraMoved = false;
   layer.value = mapLayer(view, scale, dragging.value || wheelTimer !== undefined || animation !== undefined, layer.value);
   if (readoutTimer === undefined || (!pinch && wheelTimer === undefined)) showZoom();
   const { x, y } = layer.value.bounds;
@@ -95,7 +95,7 @@ function move(x: number, y: number) {
   redraw();
 }
 function dragTo(x: number, y: number) {
-  panned = true;
+  cameraMoved = true;
   track = true;
   pivotPoint = undefined;
   move(x, y);
@@ -188,6 +188,7 @@ function setZoom(value: number, point = { x: .5, y: .5 }, origin = { zoom, view,
   const direction = Math.sign(next - zoom);
   view = zoomView(props.area, origin.view, next / origin.zoom, origin.point, point, props.space?.limit);
   zoom = next;
+  if (direction) cameraMoved = true;
   track = true;
   pivotPoint = point;
   if (painting) paint();
