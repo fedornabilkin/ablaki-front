@@ -6,6 +6,7 @@ import { NButton } from 'naive-ui';
 import { faUserPlus } from '@fortawesome/free-solid-svg-icons';
 import { faTelegram } from '@fortawesome/free-brands-svg-icons';
 import { navigation, activeNavigation, activeMobileTab, playerTabs } from '@/config/navigation';
+import { telegramSettings } from '@/services/api/telegramChannel';
 import HeaderAccount from './HeaderAccount.vue';
 import DailyRewards from './DailyRewards.vue';
 import OnlineUsers from './OnlineUsers.vue';
@@ -47,7 +48,9 @@ function updateCompact() {
   else if (scrolled.value && window.scrollY < 24) scrolled.value = false;
 }
 watch([atlas, menuOpen], updateCompact, { flush: 'post' });
+const channelUrl = ref<string | null>(null);
 onMounted(() => {
+  void telegramSettings().then(settings => { channelUrl.value = settings.channel; }).catch(() => { channelUrl.value = null; });
   window.addEventListener('resize', updateCompact);
   updateCompact(); window.addEventListener('scroll', updateCompact, { passive: true });
   document.addEventListener('pointerdown', dismissOutside);
@@ -104,7 +107,7 @@ header.site-header(ref="header" :class="{ compact, atlas, 'world-section': world
       router-link.nav-item.nav-logout(v-if="user" to="/users/logout" aria-label="Выйти" title="Выйти")
         font-awesome-icon(icon="sign-out-alt" aria-hidden="true")
         span.nav-label Выйти
-    a.nav-item.telegram-channel(href="https://t.me/+L6PZEybLah8xYWQy" target="_blank" rel="noopener noreferrer" title="Канал Ablakin в Telegram" aria-label="Канал Ablakin в Telegram")
+    a.nav-item.telegram-channel(v-if="channelUrl" :href="channelUrl" target="_blank" rel="noopener noreferrer" title="Канал Ablakin в Telegram" aria-label="Канал Ablakin в Telegram")
       font-awesome-icon(:icon="faTelegram" aria-hidden="true")
 </template>
 <style scoped lang="scss">

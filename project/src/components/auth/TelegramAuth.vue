@@ -11,6 +11,8 @@ import AppPopover from '@/components/AppPopover.vue';
 import { completeTelegram, telegramConfig, telegramIdentity, unlinkTelegram, type TelegramPurpose, type BindingEvent } from '@/services/api/telegramAuth';
 import { useTelegramApproval } from '@/hooks/useTelegramApproval';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
+import ChannelRewardCard from './ChannelRewardCard.vue';
+import type { Channel } from '@/services/api/telegramChannel';
 import TelegramRewardCard from './TelegramRewardCard.vue';
 import { parseTelegramReward, type TelegramReward } from '@/services/api/telegramReward';
 
@@ -33,6 +35,7 @@ const unlinkBusy = ref(false);
 const unlinked = ref(false);
 const history = ref<BindingEvent[]>([]);
 const bindingEvents: Record<string, string> = { linked: 'Привязан', unlinked: 'Отвязан', legacy_binding: 'Восстановлена прежняя привязка', legacy_uncertain: 'Обнаружена прежняя привязка с неполной историей' };
+const channel = ref<Channel | null>(null);
 const reward = ref<TelegramReward | null>(null);
 const rewardCommand = useSimpleWorldCommand(computed(() => `${store.state.auth.user?.id ?? 0}.telegram-reward`), computed(() => store.state.auth.revision));
 const setupAbort = new AbortController();
@@ -55,7 +58,7 @@ const flow = useTelegramApproval(props.purpose,
 const { phase, request, error, username, clock } = flow;
 onMounted(async () => {
   try {
-    enabled.value = await telegramConfig(setupAbort.signal);
+    enabled.value = await telegramConfig();
     if (setupAbort.signal.aborted) return;
     if (props.purpose === 'link') {
       await refreshIdentity();
@@ -69,7 +72,7 @@ watch(() => store.state.auth.revision, () => {
   if (!['finishing', 'done'].includes(phase.value)) { flow.cancel(); show.value = false; }
   showUnlink.value = false; unlinkPassword.value = '';
   history.value = [];
-  reward.value = null;
+  reward.value = null; channel.value = null;
 });
 async function refreshIdentity() {
   const revision = store.state.auth.revision;
@@ -78,7 +81,7 @@ async function refreshIdentity() {
     if (setupAbort.signal.aborted || revision !== store.state.auth.revision) return;
     connected.value = identity?.connected === true; connectedName.value = identity?.username ?? null;
     history.value = identity.history ?? [];
-    reward.value = identity?.reward ?? null;
+    reward.value = identity?.reward ?? null; channel.value = identity?.channel ?? null;
   } catch { if (!setupAbort.signal.aborted && revision === store.state.auth.revision) setupError.value = 'Не удалось обновить состояние Telegram. Обновите страницу.'; }
 }
 async function claimReward() {
@@ -109,7 +112,7 @@ async function unlink() {
   try {
     await unlinkTelegram(unlinkPassword.value, setupAbort.signal);
     if (setupAbort.signal.aborted || revision !== store.state.auth.revision) return;
-    flow.cancel(); connected.value = false; connectedName.value = null;
+    channel.value = null; flow.cancel(); connected.value = false; connectedName.value = null;
     showUnlink.value = false; unlinked.value = true; emit('unlinked');
     await refreshIdentity();
   } catch (cause: any) {
@@ -141,6 +144,7 @@ async function unlink() {
   telegram-reward-card(v-if="purpose === 'link' && reward" :reward="reward" :busy="rewardCommand.busy.value" :disabled="!ready || (!connected && !enabled) || !!rewardCommand.pending.value" @link="open" @claim="claimReward")
   n-alert(v-if="purpose === 'link' && rewardCommand.error.value" type="warning") {{ rewardCommand.error.value }}
   n-button(v-if="purpose === 'link' && rewardCommand.pending.value" :loading="rewardCommand.busy.value" @click="claimReward") Проверить получение подарка
+  channel-reward-card(v-if="purpose === 'link' && channel" :key="[store.state.auth.revision, channel.version, channel.revision, channel.linked].join('-')" :campaign="channel" @refresh="refreshIdentity")
   app-dialog(:show="show" :title="purpose === 'link' ? 'Подключить Telegram' : 'Вход через Telegram'" icon="paper-plane" :closable="phase !== 'finishing'" :mask-closable="phase !== 'finishing'" :close-on-esc="phase !== 'finishing'" @update:show="close")
     .telegram-content
       .telegram-layout

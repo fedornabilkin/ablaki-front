@@ -11,6 +11,7 @@ import NotificationItem from '../src/components/user/NotificationItem.vue';
 import NotificationSettings from '../src/components/pages/user/NotificationSettings.vue';
 import * as inbox from '../src/services/api/notificationCenter';
 
+vi.mock('../src/services/api/telegramChannel', () => ({ telegramSettings: async () => ({ channel:'https://t.me/example_channel' }) }));
 const mocks = vi.hoisted(() => ({ authenticated: false, subscribe: vi.fn(), heartbeat: vi.fn(), count: vi.fn(), users: vi.fn(), claim: vi.fn(), available: null as any }));
 vi.mock('/ablakin-fire-logo.png', () => ({ default: '/ablakin-fire-logo.png' }));
 vi.mock('naive-ui', () => ({
@@ -132,7 +133,7 @@ it('opens the website-specific Telegram invite in a separate tab', async () => {
   await flushView();
   const channel = findView(view.root, node => node.tag === 'a' && node.props['aria-label'] === 'Канал Ablakin в Telegram');
   expect(channel?.props).toMatchObject({
-    href: 'https://t.me/+L6PZEybLah8xYWQy',
+    href: 'https://t.me/example_channel',
     target: '_blank',
     rel: 'noopener noreferrer',
   });
