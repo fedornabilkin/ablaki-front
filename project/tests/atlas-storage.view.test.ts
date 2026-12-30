@@ -14,7 +14,7 @@ const toasts = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi
 vi.mock('../src/hooks/useToasts', () => ({ useToasts: () => toasts }));
 const api = vi.hoisted(() => ({ list: vi.fn(), load: vi.fn(), preview: vi.fn() }));
 vi.mock('../src/services/api/worldStorage', () => ({
-  loadReachableStores: api.list, loadStorageContents: api.load, previewTransfer: api.preview,
+  loadReachableStores: async (...args: unknown[]) => ({ headers: await api.list(...args) }), loadStorageContents: api.load, previewTransfer: api.preview,
 }));
 vi.mock('../src/services/api/world', () => ({ worldError: () => 'Нет доступа' }));
 vi.mock('../src/components/pages/world/AtlasObjectDialog.vue', () => ({
@@ -217,8 +217,7 @@ it('keeps the panel and trigger while dropping stale rows and a late warehouse r
     const columns = () => findView(t.root, n => n.props.class === 'columns');
     const shell = columns();
     let finish!: (view: StorageView) => void;
-    api.load.mockImplementationOnce(async () => view(pack, [log]))
-      .mockImplementationOnce(() => new Promise(done => { finish = done; }));
+    api.load.mockImplementationOnce(() => new Promise(done => { finish = done; }));
     tab.props.onClick(); await flushView();
     expect(columns()).toBe(shell);
     expect(tab.props['aria-pressed']).toBe(true);
@@ -273,5 +272,58 @@ it('announces a failed transfer without a success toast or a stale inline result
     expect(toasts.success).not.toHaveBeenCalled();
     expect(t.command.error.value).toBe('');
     expect(t.storage.sending.value).toBe(false);
+  } finally { t.app.unmount(); }
+});
+
+it('checks reachability on each selection but keeps an unchanged backpack, even on a rapid return', async () => {
+  const other = header(7, 'stockpile', 11);
+  api.list.mockResolvedValue([pack, stock, other]);
+  const t = await open();
+  try {
+    const bag = t.storage.pair.value?.pack;
+    api.load.mockImplementation(async id => view(id === 7 ? other : stock));
+    t.storage.choose(other.id); await flushView();
+    expect(t.storage.pair.value?.pack).toBe(bag);
+    expect(t.storage.pair.value?.store.storage.id).toBe(other.id);
+    t.storage.choose(stock.id); t.storage.choose(other.id); t.storage.choose(stock.id); await flushView();
+    expect(api.list).toHaveBeenCalledTimes(3);
+    expect(api.load.mock.calls.map(args => args[0])).toEqual([8, 5, 7, 5]);
+    expect(t.storage.pair.value?.pack).toBe(bag);
+  } finally { t.app.unmount(); }
+});
+
+it.each([{ revision: 4 }, { capacity: 7 }, { id: 9 }])('discards a changed backpack on switch %o', async change => {
+  const other = header(7, 'stockpile', 11), changed = { ...pack, ...change };
+  api.list.mockResolvedValue([pack, stock, other]);
+  const t = await open();
+  try {
+    api.list.mockResolvedValue([changed, stock, other]);
+    api.load.mockImplementation(async id => view(id === 7 ? other : changed));
+    t.storage.choose(other.id); await flushView();
+    expect(t.storage.pair.value?.pack.storage).toEqual(changed);
+    expect(t.by('Бревно,')).toBeUndefined();
+    expect(api.load).toHaveBeenCalledTimes(4);
+  } finally { t.app.unmount(); }
+});
+
+it('invalidates stale previews and reads both sides after an external inventory change', async () => {
+  const t = await open();
+  try {
+    let done!: (value: unknown) => void;
+    api.preview.mockImplementationOnce(() => new Promise(resolve => { done = resolve; }));
+    t.send();
+    t.storage.invalidate();
+    done(quote); await flushView();
+    expect(t.command.submit).not.toHaveBeenCalled();
+    expect(api.load).toHaveBeenCalledTimes(4);
+    const previous = t.storage.pair.value?.pack;
+    t.storage.invalidate();
+    await flushView();
+    expect(t.storage.pair.value?.pack).not.toBe(previous);
+    expect(t.storage.open.value).toBe(true);
+    t.storage.close();
+    t.storage.invalidate();
+    await flushView();
+    expect(api.load).toHaveBeenCalledTimes(6);
   } finally { t.app.unmount(); }
 });
