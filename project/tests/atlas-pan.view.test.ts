@@ -531,3 +531,26 @@ it('does not reuse the previous player’s map selection on session or account c
     expect(takeBudgetReturn(router, 3, saved.address, 7, 8)).toBeUndefined();
   }
 });
+
+it('attaches one caption to the controls with progress and attention only for the active selection', async () => {
+  const build = { ...shop, details: { ...shop.details, work_progress: 47 } } as WorldNode;
+  const page = screen(home, [build]);
+  page.map!.attention = [{ id: build.id, own: ['repair'], below: false }];
+  const { root, app, board } = await mount(true, true, new Map([[home.id, page]]));
+  try {
+    board().selectMarker(build);
+    await flushView();
+    const dock = findView(root, n => n.props.class === 'dock')!;
+    const name = findView(dock, n => n.props.class === 'dock-caption')!;
+    expect(name.parent).toBe(dock);
+    expect(name.props.title).toBe(build.label);
+    expect(viewText(name)).toContain(build.label);
+    expect(findView(name, n => n.props.class === 'attention')?.props.title).toBe('Нужен ремонт');
+    expect(findView(name, n => n.props.role === 'progressbar')?.props['aria-valuenow']).toBe(47);
+    expect(findView(dock, n => n.props.class === 'dock-actions')?.parent).toBe(dock);
+    board().choose({ x: 1, y: 0 });
+    await flushView();
+    expect(findView(root, n => n.props.class === 'dock-caption')).toBeUndefined();
+    expect(findView(root, n => n.props['aria-label'] === 'Снять выбор')).toBeDefined();
+  } finally { app.unmount(); }
+});

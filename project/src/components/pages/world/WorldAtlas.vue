@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/entities/world/atlasBudgetReturn';
 import { describeAttention } from '@/entities/world/mapSignals';
-import { civicCell, civicPlace, service } from '@/entities/world/civicArt';
+import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
 import { useAtlasStorage } from '@/hooks/useAtlasStorage';
 import { faWarehouse, faArrowLeft, faArrowRight, faBagShopping, faRightLeft } from '@fortawesome/free-solid-svg-icons';
 import { canViewBudget, nodeFeatures } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
-import { atlasWorkKey, type WorkSignal } from './atlasWork';
+import { dockPosition } from './atlasDock';
+import { atlasWorkKey, displayedProgress, type WorkSignal } from './atlasWork';
 import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
 import { ExteriorAddresses, publicAtlasQuery } from '@/entities/world/publicAtlasQuery';
 import { useRoute, useRouter } from 'vue-router';
@@ -23,8 +24,8 @@ import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
 import { cellCapabilities, cellControls, type CellControl, type Palette } from '@/entities/world/atlasCellControls';
 import { deposit, landNames, unknownNames } from '@/entities/world/landscape';
-import { buildingStage } from '@/entities/world/mapArt';
-import { objectKind, sceneIcon } from '@/entities/world/mapScene';
+import { buildingStage, objectArt } from '@/entities/world/mapArt';
+import { objectKind, sceneIcon, rowHeight } from '@/entities/world/mapScene';
 import { nodeLabels, type WorldNode } from '@/entities/world/types';
 import WorldMapBoard from './WorldMapBoard.vue';
 import AtlasPlacement from './AtlasPlacement.vue';
@@ -511,24 +512,71 @@ function address(id: number, camera?: string) {
   return { path: '/world/atlas/' + id, query, hash: route.hash };
 }
 const dock = ref<HTMLElement>();
-// Follow the same projected cell as the diamond, including fractional zoom.
-// The top row can lack headroom. There the controls go below the cell.
+// Attach to the anchor of the actual sprite even when a different part of
+// the building's footprint was tapped. Keep the selected plot unchanged.
+const dockLabel = computed(() => {
+  const tile = pickedTile.value, point = selection.value[0];
+  if (spectator || !tile || !point) return;
+  const target = isCentre.value ? tile.node : selected.value;
+  if (target) {
+    const anchor = isCentre.value ? point : scenePoint(tile, target.coordinates);
+    const small = !isCentre.value && campsite(tile.node) && !target.details.exterior;
+    const tall = isCentre.value || (tile.node.type === 'PLOT' && objectKind(tile.node) === 'camp' && tile.map.items.length <= 5);
+    const factor = small ? .52 : 1;
+    const sprite = objectArt(target);
+    const count = hits(anchor).filter(n => same(n.coordinates, anchor)).length;
+    return { anchor, text: target.label + (count > 1 ? ' ×' + count : ''),
+      rise: sprite ? (tall ? 111 : 89) * factor : 39, base: sprite ? 43 * factor : 25,
+      player: target.id === playerMark.value?.id, progress: displayedProgress(target, workSignal.value) };
+  }
+  if (item.value) {
+    const sprite = furnishing(item.value);
+    return { anchor: point, text: item.value.name || 'Предмет', rise: sprite ? 83 : 14, base: sprite ? 37 : 14 };
+  }
+  if (civicSelected.value) {
+    const place = civicPlace(tile);
+    const prop = place && civicCell(place, point)?.decor;
+    const size = prop?.size ?? 100;
+    return { anchor: point, text: service[civicSelected.value].title, rise: size * .7, base: size * .3 };
+  }
+});
+let clip: { top: number; bottom: number } | undefined;
+watch(dock, (element, _, cleanup) => {
+  const area = mapArea.value;
+  if (!element || !area?.getBoundingClientRect || typeof window === 'undefined') return;
+  const header = document.querySelector('.site-header'), bar = document.querySelector('.mobile-nav');
+  function measure() {
+    const rect = area!.getBoundingClientRect();
+    const top = header?.getBoundingClientRect().bottom ?? 0;
+    const bottom = bar?.getBoundingClientRect().top || window.innerHeight;
+    clip = { top: Math.max(0, top - rect.top), bottom: Math.min(rect.height, bottom - rect.top) };
+    positionDock();
+  }
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+  for (const item of [area, element, header, bar]) if (item) observer?.observe(item);
+  window.addEventListener('scroll', measure, { passive: true });
+  measure();
+  cleanup(() => {
+    clip = undefined;
+    observer?.disconnect();
+    window.removeEventListener('scroll', measure);
+  });
+}, { flush: 'post' });
 function positionDock() {
-  const el = dock.value, point = selection.value[0];
+  const el = dock.value, label = dockLabel.value, point = label?.anchor ?? selection.value[0];
   if (!el || !point) return;
   const p = board.value?.controlPoint?.(point);
   if (!p) return;
-  const half = el.offsetWidth / 2, h = el.offsetHeight;
-  const x = Math.max(4 + half, Math.min(p.width - 4 - half, p.x));
-  const gap = Math.min(68, p.half) + 6;
-  const above = p.y - gap - h - (selected.value || isCentre.value || civicSelected.value ? 28 : 0);
-  const ceiling = x - half < 102 || x + half > p.width - 56 ? 44 : 4;
-  const floor = p.height - h - (x + half > p.width - 151 ? 54 : 6);
-  const y = Math.max(ceiling, Math.min(floor, above >= ceiling ? above : p.y + gap));
-  el.style.visibility = p.x < 0 || p.x > p.width || p.y < 0 || p.y > p.height ? 'hidden' : 'visible';
-  el.style.transform = 'translate3d(' + Math.round(x - half) + 'px,' + Math.round(y) + 'px,0)';
+  const box = { width: el.offsetWidth, height: el.offsetHeight };
+  const pad = Math.min(68, rowHeight * p.scale);
+  const pos = dockPosition(p, box, label ? label.rise * p.scale : pad, label ? label.base * p.scale : pad, clip);
+  el.dataset.side = pos.below ? 'below' : 'above';
+  el.style.visibility = pos.visible ? 'visible' : 'hidden';
+  el.toggleAttribute('data-level-right', pos.visible && pos.levelRight);
+  el.toggleAttribute('data-zoom-left', pos.visible && pos.zoomLeft);
+  el.style.transform = 'translate3d(' + Math.round(pos.x) + 'px,' + Math.round(pos.y) + 'px,0)';
 }
-watch([board, dock, () => selection.value[0], () => controls.value.length, selected, civicSelected, marketNode], positionDock, { flush: 'post' });
+watch([board, dock, () => selection.value[0], () => controls.value.length, dockLabel, marketNode], positionDock, { flush: 'post' });
 function rememberCamera() {
   positionDock();
   clearTimeout(pendingAddress);
@@ -883,23 +931,29 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           .dock(v-if="!spectator && cell" ref="dock" role="group" aria-label="Действия на карте"
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
-            button(v-if="marketNode" type="button" title="Открыть рынок" aria-label="Открыть рынок" aria-haspopup="dialog"
-              :disabled="loading || locked" @click="closeTools(); marketOpen = true")
-              font-awesome-icon(icon="store" aria-hidden="true")
-            template(v-if="warehouse")
-              button.bulk(type="button" title="Забрать всё в рюкзак" aria-label="Забрать всё в рюкзак" :disabled="movingDisabled" @click="storage.transfer(false)")
-                font-awesome-icon(:icon="faBagShopping" aria-hidden="true")
-                font-awesome-icon(:icon="faArrowLeft" aria-hidden="true")
-              button.bulk(type="button" title="Выгрузить всё на склад" aria-label="Выгрузить всё на склад" :disabled="movingDisabled" @click="storage.transfer(true)")
-                font-awesome-icon(:icon="faArrowRight" aria-hidden="true")
-                font-awesome-icon(:icon="faWarehouse" aria-hidden="true")
-              button(type="button" title="Перенести предметы" aria-label="Перенести предметы" aria-haspopup="dialog" :disabled="storage.locked.value" @click="storage.show(warehouse.id)")
-                font-awesome-icon(:icon="faRightLeft" aria-hidden="true")
-            button(v-for="control in controls" :key="control.code" type="button" :class="{ 'clear-cell': control.code === 'clear' }"
-              :title="control.label" :aria-label="control.progress || control.label" :disabled="control.disabled" :aria-expanded="control.expanded"
-              :aria-busy="control.code === 'survey' ? !!control.progress : undefined" @click="useControl(control, $event)")
-              font-awesome-icon(:icon="control.progress ? 'spinner' : control.icon" :spin="!!control.progress" aria-hidden="true")
-          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="visibleLocation?.node_id ?? null" :player-mark="playerMark?.id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
+            .dock-actions
+              button(v-if="marketNode" type="button" title="Открыть рынок" aria-label="Открыть рынок" aria-haspopup="dialog"
+                :disabled="loading || locked" @click="closeTools(); marketOpen = true")
+                font-awesome-icon(icon="store" aria-hidden="true")
+              template(v-if="warehouse")
+                button.bulk(type="button" title="Забрать всё в рюкзак" aria-label="Забрать всё в рюкзак" :disabled="movingDisabled" @click="storage.transfer(false)")
+                  font-awesome-icon(:icon="faBagShopping" aria-hidden="true")
+                  font-awesome-icon(:icon="faArrowLeft" aria-hidden="true")
+                button.bulk(type="button" title="Выгрузить всё на склад" aria-label="Выгрузить всё на склад" :disabled="movingDisabled" @click="storage.transfer(true)")
+                  font-awesome-icon(:icon="faArrowRight" aria-hidden="true")
+                  font-awesome-icon(:icon="faWarehouse" aria-hidden="true")
+                button(type="button" title="Перенести предметы" aria-label="Перенести предметы" aria-haspopup="dialog" :disabled="storage.locked.value" @click="storage.show(warehouse.id)")
+                  font-awesome-icon(:icon="faRightLeft" aria-hidden="true")
+              button(v-for="control in controls" :key="control.code" type="button" :class="{ 'clear-cell': control.code === 'clear' }"
+                :title="control.label" :aria-label="control.progress || control.label" :disabled="control.disabled" :aria-expanded="control.expanded"
+                :aria-busy="control.code === 'survey' ? !!control.progress : undefined" @click="useControl(control, $event)")
+                font-awesome-icon(:icon="control.progress ? 'spinner' : control.icon" :spin="!!control.progress" aria-hidden="true")
+            .dock-caption(v-if="dockLabel" :title="dockLabel.text")
+              font-awesome-icon.player-location(v-if="dockLabel.player" :icon="faLocationDot" color="#ff8a14" aria-label="Вы здесь")
+              span {{ dockLabel.text }}
+              b.attention(v-if="attention" :title="attention" :aria-label="attention") !
+              .work-bar(v-if="dockLabel.progress !== undefined" role="progressbar" :aria-valuenow="dockLabel.progress" aria-label="Готовность" :style="{ '--done': dockLabel.progress + '%' }")
+          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :docked="!!dockLabel" :location-id="visibleLocation?.node_id ?? null" :player-mark="playerMark?.id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="cellPrice" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading || searching || updating" role="status" aria-label="Загрузка карты")
@@ -1044,14 +1098,24 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(19rem,31%); gap: 1rem; align-items: start; }
 .canvas, .card, .chronicle, .objects, .drawer { min-width: 0; background: var(--bg-surface); border: 1px solid #ffffff26; border-radius: .75rem; }
 .canvas, .viewport, aside { position: relative; }
-.dock { position: absolute; left: 0; top: 0; z-index: 2; display: flex; gap: 3px; padding: 3px; background: #080909cf; border-radius: 10px; visibility: hidden; }
-.dock button { width: 44px; min-height: 44px; padding: 0; justify-content: center; background: #101214ed; color: #ffac45; border: 1px solid #ffffff52; box-shadow: 0 1px 6px #0006; touch-action: manipulation; }
+.dock { position: absolute; left: 0; top: 0; z-index: 2; display: flex; flex-direction: column; max-width: calc(100% - 8px); background: #080909f5; border-radius: 10px; visibility: hidden; box-shadow: 0 2px 7px #0006; }
+.dock[data-side="below"] { flex-direction: column-reverse; }
+.dock-actions { display: flex; padding: 3px; gap: 3px; }
+.dock:has(.dock-caption) { min-width: 7.5rem; box-shadow: inset 0 0 0 1px var(--primary), 0 2px 7px #0006; }
+.dock-caption { display: flex; justify-content: center; align-items: center; gap: 4px; position: relative; min-height: 24px; padding: 3px 7px; color: white; font: 600 12px/1.2 Inter, system-ui, sans-serif; }
+.dock-caption span { max-width: 9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock-caption .attention { background: #ffae37; color: #1c1102; border-radius: 50%; width: 14px; text-align: center; }
+.dock-caption:has(.work-bar) { padding-bottom: 8px; }
+.dock-caption .work-bar { position: absolute; inset: auto 8px 4px; height: 3px; border-radius: 2px; background: linear-gradient(to right, #ff9016 var(--done), #49433a var(--done)); }
+.dock button { flex: 1 0 44px; min-width: 44px; min-height: 44px; padding: 0; justify-content: center; background: #101214ed; color: #ffac45; border: 1px solid #ffffff52; box-shadow: 0 1px 6px #0006; touch-action: manipulation; }
 .card .alert-note { color: #ffc574; }
 .dock .bulk { gap:3px; font-size:.94rem; }
 .dock .bulk .fa-arrow-left, .dock .bulk .fa-arrow-right { font-size:.7rem; }
 .dock .clear-cell { color: white; }
 .dock button[aria-expanded=true] { color: #15110c; background: var(--primary); }
 .dock button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+.viewport:has(.dock[data-level-right]) .level { left: auto; right: 3.25rem; }
+.viewport:has(.dock[data-zoom-left]) :deep(.map-tools) { right: auto; left: 4px; }
 .level .short { display: none; }
 @media(max-width: 640px) { .level .long { display:none; } .level .short { display:inline; } }
 @media(prefers-reduced-motion: reduce) { .camp :deep(.fa-spin) { animation: none; } }
@@ -1119,7 +1183,12 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
   .trail { gap: .2rem; }
   .trail button { font-size: .72rem; gap: .15rem; }
 }
-@media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
+@media (max-height: 31rem) {
+  .canvas :deep(.pan-map) {
+    height: 70svh;
+    max-height: calc(100dvh - var(--site-header-height, 4rem) - var(--bottom-bar, 0px) - 5.75rem);
+  }
+}
 .worksite { display: grid; gap: .6rem; min-width: 0; }
 @media (max-width: 640px) { .back-to-map span, .atlas-action span { display:none; } }
 /* The breadcrumbs scroll away. Keep the board below the measured header
@@ -1132,6 +1201,6 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
   max-height: calc(100dvh - var(--site-header-height, 4rem) - var(--bottom-bar, 0px) - 5.75rem);
 }
 @media (max-width: 63.99rem) {
-  .home-atlas { --bottom-bar: var(--mobile-nav-height); }
+  .camp { --bottom-bar: var(--mobile-nav-height); }
 }
 </style>
