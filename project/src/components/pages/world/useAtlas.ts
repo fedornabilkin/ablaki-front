@@ -15,9 +15,10 @@ export function accessRevoked(page: WorldScreen) {
   return page.capabilities?.world_read === false || (!!page.navigation && !accessible(page.navigation.node));
 }
 
-const pool = () => atlasScreens(id => loadWorldScreen(id, false, true));
+const playerScreen = (id: number) => loadWorldScreen(id, false, true);
 
-export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
+export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen = playerScreen, preloadDetails = true) {
+  const pool = () => atlasScreens(fetchScreen);
   let screens = pool();
   const local = shallowRef<AtlasTile[]>([]);
   const gap = ref(false);
@@ -55,7 +56,7 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
 
   function prepare(id?: number, immediate = false) {
     clearTimeout(intent);
-    if (!id || camera.cached(id)) return;
+    if (!preloadDetails || !id || camera.cached(id)) return;
     if (immediate) { screens.preload(id); return; }
     intent = setTimeout(() => screens.preload(id), 85);
   }
@@ -101,11 +102,12 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
     if (container?.map?.node_id !== tile.node.parent_id) warmParent(tile);
     else extend();
     // In continuous space only user intent (hover, selection or zoom) warms an interior.
-    if (camera.space.value) return;
+    if (!preloadDetails || camera.space.value) return;
     const child = zoomTarget(tile.node, tile.map, 1.8, 1, { x: 0, y: 0 });
     if (child && !camera.cached(child)) screens.preload(child);
   }, { flush: 'post' });
-  function show(tile: AtlasTile) {
+  function show(tile: AtlasTile, seed = false) {
+    if (seed) screens.seed(tile.page);
     generation++;
     clearTimeout(intent);
     screens.discardQueue();
@@ -150,7 +152,7 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
     screens.invalidate(tile.node.id);
     for (const id of changed) screens.invalidate(id);
     try {
-      const page = await loadWorldScreen(tile.node.id, false, true);
+      const page = await fetchScreen(tile.node.id);
       if (turn !== generation) return;
       if (accessRevoked(page)) { denied(); return; }
       const fresh = atlasTile(page);

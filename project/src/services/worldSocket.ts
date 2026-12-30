@@ -6,6 +6,7 @@ type Subscription = {
   down: (revoked: boolean) => void;
 };
 const subscriptions = new Map<number, Subscription>();
+let publicChronicle = false;
 let token = '', socket: WebSocket | null = null, ready = false, sequence = 0, failures = 0;
 let retry: ReturnType<typeof setTimeout> | undefined, pulseTimer: ReturnType<typeof setInterval> | undefined;
 let lastActivity = 0, lastPulse = 0, lastVisit = 0;
@@ -22,6 +23,9 @@ function send(frame: object) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
 }
 function subscribe(key: number, entry: Subscription) {
+  // A previous gateway can serve other channels but has no safe public
+  // projection. The chronicle already has a bounded HTTP fallback.
+  if (entry.channel === 'chronicle' && !publicChronicle) return;
   send({ op: 'sub', key, channel: entry.channel, ...entry.params() });
 }
 function connect() {
@@ -43,11 +47,12 @@ function connect() {
       const m = JSON.parse(event.data);
       if (m.ready === true && !ready) {
         clearTimeout(deadline); ready = true; failures = 0; lastPulse = 0;
+        publicChronicle = m.public_chronicle === 2;
         for (const [key, entry] of subscriptions) subscribe(key, entry);
         pulse();
       } else {
         const entry = subscriptions.get(m.key);
-        if (!entry) return;
+        if (!entry || (entry.channel === 'chronicle' && !publicChronicle)) return;
         if (m.revoked) { subscriptions.delete(m.key); entry.down(true); }
         else entry.receive(m.data);
       }
@@ -88,6 +93,6 @@ export function subscribeSocket(channel: Channel, params: Subscription['params']
   if (ready) subscribe(key, entry); else if (!socket && !retry) connect();
   return () => {
     if (!subscriptions.delete(key)) return;
-    if (ready) send({ op: 'unsub', key });
+    if (ready && (channel !== 'chronicle' || publicChronicle)) send({ op: 'unsub', key });
   };
 }

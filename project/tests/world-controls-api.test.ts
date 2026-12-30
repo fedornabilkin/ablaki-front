@@ -90,6 +90,8 @@ it('multiplexes tab subscriptions, resumes the cursor and lets a hidden tab laps
     const inbox = vi.fn(), lost = vi.fn();
     subscribeSocket('object', () => ({ node: 83, after }), value => { after = Number(value); }, lost);
     subscribeSocket('inbox', () => ({}), inbox, lost);
+    const stories = vi.fn();
+    subscribeSocket('chronicle', () => ({ after: 10 }), stories, lost);
     const [first] = Socket.instances;
     first.onopen?.(); first.receive({ ready: true });
     expect(Socket.instances).toHaveLength(1);
@@ -105,7 +107,11 @@ it('multiplexes tab subscriptions, resumes the cursor and lets a hidden tab laps
     expect(first.frames.filter(f => f.op === 'pulse')).toHaveLength(pulses);
     vi.stubEnv('VITE_WORLD_SOCKET_ORIGIN', 'http://stage.example:3180/');
     first.close(); await vi.advanceTimersByTimeAsync(2100);
-    const second = Socket.instances[1]; second.onopen?.(); second.receive({ ready: true });
+    const second = Socket.instances[1]; second.onopen?.(); second.receive({ ready: true, public_chronicle: 2 });
+    const publicSub = second.frames.find(f => f.channel === 'chronicle');
+    expect(publicSub.after).toBe(10);
+    second.receive({ key: publicSub.key, data: 'verified' });
+    expect(stories).toHaveBeenCalledExactlyOnceWith('verified');
     expect(second.url.href).toBe('ws://stage.example:3180/world-socket');
     expect(second.frames.find(f => f.channel === 'object').after).toBe(12);
     setSocketSession('other-fixture');
