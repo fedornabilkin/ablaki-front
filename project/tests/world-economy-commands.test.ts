@@ -174,3 +174,59 @@ describe('new economy command recovery', () => {
     expect(() => parseEconomyStorage({ ...value, options: [{ ...value.options[0], capacity_after: 29 }] })).toThrow();
   });
 });
+
+describe('independent recovery in the atlas', () => {
+  const quote = { quote_id: 'b'.repeat(32), expected_revisions: { 'storage:9': 1 }, terms: {}, expires_at: 10, server_time: 1 };
+  const transfer = { mode: 'stack', inventory_id: 22, source_storage_id: 9, destination_storage_id: 7 };
+  const open = (group: 'budget' | 'actions', owner = 11) =>
+    scope(() => useWorldCommand(ref(1), ref(owner), vi.fn(), group));
+  const receipt = () => calls.quoted.mockImplementationOnce((_path, body) =>
+    Promise.resolve({ request_key: body.request_key, changed_node_ids: [] }));
+
+  it.each([true, false])('restores both snapshots and clears only its own receipt, budget first = %s', async first => {
+    const pay = open('budget'), move = open('actions');
+    const tasks = [
+      () => pay.submitTransfer(5, { amount: '1.0000', purpose: 'Взнос' }),
+      () => move.submit('/storage/transfer', transfer, quote),
+    ];
+    calls.quoted.mockRejectedValueOnce(new Error('lost')).mockRejectedValueOnce(new Error('lost'));
+    for (const task of first ? tasks : tasks.reverse()) await task();
+    const original = pay.pending.value;
+    expect(original?.path).toBe('/nodes/5/invest');
+    expect(move.pending.value?.path).toBe('/storage/transfer');
+    const other = open('budget', 12);
+    expect(other.pending.value).toBeNull();
+    const restored = open('budget'), storage = open('actions');
+    expect(restored.pending.value).toEqual(original);
+    expect(storage.pending.value).toEqual(move.pending.value);
+    expect(calls.quoted).toHaveBeenCalledTimes(2);
+    receipt();
+    await storage.retry();
+    expect(open('actions').pending.value).toBeNull();
+    expect(open('budget').pending.value).toEqual(original);
+    calls.quoted.mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } });
+    await restored.retry();
+    expect(open('budget').pending.value).toEqual(original);
+    await restored.submitTransfer(5, { amount: '2.0000', purpose: 'Взнос' });
+    expect(calls.quoted).toHaveBeenCalledTimes(4);
+    receipt();
+    await open('budget').retry();
+    expect(calls.quoted.mock.calls[4]).toEqual(calls.quoted.mock.calls[first ? 0 : 1]);
+    expect(open('budget').pending.value).toBeNull();
+    expect(open('actions').pending.value).toBeNull();
+  });
+
+  it('recognizes a pre-upgrade payment, including in a different already open view', async () => {
+    const mounted = open('budget');
+    const old = { path: '/nodes/4/invest', body: { amount: '5.0000', purpose: 'Казна', request_key: 'p'.repeat(32) } };
+    sessionStorage.setItem('ablaki.world.pending.11', JSON.stringify(old));
+    await mounted.submitTransfer(4, { amount: '6.0000', purpose: 'Казна' });
+    expect(calls.quoted).not.toHaveBeenCalled();
+    expect(mounted.pending.value).toEqual(old);
+    expect(open('actions').pending.value).toBeNull();
+    receipt();
+    await open('actions').submit('/storage/transfer', transfer, quote);
+    expect(calls.quoted).toHaveBeenCalledOnce();
+    expect(open('budget').pending.value).toEqual(old);
+  });
+});

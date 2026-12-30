@@ -14,7 +14,7 @@ const session = computed(() => Number(auth.state.auth.revision)), owner = comput
 const state = shallowRef<Awaited<ReturnType<typeof loadRecovery>> | null>(null), calculation = shallowRef<Awaited<ReturnType<typeof previewRecovery>> | null>(null);
 const loading = ref(false), previewing = ref(false), error = ref(''), notice = ref('');
 let generation = 0, previewGeneration = 0, disposed = false;
-const command = useWorldCommand(session, owner, () => { notice.value = 'Действие выполнено. Список обновлён.'; void load(); });
+const command = useWorldCommand(session, owner, () => { notice.value = 'Действие выполнено. Список обновлён.'; void load(); }, 'actions');
 const { busy, pending, error: commandError } = command;
 async function load() {
   const current = ++generation; previewGeneration++; state.value = null; calculation.value = null; previewing.value = false; loading.value = true; error.value = '';

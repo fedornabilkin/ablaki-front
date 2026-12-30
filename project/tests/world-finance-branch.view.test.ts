@@ -211,3 +211,15 @@ it('keeps pages and filters local to the budget without replacing the atlas URL'
     expect(route.query).toEqual({ camera: '2,3,1', utm_source: 'game', finance_q: 'outside' });
   } finally { scope.stop(); }
 });
+
+it('does not resend an unconfirmed investment after the server revoked that action', async () => {
+  const command = { busy: ref(false), pending: ref({ path: '/nodes/1/invest' }), retry: vi.fn() };
+  api.economy.mockResolvedValueOnce({ ...atlasAccount('3.0000'), can_invest: false });
+  const { root, app } = mountView(WorldEconomyPanel, () => ({ atlas: true, writable: true, session: 1, nodeId: 1, command, revision: 1 }));
+  try {
+    await flushView();
+    expect(viewText(root)).toContain('Результат операции пока неизвестен');
+    expect(viewText(root)).not.toContain('Проверить результат');
+    expect(command.retry).not.toHaveBeenCalled();
+  } finally { app.unmount(); }
+});

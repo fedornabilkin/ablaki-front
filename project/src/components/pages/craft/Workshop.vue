@@ -31,7 +31,7 @@ const homeCraftHref = useCampsiteCraft(session);
 const craft = useClassicCraft(session, () => store.dispatch('auth/fetchData'), computed(() => Number(store.getters['auth/user']?.id)));
 const {state, busy, loading, error, notice, pending} = craft;
 const slotRevision = ref(0);
-const slotCommand = useWorldCommand(session, computed(() => Number(store.getters['auth/user']?.id)), () => { slotRevision.value++; void craft.refresh(); void store.dispatch('auth/fetchData').catch(() => undefined); });
+const slotCommand = useWorldCommand(session, computed(() => Number(store.getters['auth/user']?.id)), () => { slotRevision.value++; void craft.refresh(); void store.dispatch('auth/fetchData').catch(() => undefined); }, 'actions');
 const route = useRoute(), router = useRouter();
 const nodeId = computed(() => workspaceNode(route.query.node));
 const craftHref = computed(() => nodeId.value ? `/world/workspace/${nodeId.value}` : homeCraftHref.value);

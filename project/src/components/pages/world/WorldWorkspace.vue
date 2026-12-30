@@ -52,7 +52,7 @@ function completed(result: WorldCommandResult) {
   if (!props.command) { void auth.dispatch('auth/fetchData'); emit('changed'); }
 }
 // Embedded crafting shares the map's pending request and retry state.
-const command = props.command ?? useWorldCommand(session, owner, completed);
+const command = props.command ?? useWorldCommand(session, owner, completed, 'actions');
 const { busy, pending, error: commandError } = command;
 const blocked = computed(() => !props.active || busy.value || !!pending.value || loading.value || calculating.value || waitingForPreview.value || !state.value?.writable || (state.value?.quota && (quantity.value ?? 0) > state.value.quota.remaining));
 const displayedTerms = computed(() => calculation.value && calculation.value.input.recipe_id === recipe.value
