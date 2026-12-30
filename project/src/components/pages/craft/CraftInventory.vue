@@ -258,8 +258,8 @@ watch([filter, category], () => {
 .bag-capacity progress { width:100%; height:.55rem; accent-color:var(--ink); }
 .bag-controls { display:flex; gap:.35rem; align-items:center; margin:.45rem 0 .55rem; min-width:0; }
 .quick-groups { display:flex; flex:1; min-width:0; gap:.3rem; overflow-x:auto; scrollbar-width:thin; overscroll-behavior-inline:contain; }
-.quick-groups .demo-tool { display:flex; flex:none; align-items:center; justify-content:center; padding:.25rem; gap:.35rem; --art-size:2rem; }
-.quick-groups span { font-size:.78rem; padding-right:.35rem; white-space:nowrap; }
+.quick-groups .demo-tool { display:grid; grid-template-columns:var(--art-size); grid-auto-flow:column; grid-auto-columns:max-content; flex:none; align-items:center; justify-content:center; padding:.25rem; gap:.35rem; --art-size:2rem; }
+.quick-groups span:not(.item-art) { font-size:.78rem; padding-right:.35rem; white-space:nowrap; }
 .buy-slots { margin-left:auto; color:var(--ink); }
 @media(max-width:44rem) {
   .quick-groups button > span:not(.item-art) { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
