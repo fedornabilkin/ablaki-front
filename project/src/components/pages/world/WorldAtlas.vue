@@ -40,6 +40,9 @@ const AtlasForum = defineAsyncComponent(() => import('./AtlasForum.vue'));
 const AtlasCellActions = defineAsyncComponent(() => import('./AtlasCellActions.vue'));
 const WorldBuildPalette = defineAsyncComponent(() => import('./WorldBuildPalette.vue'));
 const WorldPlacementPalette = defineAsyncComponent(() => import('./WorldPlacementPalette.vue'));
+const WorldMiningPanel = defineAsyncComponent(() => import('./WorldMiningPanel.vue'));
+const WorldCultivationPanel = defineAsyncComponent(() => import('./WorldCultivationPanel.vue'));
+const WorldTravelNotice = defineAsyncComponent(() => import('./WorldTravelNotice.vue'));
 const WorkOffer = defineAsyncComponent(() => import('./WorkOffer.vue'));
 const WorldGardenPanel = defineAsyncComponent(() => import('./WorldGardenPanel.vue'));
 const WorldRepairPanel = defineAsyncComponent(() => import('./WorldRepairPanel.vue'));
@@ -338,6 +341,25 @@ const marketNode = computed(() => {
   if (owner.value && !gap.value && screen.value?.capabilities?.storage_v2 && target?.status === 'active' && accessible(target)
     && (target.extensions?.includes('market') || target.extensions?.includes('depot_trade'))) return target;
 });
+const workTarget = computed(() => {
+  const n = selected.value ?? (!cell.value || isCentre.value ? node.value : undefined);
+  if (!owner.value || gap.value || !screen.value?.capabilities?.world_write || !n || n.status !== 'active' || !accessible(n)) return;
+  if (n.extensions?.includes('mining')) return { n, type:'source', label:'Добыча', icon:'hammer' };
+  if (n.extensions?.includes('cultivation')) return { n, type:'bed', label:'Работать на грядке', icon:'seedling' };
+  if (n.extensions?.includes('garden') && n.id !== node.value?.id) return { n, type:'garden', label:'Выбрать грядку', icon:'seedling' };
+});
+const workOpen = ref(false);
+const workBlock = ref<HTMLElement>();
+watch([owner, session, () => workTarget.value?.n.id, () => workTarget.value?.type], () => { workOpen.value = false; });
+async function toggleWork() {
+  const target = workTarget.value;
+  if (!target || loading.value || locked.value) return;
+  closeTools();
+  if (target.type === 'garden') return open(target.n);
+  workOpen.value = !workOpen.value;
+  await nextTick();
+  if (workOpen.value) workBlock.value?.scrollIntoView({block:'start'});
+}
 const directTrade = computed(() => !!marketNode.value?.extensions?.includes('depot_trade'));
 const tradeLabel = computed(() => directTrade.value ? 'Торговать на складе без доставки' : 'Открыть рынок');
 const showGround = ref(false);
@@ -599,7 +621,7 @@ function positionDock() {
   el.toggleAttribute('data-zoom-left', pos.visible && pos.zoomLeft);
   el.style.transform = 'translate3d(' + Math.round(pos.x) + 'px,' + Math.round(pos.y) + 'px,0)';
 }
-watch([board, dock, () => selection.value[0], () => controls.value.length, dockLabel, marketNode], positionDock, { flush: 'post' });
+watch([board, dock, () => selection.value[0], () => controls.value.length, dockLabel, marketNode, () => workTarget.value?.type], positionDock, { flush: 'post' });
 function rememberCamera() {
   positionDock();
   clearTimeout(pendingAddress);
@@ -904,6 +926,8 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
                 world-hero-finances(:key="[owner, session, node.id].join(':')" :node="node" :owner="owner" :session="session" :revision="node.revision"
                 :atlas-command="budgetCommand" :payment-revision="budgetRevision" :writable="!!writable && !updating" :disabled="loading")
               world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
+          button.storage-trigger(v-if="workTarget && !cell" type="button" :title="workTarget.label" :aria-label="workTarget.label" :aria-expanded="workTarget.type === 'garden' ? undefined : workOpen" :disabled="loading || locked" @click="toggleWork")
+            font-awesome-icon(:icon="workTarget.icon" aria-hidden="true")
           button.storage-trigger(v-if="marketNode && !cell" type="button" :aria-label="tradeLabel" :title="tradeLabel" aria-haspopup="dialog"
             :disabled="loading || locked" @click="closeTools(); marketOpen = true")
             font-awesome-icon(icon="store" aria-hidden="true")
@@ -957,6 +981,8 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
             .dock-actions
+              button(v-if="workTarget" type="button" :title="workTarget.label" :aria-label="workTarget.label" :aria-expanded="workTarget.type === 'garden' ? undefined : workOpen" :disabled="loading || locked" @click="toggleWork")
+                font-awesome-icon(:icon="workTarget.icon" aria-hidden="true")
               button(v-if="marketNode" type="button" :title="tradeLabel" :aria-label="tradeLabel" aria-haspopup="dialog"
                 :disabled="loading || locked" @click="closeTools(); marketOpen = true")
                 font-awesome-icon(icon="store" aria-hidden="true")
@@ -1036,6 +1062,10 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             | {{ selection.length ? 'Выбрано на карте' : 'Обзор' }}
           h2 {{ civicSelected ? item?.name || service[civicSelected].title : isCentre ? node.label : selected?.label ?? item?.name ?? (cell ? (occupied(selection[0]) ? 'Занятый участок' : description) : node.label) }}
           p.alert-note(v-if="attention") {{ attention }}
+          section.worksite(v-if="workOpen && workTarget" ref="workBlock" :key="[owner, session, workTarget.n.id].join(':')" :aria-label="workTarget.label")
+            world-travel-notice(v-if="workTarget.type === 'bed' && !here(workTarget.n)" :node-id="workTarget.n.id" :session="session" message="Для работы на грядке нужно подойти к ней.")
+            world-mining-panel(v-if="workTarget.type === 'source'" :node-id="workTarget.n.id" :session="session" :owner="owner" :revision="workTarget.n.revision" :writable="!loading && !locked" @changed="updateCell()")
+            world-cultivation-panel(v-if="workTarget.type === 'bed'" :bed-id="workTarget.n.id" :session="session" :command="command")
           work-offer(v-if="focus?.owned_by_me && focus.status === 'active' && typeof focus.details.garden_rate === 'string' && owner && canOpen"
             :key="[owner,session,focus.id].join(':')" :owner="owner" :node-id="focus.id" :session="session"
             :enabled="!!focus.details.garden_hire" :rate="focus.details.garden_rate" :writable="!!screen.capabilities?.world_write && !locked && !loading" @changed="updateCell()")
@@ -1238,4 +1268,8 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-width: 63.99rem) {
   .camp { --bottom-bar: var(--mobile-nav-height); }
 }
+</style>
+
+<style scoped>
+.worksite { min-width:0; scroll-margin-top:5rem; overflow-wrap:anywhere }
 </style>
