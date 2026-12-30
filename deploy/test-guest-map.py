@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
 OLD = 'fbe05fff69ba92d86be2b5891a730e4e9ec5a3f7'
-NEW = '3eb9adbb009986decb6d959217302b1f3a08b650'
+NEW = '1d9c6151d3f545ff8013720eb6e117f558fea7d2'
 QA = 'utm_source=telegram&utm_medium=social&utm_campaign=ablakin_world&utm_content=qa_guest_map'
 TAGS = parse_qs(QA)
 BOARD = '#atlas.spectator .pan-map'
