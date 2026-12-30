@@ -12,6 +12,7 @@ const page = { items: [], cursor: 5, reset: false, next_cursor: null, stream_ena
 it('keeps just the four campaign fields when following a story and uses only the new camera', () => {
   const campaign = { utm_source: 'telegram', utm_medium: 'social', utm_campaign: 'ablakin_world', utm_content: 'qa_guest_map' };
   const source = { ...campaign, camera: '304,0,1', atlas: '1', edge: '3', utm_term: 'drop', extra: 'drop' };
+  expect(publicAtlasQuery(null, { ...source, yard: '1,-1' })).toEqual(campaign);
   const link = publicAtlasQuery(4, source);
   expect(link).toEqual({ atlas: '4', ...campaign });
   expect(publicAtlasQuery(49, link, '1,2,1.5')).toEqual({ atlas: '49', ...campaign, camera: '1,2,1.5' });

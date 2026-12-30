@@ -226,7 +226,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const suffix = marker.nodes.length > 1 ? ' ×' + marker.nodes.length : '';
   const active = index >= 0;
   const sparse = !!node.parent_id && smallCamps.value.has(node.parent_id);
-  const schematic = painted.value && board?.tiles?.some(t => t.node.id === node.parent_id && campsite(t.node));
+  const schematic = painted.value && !node.details?.exterior && board?.tiles?.some(t => t.node.id === node.parent_id && campsite(t.node));
   const dense = !sparse && props.markers.size > 4;
   // Reserve room for the roofs of the next row on tightly built maps.
   const labelScale = painted.value && dense ? .96 : dense ? .6 : sparse || props.depth === 5 ? .22 : .32;
@@ -236,11 +236,13 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
     (alert || progress !== undefined) && props.scale >= .2);
   const show = props.overview ? overviewLabel || focused.value === node.id
     : props.scale >= .8 || (props.scale >= .45 && (active || focused.value === node.id));
-  const label = show ? caption(node.label, suffix) : null;
+  // A closed facade has no public name. Keep neighbouring roofs visible.
+  const anonymous = node.details?.exterior && !node.details.map_kind;
+  const label = show && (!anonymous || active || focused.value === node.id) ? caption(node.label, suffix) : null;
   const x = marker.x - offset.value.x, y = marker.y - offset.value.y;
   return {
     key: marker.x + ':' + marker.y, x, y, node, coordinates, kind, active, target, details, here,
-    icon: sceneIcon(node, kind),
+    icon: anonymous ? 'lock' : sceneIcon(node, kind),
     name: node.label + suffix + (stage ? ' · ' + stage.label : '') + (details ? ' · ' + details.description : '') + (alert ? ' · ' + alert : '') + (progress === undefined ? '' : ' · ' + progress + '%'),
     label, alert, progress, sprite, stage, sparse, schematic,
   };
