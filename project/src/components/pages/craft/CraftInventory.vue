@@ -176,7 +176,7 @@ watch([filter, category], () => {
         :disabled="blocked" @pointerdown="down($event, slot)" @pointermove="move" @pointerup="up"
         @pointercancel="cancel" @lostpointercapture="cancel" @click="select($event, slot)"
       )
-  aside(:hidden="!selected && !chest && !discard?.recovering" :class="{ 'inventory-details': selected || chest || discard?.recovering }" aria-label="Описание предмета и сундук")
+  aside(v-if="owner || selected || chest" :hidden="!selected && !chest && !discard?.recovering" :class="{ 'inventory-details': selected || chest || discard?.recovering }" :aria-label="selected || chest ? 'Описание предмета и сундук' : 'Проверка выброса'")
     discard-dialog(ref="discard" v-if="owner && state.backpack_storage_id" :owner="owner" :session="session ?? 0" :slot="inBackpack ? selected : undefined" :blocked="blocked || !slotWritable" @changed="selectedId = null; emit('changed')")
     section.selected-item(v-if="selected" aria-label="Описание предмета")
       button.demo-tool.dismiss(v-if="demoLayout" type="button" aria-label="Закрыть предмет" @click="selectedId = null; chestId = null")
