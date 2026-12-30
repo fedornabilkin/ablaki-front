@@ -173,6 +173,21 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen
       const next = { ...fresh, offset: tile.offset, bounds: tile.bounds };
       const replacements = new Map<AtlasTile, AtlasTile>([[tile, next]]);
       if (related?.size) {
+        // The city owns the placement. Evict a closed or moved branch from
+        // every loaded depth before the camera can reuse its previous tiles.
+        const city = tile.node.parent_id && related.get(tile.node.parent_id);
+        if (city && city.map && city.navigation?.node.type === 'SETTLEMENT') {
+          const cityId = city.navigation.node.id;
+          const placed = new Map(city.map.items.map(n => [n.id, n]));
+          for (const old of loaded()) {
+            const camp = old.page.navigation?.breadcrumbs.find(n => n.parent_id === cityId);
+            if (!camp || camp.id === tile.node.id || camp.id < 1) continue;
+            const current = placed.get(camp.id);
+            if (!current || current.coordinates.x !== camp.coordinates.x || current.coordinates.y !== camp.coordinates.y) {
+              related.set(old.node.id, null);
+            }
+          }
+        }
         for (const [id, freshPage] of related) {
           screens.invalidate(id);
           if (freshPage) screens.seed(freshPage);
@@ -189,6 +204,7 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen
       if (camera.space.value) camera.replace(tile, next, changed, replacements);
       local.value = local.value.filter(t => related?.get(t.node.id) !== null).map(t => replacements.get(t) ?? t);
       active.value = next;
+      if (!camera.space.value && container?.navigation && related?.has(container.navigation.node.id)) extend();
       return next;
     } catch (cause) {
       if (turn === generation && accessDenied(cause)) denied();

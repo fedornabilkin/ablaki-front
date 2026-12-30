@@ -106,3 +106,17 @@ it('upgrades a bookmarked exterior to its real camp on the new server', async ()
   expect((await loadPublicAtlas(old, keys)).navigation?.node.id).toBe(22);
   expect(get.mock.calls.map(c => c[0])).toEqual(['/api/v1/world/atlas?id=4', '/api/v1/world/atlas?id=22']);
 });
+
+it('checks physical neighbours through one city frame only on live invalidation', async () => {
+  const keys = new ExteriorAddresses();
+  const camp = { ...world, type: 'PLOT' as const, id: 22, plot_kind: 'campsite' };
+  const get = vi.fn(async (url: string) => ({ ok: true, json: async () => url.endsWith('=4')
+    ? { path: [world, city], items: [camp], cells: [] }
+    : { path: [world, city, camp], items: [], cells: [] } }));
+  vi.stubGlobal('fetch', get);
+  const ids = new Set([4, 22, 23, 24]);
+  expect((await publicFrames(22, keys, ids)).related.size).toBe(0);
+  const fresh = await publicFrames(22, keys, ids, true);
+  expect(fresh.related.get(4)?.map?.items.map(n => n.id)).toEqual([22]);
+  expect(get.mock.calls.map(c => c[0])).toEqual([22, 22, 4].map(id => '/api/v1/world/atlas?id=' + id));
+});

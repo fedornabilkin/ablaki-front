@@ -668,6 +668,7 @@ if (spectator && typeof document !== 'undefined' && typeof window !== 'undefined
   async function sync() {
     if (running || disposed) return;
     running = true;
+    const checkPlacement = pending;
     pending = false;
     try {
       if (document.visibilityState === 'hidden' || loading.value || gap.value) return;
@@ -676,7 +677,7 @@ if (spectator && typeof document !== 'undefined' && typeof window !== 'undefined
       const version = request;
       const next = await refreshTile(tile, new Set(), () => !disposed && request === version,
         () => accessLost(tile.node.id), ids => import('@/services/api/publicAtlas')
-          .then(api => api.publicFrames(tile.node.id, exterior, ids)));
+          .then(api => api.publicFrames(tile.node.id, exterior, ids, checkPlacement)));
       const saved = mark.value;
       if (next && saved?.tile === tile) {
         const object = next.map.items.find(row => row.id === saved.object?.id);
