@@ -5,6 +5,9 @@ export function breadcrumbs(path: string, params: Record<string, unknown> = {}):
   const parts = path.split('/').filter(Boolean);
   const result: Crumb[] = [{ title: 'Главная', to: '/' }];
   if (!parts.length) return [{ title: 'Главная' }];
+  if (path === '/archive') return [...result, { title: 'Архив страниц' }];
+  if (path === '/archive/games') return [...result, { title: 'Архив страниц', to: '/archive' }, { title: 'Игры' }];
+  if (parts[0] === 'notifications' && parts[1] === 'absence') return [...result, { title: 'Уведомления', to: '/notification' }, { title: 'За время отсутствия' }];
   if (path === '/notification') return [...result, { title: 'Уведомления' }];
   if (path === '/notifications/settings') return [...result, { title: 'Уведомления', to: '/notification' }, { title: 'Настройки' }];
   if (parts[0] === 'wall') result.push({ title: 'Участники', to: '/users' }, { title: String(params.login ?? 'Профиль') });

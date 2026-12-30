@@ -3,7 +3,7 @@ import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { useStore } from 'vuex';
 import type { WorldNode } from '@/entities/world/types';
 
-export function useCampsiteCraft(session: Ref<number>, node?: Ref<WorldNode | null | undefined>) {
+export function useCampsiteId(session: Ref<number>) {
   const auth = useStore(), owner = computed(() => Number(auth.getters['auth/user']?.id ?? 0));
   const home = ref<number | null>(null);
   let generation = 0;
@@ -14,6 +14,11 @@ export function useCampsiteCraft(session: Ref<number>, node?: Ref<WorldNode | nu
     catch { /* The home page can still guide the player through joining the world. */ }
   }, { immediate: true });
   onScopeDispose(() => { generation++; });
+  return home;
+}
+
+export function useCampsiteCraft(session: Ref<number>, node?: Ref<WorldNode | null | undefined>) {
+  const home = useCampsiteId(session);
   return computed(() => {
     const current = node?.value;
     const id = current?.owned_by_me && current.status === 'active' ? current.id : home.value;

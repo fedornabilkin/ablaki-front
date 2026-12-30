@@ -21,6 +21,16 @@ const dto = { period: { id: 3, start: 100, end: 500, read: false }, total: 1, it
   character: { server_time: 510, phase: 'rest', doses: 1, until: 900, job_id: 8, job: 'Шахта', employer: 'Семен' } };
 
 describe('absence report', () => {
+  it('explains an empty report without marking anything as read', async () => {
+    calls.load.mockResolvedValueOnce(null);
+    const view = mountView(WorldAbsence, () => ({ session: 1, owner: 10 }));
+    try {
+      expect(viewText(view.root)).toContain('Загружаем сводку');
+      await flushView();
+      expect(viewText(view.root)).toContain('Сводки за время отсутствия пока нет');
+      expect(calls.read).not.toHaveBeenCalled();
+    } finally { view.app.unmount(); }
+  });
   it('groups facts by game day, site and kind and preserves fractional wages and earned experience', () => {
     const p = parseAbsence({ ...dto, items: [fact, { ...fact, id: '1.8' }, { ...fact, id: '1.7', game_at: 100000 }] })!;
     const grouped = absenceGroups(p.entries);
