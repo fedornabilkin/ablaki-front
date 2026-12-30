@@ -60,6 +60,12 @@ describe('civic scenery', () => {
     expect(new Set(equipment.map(e => e?.box)).size).toBe(4);
     expect(equipment.every(s => s?.sheet === 'civic')).toBe(true);
     expect(furnishing({ ...point, name: 'Кровать' })).toEqual(equipment[0]);
+    const table = furnishing({ ...point, name: 'Стол', icon: 'flask' });
+    expect(table).toEqual({ sheet: 'workshop', box: '0 940.5 313.5 313.5' });
+    expect(furnishing({ ...point, name: 'Стол', map_art: 'classic-alchemy' })).not.toEqual(table);
+    expect(furnishing({ ...point, map_art: 'classic-table', icon: 'industry' })).toEqual(table);
+    expect(furnishing({ ...point, map_art: 'classic-campfire' })).toEqual({ sheet: 'resources', box: '938 316 316 302' });
+    expect(furnishing({ ...point, icon: 'fire' })).toBeUndefined();
     expect(furnishing({ ...point, name: 'Грядка' })).toBeUndefined();
     expect(furnishing({ ...point, map_art: '/foreign.webp', name: 'Кровать' })).toBeUndefined();
   });

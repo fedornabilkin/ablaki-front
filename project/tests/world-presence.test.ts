@@ -80,6 +80,33 @@ describe('character presence lifecycle', () => {
     expect(calls.visit.mock.calls[0].slice(0, 3)).toEqual([83, 4, false]);
     expect(result.current.value?.revision).toBe(5);
   });
+  it('holds only the pin during a level change and discards it on a new session or a denied read', async () => {
+    const old = Promise.withResolvers<unknown>(), fresh = Promise.withResolvers<unknown>();
+    calls.load.mockResolvedValueOnce(state(7, 3)).mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+    const { node, session, result } = setup({ readOnly: true });
+    await flush();
+    node.value = 62; await flush();
+    expect(result.pendingPin.value?.node_id).toBe(7);
+    expect(result.current.value).toBeNull();
+    expect(result.counts.value).toEqual({});
+    node.value = 63; await flush();
+    fresh.resolve(state(14, 5)); await flush();
+    old.resolve(state(7, 3)); await flush();
+    expect(result.current.value?.node_id).toBe(14);
+    expect(result.pendingPin.value).toBeNull();
+    calls.load.mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } });
+    node.value = 64; await flush();
+    expect(result.pendingPin.value).toBeNull();
+    expect(result.current.value).toBeNull();
+    calls.load.mockResolvedValueOnce(state(10, 6)).mockReturnValueOnce(new Promise(() => {}));
+    node.value = 65; await flush();
+    expect(result.current.value?.node_id).toBe(10);
+    session.value++; await flush();
+    expect(result.pendingPin.value).toBeNull();
+    expect(result.current.value).toBeNull();
+    expect(calls.visit).not.toHaveBeenCalled();
+  });
+
   it('only reads in the atlas even at the current object, on arrival and with a legacy API', async () => {
     const journey = { ...state(null, 2), current: { node_id: null, revision: 2, journey: { target_node_id: 83, arrives_at: 21 } }, serverTime: 20 };
     calls.load.mockResolvedValueOnce(state(56)).mockResolvedValueOnce(journey)

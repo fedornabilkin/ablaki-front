@@ -5,7 +5,7 @@ import { objectKind } from './mapScene';
 
 // The sheet names and rectangles are local. Never interpret a node name, template
 // or API field as a file path. The gutters vary slightly between painted rows.
-export type Sheet = 'buildings' | 'resources' | 'woodland' | 'realms' | 'frames' | 'worn' | 'civic' | 'courtyard';
+export type Sheet = 'buildings' | 'resources' | 'woodland' | 'realms' | 'frames' | 'worn' | 'civic' | 'courtyard' | 'workshop';
 export type Sprite = { sheet: Sheet; box: string };
 function sheet(name: Sheet, columns: number[], rows: number[]) {
   return Array.from({ length: 16 }, (_, index): Sprite => {
@@ -16,6 +16,8 @@ function sheet(name: Sheet, columns: number[], rows: number[]) {
 export const court = Array.from({ length: 4 }, (_, i): Sprite => ({
   sheet: 'courtyard', box: [i % 2 * 627, Math.floor(i / 2) * 627, 627, 627].join(' '),
 }));
+// Image definitions share the scene's 1254-unit viewBox, including the 4×4 item sheet.
+export const workshop = sheet('workshop', [0, 313.5, 627, 940.5, 1254], [0, 313.5, 627, 940.5, 1254]);
 export const civic = sheet('civic', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);
 const houses = sheet('buildings', [0, 315, 616, 931, 1254], [0, 315, 623, 933, 1254]);
 const frames = sheet('frames', [0, 314, 627, 941, 1254], [0, 314, 627, 941, 1254]);

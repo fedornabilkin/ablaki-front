@@ -83,6 +83,8 @@ async function mount(allowed = true, writable = true, pages?: Map<number, WorldS
   await flushView();
   await pan(0);
   const tools = async (label: string) => {
+    const info = findView(root, n => n.props.class === 'info-trigger')!;
+    if (!info.props['aria-expanded']) { info.props.onClick(); await flushView(); }
     findView(root, n => n.props['aria-label'] === label)!.props.onClick();
     await flushView();
     expect(findView(root, n => n.tag === 'a' && n.props.to?.includes?.('/world/nodes/'))).toBeUndefined();

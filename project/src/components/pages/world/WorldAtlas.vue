@@ -17,7 +17,9 @@ import { useLandscapeLoader, landscapeKey } from './paintLandscape';
 import { accessDenied, accessRevoked, useAtlas } from './useAtlas';
 import { useAtlasUpdates } from './useAtlasUpdates';
 import { useWorldPresence } from '@/hooks/useWorldPresence';
-import { faLocationDot } from '@fortawesome/free-solid-svg-icons';
+import { faCircleInfo, faLocationDot } from '@fortawesome/free-solid-svg-icons';
+import AtlasPlayerPin from './AtlasPlayerPin.vue';
+import { atlasPosition } from '@/entities/world/atlasPosition';
 import { accessible, conflicts } from '@/entities/world/mapZoom';
 import { occupiesCell, type MapPoint } from '@/entities/world/coordinates';
 import { cellCapabilities, cellControls, type CellControl, type Palette } from '@/entities/world/atlasCellControls';
@@ -305,10 +307,13 @@ const anchor = ref<number | null>(null);
 const presence = useWorldPresence(computed(() => owner.value ? anchor.value : null),
   computed(() => auth.state.auth.revision), { readOnly: true });
 const location = computed(() => presence.enabled.value ? presence.current.value : null);
-const here = (n: WorldNode) => location.value ? location.value.node_id === n.id : n.is_here;
+const visibleLocation = computed(() => location.value?.map_path?.length === 0 && !location.value.journey ? null : location.value);
+const pinLocation = computed(() => visibleLocation.value ?? presence.pendingPin?.value);
+const playerMark = computed(() => pinLocation.value && atlasPosition(tiles.value, pinLocation.value));
+const here = (n: WorldNode) => location.value ? visibleLocation.value?.node_id === n.id : n.is_here;
 const count = computed(() => !gap.value && node.value ? presence.counts.value[node.value.id] ?? node.value.presence_count ?? 0 : 0);
 const remote = computed(() => {
-  const pos = location.value;
+  const pos = visibleLocation.value;
   if (!pos || (!gap.value && pos.node_id === node.value?.id)) return;
   if (pos.journey) {
     const target = pos.journey.target_node_name?.trim();
@@ -639,7 +644,12 @@ const trail = ref<HTMLElement>();
 watch([active, gap, context], () => {
   if (trail.value) trail.value.scrollLeft = trail.value.scrollWidth;
 }, { flush: 'post' });
-const panel = ref<'places' | 'items'>();
+const panel = ref<'info' | 'places' | 'items'>();
+const info = ref<HTMLButtonElement>();
+function dismissTools() {
+  if (panel.value) info.value?.focus?.({ preventScroll: true });
+  closeTools();
+}
 const level = computed(() => subdivision.value && !gap.value ? subdivision.value.level - 1 : space.value ? depth.value : Math.max(0, (screen.value?.navigation?.breadcrumbs.length ?? 1) - 1));
 const title = computed(() => {
   const n = node.value;
@@ -674,8 +684,8 @@ function closeTools() {
   panel.value = undefined;
   if (menu.value?.open) menu.value.open = false;
 }
-function togglePanel(target: 'places' | 'items') {
-  const next = panel.value === target ? undefined : target;
+function togglePanel(target: 'info' | 'places' | 'items') {
+  const next = panel.value === target ? 'info' : target;
   closeTools();
   panel.value = next;
 }
@@ -685,11 +695,11 @@ function locateItem(p: MapPoint) {
   pick(point);
   board.value?.locate(point);
 }
-watch([active, gap], () => { closeTools(); people.value = false; });
+watch([active, gap, subdivision], () => { closeTools(); people.value = false; });
 </script>
 
 <template lang="pug">
-main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keydown.esc="closeTools")
+main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
   p(v-if="loading && !node" role="status" aria-label="Загрузка карты")
     font-awesome-icon(icon="spinner" spin)
   div(v-if="error && !node" role="alert")
@@ -697,23 +707,11 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
     button(:disabled="loading" @click="retry") Повторить
     router-link(to="/world") К миру
   template(v-if="node && map && map.bounds && screen?.navigation && bounds && sceneMap")
-    nav.trail(ref="trail" aria-label="Уровни карты")
+    nav.trail(data-atlas-trail ref="trail" aria-label="Уровни карты")
+      span(v-if="!gap && screen.navigation.breadcrumbs.length === 1" aria-current="page") {{ node.label }}
       template(v-for="n in (gap ? context : screen.navigation.breadcrumbs)" :key="n.id")
         button(v-if="gap || n.id !== node.id" @click="visit(n.id)") {{ n.label }}
-    header.heading
-      .identity
-        h1(:title="title") {{ title }}
-        span.here(v-if="!gap && here(node)")
-          font-awesome-icon(:icon="faLocationDot" aria-hidden="true")
-          | Вы здесь
-        button.away(v-else-if="remote?.id" type="button" :disabled="loading" :title="remote.label + ' · Показать на карте'" :aria-label="remote.label + '. Показать на карте'" @click="visit(remote.id)")
-          font-awesome-icon(:icon="faLocationDot" aria-hidden="true")
-          span
-            b Персонаж · 
-            | {{ remote.name }}
-        span.away(v-else-if="remote" :title="remote.label")
-          font-awesome-icon(:icon="location?.journey ? 'clock' : 'eye'" aria-hidden="true")
-          span {{ remote.label }}
+    h1.sr-only {{ title }}
     p(v-if="!route.params.id && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
     .layout
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
@@ -733,29 +731,38 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               font-awesome-icon(:icon="faWarehouse" aria-hidden="true")
               span Хранилище
             atlas-storage-dialog(v-if="storageOpen" :storage="storage")
-          template(v-if="!gap && !subdivision")
+          button.info-trigger(ref="info" type="button" aria-label="Сведения о карте" :title="title" aria-controls="atlas-info" :aria-expanded="!!panel" @click="panel ? closeTools() : togglePanel('info')")
+            font-awesome-icon(:icon="faCircleInfo" aria-hidden="true")
+        .objects#atlas-info(v-if="panel" role="region" aria-label="Сведения о карте")
+          strong {{ title }}
+          button.away(v-if="remote?.id" type="button" :disabled="loading" :aria-label="remote.label + '. Показать на карте'" @click="visit(remote.id); closeTools()")
+            font-awesome-icon(:icon="faLocationDot" aria-hidden="true")
+            | {{ remote.label }}
+          p(v-else-if="remote") {{ remote.label }}
+          p(v-else-if="!gap && here(node)") Вы здесь
+          .lists(v-if="!gap && !subdivision")
             button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
               font-awesome-icon(icon="house" aria-hidden="true")
-              span {{ campsite(node) ? 'Постройки' : 'Объекты' }}
+              | {{ campsite(node) ? 'Постройки' : 'Объекты' }}
             button(:aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
               font-awesome-icon(icon="cube" aria-hidden="true")
-              span Предметы
-        .objects(v-if="panel && !gap && !subdivision" @click="closeTools")
+              | Предметы
           template(v-if="panel === 'places'")
             p(v-if="!map.items.length") Здесь пока нет объектов.
-            button(v-for="n in map.items" :key="n.id" :aria-pressed="selected?.id === n.id" @click="locate(n)")
+            button(v-for="n in map.items" :key="n.id" :aria-pressed="selected?.id === n.id" @click="locate(n); closeTools()")
               font-awesome-icon(:icon="sceneIcon(n, objectKind(n))")
               | {{ n.label }}
               span {{ n.coordinates.x }}, {{ n.coordinates.y }}
             p(v-if="capabilities.canBuild") Для размещения выберите свободную клетку.
-          template(v-else)
+          template(v-else-if="panel === 'items'")
             p(v-if="!map.equipment_cells?.length") На карте нет размещённых предметов.
-            button(v-for="p in map.equipment_cells" :key="p.x + ',' + p.y" @click="locateItem(p)")
+            button(v-for="p in map.equipment_cells" :key="p.x + ',' + p.y" @click="locateItem(p); closeTools()")
               font-awesome-icon(:icon="p.icon || 'cube'")
               | {{ p.name || 'Предмет' }}
               span {{ p.x }}, {{ p.y }}
             p(v-if="capabilities.canPlace") Для размещения выберите свободную клетку.
         .viewport(ref="mapArea" @pointerdown.capture="closeTools" @wheel.capture="closeTools")
+          atlas-player-pin(v-if="pinLocation" :location="pinLocation" :server-time="presence.serverTime?.value")
           span.level(:title="mapTitle")
             span.long Уровень
             span.short Ур.
@@ -776,7 +783,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               :title="control.label" :aria-label="control.progress || control.label" :disabled="control.disabled" :aria-expanded="control.expanded"
               :aria-busy="control.code === 'survey' ? !!control.progress : undefined" @click="useControl(control, $event)")
               font-awesome-icon(:icon="control.progress ? 'spinner' : control.icon" :spin="!!control.progress" aria-hidden="true")
-          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="location?.node_id" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
+          world-map-board(@camera-change="rememberCamera" :key="space?.entry" ref="board" overview single :location-id="visibleLocation?.node_id ?? null" :player-mark="playerMark || undefined" :presence="presence.counts.value" :space="space" :levels="levels" :viewport="viewport" :tiles="tiles" :geography="geography" :boundary="boundary" :focus-tile="focusTile" :prepare="prepare" :node="node" :map="sceneMap" :bounds="bounds" :selection="sceneMark?.points ?? selection" :selected-node="sceneMark?.object" :can-add="false"
             :placement-preview="previewing" :choose="pick" :select-marker="select" :select-area="noop" :clear-selection="clear" :show-actions="noop" :open-node="open" :drop-seed="noop"
             :cell-price="cellPrice" :can-explore-cell="canExplore" :occupied="occupied" :equipment="equipment" :navigate="visit")
           span.progress(v-if="loading || searching || updating" role="status" aria-label="Загрузка карты")
@@ -870,7 +877,11 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
         atlas-chronicle(v-if="owner && !gap && accessible(node)" :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>
-.camp { width: 100%; max-width: 100rem; padding: 1rem clamp(.8rem, 1.3vw, 1.6rem) 2rem; color: var(--text); overflow-wrap: anywhere; }
+/* Prevent the browser anchoring on the footer when the sticky bar shrinks.
+   On a short page keep enough scroll range to remain past the threshold. */
+:global(body:has([data-atlas-trail])) { overflow-anchor: none; }
+:global(body:has(.site-header.compact) .camp:has([data-atlas-trail])) { margin-bottom: 1.5rem; }
+.camp { width: 100%; max-width: 100rem; padding: .15rem clamp(.8rem, 1.3vw, 1.6rem) 2rem; color: var(--text); overflow-wrap: anywhere; }
 .camp h1, .camp h2, .camp p { margin: 0; line-height: 1.22; }
 .camp h1 { font-size: clamp(1.55rem,2.7vw,2.45rem); letter-spacing: -.025em; font-weight: 800; }
 .camp h2 { font-size: 1.4rem; }
@@ -881,31 +892,20 @@ button, .atlas-action, .objects a, .drawer a, select {
   min-height: 2.5rem; border: 1px solid #ffffff36; border-radius: .5rem; text-decoration: none;
 }
 button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hover, .objects a:hover, .drawer a:hover { color: var(--primary); }
-.trail, .heading, .identity, .facts, .budget, .here, .toolbar, .meta, .phase, .kicker { display: flex; align-items: center; gap: .75rem; }
-.heading, .identity, .facts, .trail { flex-wrap: wrap; }
-.heading, .meta { justify-content: space-between; }
-.heading, .trail { padding: 0 .75rem; }
-.heading { margin: .35rem 0 1.15rem; }
-/* The camera must not move under the pointer when the title or ancestry changes. */
-.trail { gap: .55rem; flex-wrap: nowrap; overflow-x: auto; min-height: 1.8rem; scrollbar-width: none; white-space: nowrap; }
-.identity { min-width: 0; flex: 1; flex-wrap: nowrap; }
-.identity h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.here { white-space: nowrap; }
-.identity .away { display: inline-flex; gap: .45rem; align-items: center; max-width: 46%; min-width: 0; min-height: 2rem; padding: 0; flex: none; font-weight: 650; color: var(--text-muted); background: transparent; border: 0; }
-.away svg { color: var(--primary); }
-.away span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.identity button.away:hover { color: var(--primary); }
-@media (max-width: 39rem) {
-  .identity .away { font-size: .82rem; max-width: 45%; }
-  .identity .away b { display: none; }
-  .identity button.away span::before { content: 'Вы · '; }
-}
+.trail, .facts, .budget, .toolbar, .meta, .phase, .kicker { display: flex; align-items: center; gap: .75rem; }
+.meta { justify-content: space-between; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.trail { padding: 0 .75rem; gap: .55rem; flex-wrap: nowrap; overflow-x: auto; min-height: 1.8rem; scrollbar-width: none; white-space: nowrap; }
+.lists { display:flex; gap:.35rem; }
+.lists button { flex:1; padding-inline:.4rem; font-size:.85rem; min-height:44px; }
+.toolbar .info-trigger { width:44px; padding-inline:0; flex:none; }
+.objects .away { color:#78ebc8; }
+.trail > span { font-size:.85rem; color:var(--text-muted); }
 .trail button { flex-shrink: 0; }
 .trail button, .facts button { padding: 0; background: none; border: 0; min-height: 1.7rem; }
 .trail button { font-size: .9rem; color: var(--text-muted); }
 .trail button:hover { color: var(--text); }
 .trail button:not(:last-child)::after { content: '›'; padding-left: .1rem; }
-.here { color: #78ebc8; font-weight: 700; gap: .45rem; }
 .facts { gap: 1rem; flex: 1; min-width: 0; min-height: 44px; flex-wrap: nowrap; }
 .facts .occupants { color: var(--text-muted); flex:none; min-width:44px; justify-content:flex-start; font-variant-numeric:tabular-nums; }
 .budget { min-width: 0; overflow: auto; font-weight: 700; }
@@ -969,10 +969,9 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-width: 54rem) {
   .layout { grid-template-columns: minmax(0,1fr); gap: .8rem; }
   .canvas :deep(.pan-map) { height: clamp(19rem, min(91vw,48svh),33rem); }
-  .camp { padding: .6rem; }
-  .heading, .trail { padding: 0 .25rem; gap: .4rem; }
-  .heading { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 2rem; margin: .2rem 0 .65rem; }
-  .facts, .identity { gap: .6rem; font-size: .87rem; }
+  .camp { padding: .1rem .6rem .6rem; }
+  .trail { padding: 0 .25rem; gap: .4rem; }
+  .facts { gap: .6rem; font-size: .87rem; }
 
   .budget :deep(.hero-finances-trigger) { font-size: .9rem; }
   .card { gap: .75rem; }
@@ -990,8 +989,6 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-width: 22.5rem) {
   .trail { gap: .2rem; }
   .trail button { font-size: .72rem; gap: .15rem; }
-  .identity:has(.away) h1 { font-size: 5.65vw; }
-  .identity .away { max-width: 48%; gap: .25rem; font-size: .75rem; }
 }
 @media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
 .worksite { display: grid; gap: .6rem; min-width: 0; }
