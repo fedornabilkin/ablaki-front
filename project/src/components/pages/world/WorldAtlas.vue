@@ -45,13 +45,19 @@ const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue
 
 const WorldStartPanel = defineAsyncComponent(() => import('./WorldStartPanel.vue'));
 provide(landscapeKey, useLandscapeLoader());
+const props = defineProps<{ spectator?: boolean; publicRevision?: number }>();
+const spectator = !!props.spectator;
+const readScreen = (id: number | null) => spectator
+  ? import('@/services/api/publicAtlas').then(api => api.loadPublicAtlas(id))
+  : loadWorldScreen(id, false, true);
 const route = useRoute(), router = useRouter(), auth = useStore();
+const atlasId = computed(() => spectator ? route.query.atlas : route.params.id);
 // Only the original, still loaded tile can supply details and actions to the card.
 const mark = shallowRef<{ tile: AtlasTile; points: MapPoint[]; object?: WorldNode; path?: MapPoint[] }>();
 const {
   tiles, active, geography, depth, bounds, sceneMap, gap, context, hold, levels, space, viewport,
   neighbourInfo, status, searching, otherPair, prepare, show, reset, read, refreshTile,
-} = useAtlas(() => mark.value?.object ? mark.value.tile : undefined);
+} = useAtlas(() => mark.value?.object ? mark.value.tile : undefined, readScreen);
 const screen = computed(() => active.value?.page);
 const node = computed(() => active.value?.node);
 const map = computed(() => active.value?.map);
@@ -85,7 +91,7 @@ const selected = computed(() => localMark.value?.object);
 const selection = computed(() => localMark.value?.points ?? []);
 const focus = computed(() => selected.value ?? (!selection.value.length && !gap.value ? node.value : undefined));
 const build = computed(() => focus.value && buildingStage(focus.value));
-const owner = computed(() => Number(auth.getters?.['auth/user']?.id ?? 0));
+const owner = computed(() => spectator ? 0 : Number(auth.getters?.['auth/user']?.id ?? 0));
 // Plots, rooms and storage can have their own construction project too.
 // A closed door while building is not permission to enter the finished object.
 function pendingBuild(n?: WorldNode) {
@@ -457,7 +463,7 @@ let ownAddress = '';
 // A lazy route may take longer to import than the camera debounce.
 // In particular a pending URL replace must never win over Back or Forward.
 let navigating = false;
-let budgetReturn = takeBudgetReturn(router, router.options?.history.state.position, route.fullPath, owner.value, session.value);
+let budgetReturn = spectator ? undefined : takeBudgetReturn(router, router.options?.history.state.position, route.fullPath, owner.value, session.value);
 let departure: unknown;
 const removeBefore = router.beforeEach?.(to => {
   departure = router.options?.history.state.position;
@@ -469,7 +475,7 @@ const removeBefore = router.beforeEach?.(to => {
 const removeAfter = router.afterEach?.((to, from, failure) => {
   navigating = false;
   const tile = active.value;
-  if (failure || !tile || gap.value || loading.value || to.hash !== '#finance'
+  if (spectator || failure || !tile || gap.value || loading.value || to.hash !== '#finance'
     || to.path !== '/world/nodes/' + tile.node.id || !canViewBudget(tile.node)) return;
   const position = departure;
   if (typeof position !== 'number') return;
@@ -487,6 +493,7 @@ function address(id: number, camera?: string) {
   delete query.edge;
   if (camera) query.camera = camera;
   else delete query.camera;
+  if (spectator) return { path: '/', query: { ...query, atlas: String(id) }, hash: route.hash };
   return { path: '/world/atlas/' + id, query, hash: route.hash };
 }
 const dock = ref<HTMLElement>();
@@ -523,7 +530,7 @@ function rememberCamera() {
     if (route.fullPath === expected) return;
     ownAddress = expected;
     try {
-      if (route.params.id && Number(route.params.id) !== id) await router.push(to);
+      if (atlasId.value && Number(atlasId.value) !== id) await router.push(to);
       else await router.replace(to);
     } finally { if (ownAddress === expected) ownAddress = ''; }
   }, 260);
@@ -534,7 +541,7 @@ function visit(id: number, pivot?: MapPoint) {
   if (loading.value || !node.value) return;
   const tile = tiles.value.find(t => !t.survey && t.node.id === id);
   if (tile) { centre(tile); return; }
-  if (Number(route.params.id) === id && !route.query?.edge) { void load(); return; }
+  if (Number(atlasId.value) === id && !route.query?.edge) { void load(); return; }
   clearTimeout(pendingAddress);
   transition = { from: node.value.id, to: id, pivot };
   void router.push(address(id));
@@ -560,11 +567,14 @@ async function load(refresh = false) {
   };
   loading.value = true; error.value = '';
   try {
-    const id = source?.node.id ?? (route.params.id ? Number(route.params.id) : null);
+    const id = source?.node.id ?? (atlasId.value ? Number(atlasId.value) : null);
     if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw new Error('invalid-node');
-    let page = id === null || refresh ? await loadWorldScreen(id, false, true) : await read(id);
+    let page = id === null || refresh ? await readScreen(id) : await read(id);
     if (accessRevoked(page)) { deny(); return; }
     if (turn !== request) return;
+    if (spectator && !page.navigation) {
+      reset(); clear(); error.value = 'Пока нет открытой карты мира.'; return;
+    }
     if (route.params.country) {
       const match = page.map?.items.find(n => n.type === 'COUNTRY' && n.code === route.params.country);
       if (!match) { error.value = 'Страна недоступна.'; return; }
@@ -612,6 +622,49 @@ watch(() => route.fullPath, path => {
   void load();
 }, { immediate: true });
 onScopeDispose(() => { clearTimeout(pendingAddress); removeBefore?.(); removeAfter?.(); request++; });
+
+// The existing public chronicle supplies invalidations. Keep polling bounded even
+// when movement produces no chronicle entry. Never request a presence channel.
+if (spectator) {
+  let timer: ReturnType<typeof setTimeout>;
+  let disposed = false, running = false;
+  function schedule(delay: number) {
+    clearTimeout(timer);
+    if (!disposed) timer = setTimeout(sync, delay);
+  }
+  async function sync() {
+    if (running || disposed) return;
+    running = true;
+    pending = false;
+    try {
+      if (document.visibilityState === 'hidden' || loading.value || gap.value) return;
+      const tile = active.value;
+      if (!tile) { if (!atlasId.value) await load(); return; }
+      const version = request;
+      const next = await refreshTile(tile, new Set(), () => !disposed && request === version, () => accessLost(tile.node.id));
+      const saved = mark.value;
+      if (next && saved?.tile === tile) {
+        const object = next.map.items.find(row => row.id === saved.object?.id);
+        mark.value = saved.object && !object ? undefined : { ...saved, tile: next, object };
+      }
+    } finally { running = false; schedule(30000); }
+  }
+  let pending = false;
+  function invalidate() {
+    if (!pending && !running) { pending = true; schedule(5000); }
+  }
+  watch(() => props.publicRevision, invalidate);
+  const resume = () => { if (document.visibilityState === 'visible') invalidate(); };
+  document.addEventListener('visibilitychange', resume);
+  window.addEventListener('online', resume);
+  schedule(30000);
+  onScopeDispose(() => {
+    disposed = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', resume);
+    window.removeEventListener('online', resume);
+  });
+}
 
 const AtlasChronicle = defineAsyncComponent(() => import('./AtlasChronicle.vue'));
 const WorldPresenceUsers = defineAsyncComponent(() => import('./WorldPresenceUsers.vue'));
@@ -698,25 +751,27 @@ watch([active, gap, subdivision], () => { closeTools(); people.value = false; })
 </script>
 
 <template lang="pug">
-main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
+main.container.camp(ref="container" :class="{ spectator }" :style="{ minHeight: minimum + 'px' }" @keydown.esc="dismissTools")
   p(v-if="loading && !node" role="status" aria-label="Загрузка карты")
     font-awesome-icon(icon="spinner" spin)
   div(v-if="error && !node" role="alert")
     p {{ error }}
     button(:disabled="loading" @click="retry") Повторить
-    router-link(to="/world") К миру
+    router-link(v-if="spectator && atlasId" to="/") Весь мир
+    router-link(v-else-if="!spectator" to="/world") К миру
   template(v-if="node && map && map.bounds && screen?.navigation && bounds && sceneMap")
     nav.trail(data-atlas-trail ref="trail" aria-label="Уровни карты")
       span(v-if="!gap && screen.navigation.breadcrumbs.length === 1" aria-current="page") {{ node.label }}
       template(v-for="n in (gap ? context : screen.navigation.breadcrumbs)" :key="n.id")
         button(v-if="gap || n.id !== node.id" @click="visit(n.id)") {{ n.label }}
     h1.sr-only {{ title }}
-    p(v-if="!route.params.id && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
+    p(v-if="!spectator && !atlasId && !screen.camps?.length" role="status") Доступных стоянок нет. Показана доступная карта.
     .layout
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
         header.toolbar
           .facts
-            button.occupants(type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
+            span(v-if="spectator && !gap") На месте · {{ count }}
+            button.occupants(v-if="!spectator" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
               font-awesome-icon(icon="users" aria-hidden="true")
               | {{ count }}
             template(v-if="!gap && owner")
@@ -743,7 +798,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
               font-awesome-icon(icon="house" aria-hidden="true")
               | {{ campsite(node) ? 'Постройки' : 'Объекты' }}
-            button(:aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
+            button(v-if="!spectator" :aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
               font-awesome-icon(icon="cube" aria-hidden="true")
               | Предметы
           template(v-if="panel === 'places'")
@@ -765,7 +820,7 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
             span.long Уровень
             span.short Ур.
             |  {{ level + 1 }}
-          .dock(v-if="cell" ref="dock" role="group" aria-label="Действия на карте"
+          .dock(v-if="!spectator && cell" ref="dock" role="group" aria-label="Действия на карте"
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
             template(v-if="warehouse")
@@ -812,12 +867,19 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
               select(v-if="adjoining.length > 1" aria-label="Соседняя карта" :value="neighbour.node.id" @change="chooseEdge")
                 option(v-for="t in adjoining" :key="t.node.id" :value="t.node.id") {{ t.node.label }}
               span(v-else) {{ neighbour.node.label }}
-            router-link.pair(v-if="!gap && otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
-            router-link.pair(v-if="!gap && innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
+            router-link.pair(v-if="!spectator && !gap && otherPair" :to="otherPair.to") {{ campsite(node) ? 'Граница других стоянок' : 'Граница других объектов' }} · {{ otherPair.label }}
+            router-link.pair(v-if="!spectator && !gap && innerPair" :to="innerPair.to") {{ campsite(node) ? 'Граница внутри стоянки' : 'Граница стоянок' }} · {{ innerPair.label }}
         section.card(v-if="gap" aria-live="polite")
           h2 {{ searching ? 'Загружаем участок…' : 'Нет открытого объекта' }}
           p Двигайте карту дальше или отдалите её, чтобы увидеть окрестности.
           button(@click="load()") Вернуться к исходному объекту
+        section.card(v-else-if="spectator" aria-live="polite")
+          h2 {{ selected?.label ?? node.label }}
+          p(v-if="selected") {{ kind(selected) }} · На месте {{ selected.presence_count }}
+          p(v-else) Объектов на карте · {{ map.items.length }}
+          p(v-if="(selected ?? node).details.working") Идёт работа на стройке
+          p(v-else-if="(selected ?? node).status === 'constructing'") Строится
+          button(v-if="selected && canOpen" @click="open(selected)") Приблизить
         section.card(v-else aria-live="polite")
           .kicker
             font-awesome-icon(:icon="forumSelected ? 'comments' : build ? 'hammer' : selected ? sceneIcon(selected, objectKind(selected)) : item?.icon || 'map'")
@@ -991,4 +1053,7 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-height: 31rem) { .canvas :deep(.pan-map) { height: 70svh; } }
 .worksite { display: grid; gap: .6rem; min-width: 0; }
 @media (max-width: 640px) { .back-to-map span, .atlas-action span { display:none; } }
+.camp.spectator { grid-column: 1 / -1; padding: 0; min-width: 0; max-width: 100%; margin: 0; }
+.spectator .layout { gap: .5rem; }
+.spectator .card h2 { font-size: 1.1rem; }
 </style>

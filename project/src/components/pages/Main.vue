@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { defineAsyncComponent, ref } from 'vue';
 import { NCard } from 'naive-ui';
 import { useStore } from 'vuex';
 import WorldActivityPanel from './world/WorldActivityPanel.vue';
@@ -9,6 +10,8 @@ import { usePageRequest } from '@/hooks/usePageRequest';
 import RequestState from '@/components/RequestState.vue';
 import ForumThemeList from '@/components/forum/ForumThemeList.vue';
 import UserList from '@/components/user/UserList.vue';
+const WorldAtlas = defineAsyncComponent(() => import('./world/WorldAtlas.vue'));
+const publicRevision = ref(0);
 const store = useStore();
 const forum = usePageRequest(() => list('forum-theme', 1, { sort: '-last_comment_created_at', 'per-page': 5 }), emptyPage(), [() => store.state.auth.revision]);
 const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-page': 7 }), emptyPage());
@@ -20,8 +23,9 @@ const users = usePageRequest(() => list('users', 1, { sort: '-created_at', 'per-
     router-link.enter-world(to="/world")
       font-awesome-icon(icon="compass" aria-hidden="true")
       | Войти в мир
+  world-atlas(spectator :public-revision="publicRevision")
   .home-main.stack
-    world-activity-panel(public-feed :session="store.state.auth.revision")
+    world-activity-panel(public-feed @public-change="publicRevision++" :session="store.state.auth.revision")
     n-card.discussions
       template(#header)
         h2.section-title
@@ -71,7 +75,7 @@ h1 span { color: var(--primary); }
 }
 @media (max-width: 47.99rem) {
   .home-main, .home-side { display: contents; }
-  .discussions { grid-row: 4; }
+  .discussions { grid-row: 5; }
   h1 { font-size: 1.25rem; }
   .enter-world { padding-inline: .75rem; }
 }

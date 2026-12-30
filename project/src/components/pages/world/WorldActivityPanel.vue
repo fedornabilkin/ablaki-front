@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AppTextHint from '@/components/AppTextHint.vue';
-import { computed, onMounted, onBeforeUnmount, ref, watchPostEffect, type ObjectDirective } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, watch, watchPostEffect, type ObjectDirective } from 'vue';
 import { NButton, NAlert, NSpin } from 'naive-ui';
 import { useWorldActivity } from '@/hooks/useWorldActivity';
 import type { ActivityScope } from '@/services/api/worldActivity';
@@ -11,6 +11,10 @@ const personal = ref(false);
 const title = computed(() => personal.value ? 'Личная хроника' : props.world || props.publicFeed ? 'Хроника мира' : 'Хроника объекта');
 const scope = computed<ActivityScope>(() => props.publicFeed ? 'chronicle' : personal.value ? 'personal' : props.world ? 'world' : 'object');
 const { items, freshIds, next, loading, error, more, markSeen, reload } = useWorldActivity(scope, computed(() => props.nodeId ?? null), computed(() => props.session), computed(() => props.owner ?? 0));
+const emit = defineEmits<{ 'public-change': [] }>();
+watch(() => items.value[0]?.cursor, (cursor, before) => {
+  if (props.publicFeed && before !== undefined && cursor !== undefined && cursor > before) emit('public-change');
+});
 const toggleLabel = computed(() => personal.value ? (props.world ? 'К хронике мира' : 'К хронике объекта') : 'Личная хроника');
 const date = (value: number) => new Date(value * 1000).toLocaleString('ru-RU');
 

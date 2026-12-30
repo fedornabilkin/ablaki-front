@@ -15,9 +15,10 @@ export function accessRevoked(page: WorldScreen) {
   return page.capabilities?.world_read === false || (!!page.navigation && !accessible(page.navigation.node));
 }
 
-const pool = () => atlasScreens(id => loadWorldScreen(id, false, true));
+const playerScreen = (id: number) => loadWorldScreen(id, false, true);
 
-export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
+export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen = playerScreen) {
+  const pool = () => atlasScreens(fetchScreen);
   let screens = pool();
   const local = shallowRef<AtlasTile[]>([]);
   const gap = ref(false);
@@ -150,7 +151,7 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined) {
     screens.invalidate(tile.node.id);
     for (const id of changed) screens.invalidate(id);
     try {
-      const page = await loadWorldScreen(tile.node.id, false, true);
+      const page = await fetchScreen(tile.node.id);
       if (turn !== generation) return;
       if (accessRevoked(page)) { denied(); return; }
       const fresh = atlasTile(page);
