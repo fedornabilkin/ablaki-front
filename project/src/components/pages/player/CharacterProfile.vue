@@ -97,7 +97,7 @@ article.sheet(:class="'profile-' + layout")
           |  {{ profile.health.hp }} / {{ profile.health.maximum }}
         progress(:value="profile.health.hp" :max="profile.health.maximum")
       router-link.vital(to="/balance" title="Баланс")
-        world-credits(:value="profile.personalCredits")
+        world-credits(live exact :identity="session" :value="store.getters['auth/credits'] ?? profile.personalCredits")
     p(v-if="profile.health.disorderUntil") Расстройство до {{ new Date(profile.health.disorderUntil * 1000).toLocaleString('ru-RU') }}
     router-link.work(v-if="overview.work" :to="'/world/atlas/' + overview.work.node_id")
       font-awesome-icon(icon="hammer")

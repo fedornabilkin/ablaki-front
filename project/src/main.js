@@ -6,7 +6,9 @@ import {applyThemeTokens} from './theme/tokens';
 import App from './App.vue';
 import {router} from './router';
 import {store} from './store/store';
-import {configureApiSession} from './services/httpClient';
+import {setBalanceSession} from './services/balanceSignals';
+import {clearBudgets, invalidateBudgets} from './store/budgets';
+import {configureApiSession, invalidateReads} from './services/httpClient';
 import {setSocketSession} from './services/worldSocket';
 
 import {IconManager} from './fontawesome.js'
@@ -25,7 +27,15 @@ configureApiSession(() => store.getters['auth/token'], () => {
 }, () => Number(store.state.auth.revision));
 
 watch([() => store.getters['auth/token'], () => store.state.auth.revision, () => store.getters['auth/user']?.id],
-  ([token, , user]) => setSocketSession(user && token ? token : ''), { immediate: true, flush: 'sync' });
+  ([token, , user]) => {
+    clearBudgets();
+    setBalanceSession(user && token ? ({personal, objects}) => {
+      invalidateReads();
+      if (personal) void store.dispatch('auth/fetchData', {fresh: true}).catch(() => undefined);
+      if (objects) invalidateBudgets();
+    } : undefined);
+    setSocketSession(user && token ? token : '');
+  }, { immediate: true, flush: 'sync' });
 
 app.component('font-awesome-icon', FontAwesomeIcon)
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { budgetRevision } from '@/store/budgets';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldCredits from '@/components/pages/world/WorldCredits.vue';
 import WorldPaymentSources from './WorldPaymentSources.vue';
@@ -38,6 +39,7 @@ async function load() {
   catch (cause) { if (!disposed && current === generation) error.value = worldError(cause); }
   finally { if (!disposed && current === generation) loading.value = false; }
 }
+watch(budgetRevision, load);
 watch([() => props.nodeId, () => props.session], () => { topUp.value = false; quantity.value = 1; form.name = ''; form.price = ''; form.base_price = ''; void load(); }, { immediate: true, flush: 'sync' });
 watch([busy, topUp, quantity, () => props.writable], clear, { flush: 'sync' });
 watch(form, clear, { flush: 'sync' });
@@ -89,7 +91,7 @@ section.world-garden#garden(:class="{ compact: atlasBedId }" v-if="atlasBedId ||
     template(v-else-if="state.garden")
       router-link(v-if="state.garden.node_id !== nodeId" :to="`/world/nodes/${state.garden.node_id}#garden`") Открыть свой огород
       strong(v-if="atlasBedId && following") Следующая для покупки — грядка №{{ following.ordinal }}.
-      p Открыто {{ state.garden.unlocked }} из 10. Свободный бюджет огорода: #[world-credits(:value="state.garden.available_budget")] .
+      p Открыто {{ state.garden.unlocked }} из 10. Свободный бюджет огорода: #[world-credits(live exact :identity="nodeId" :value="state.garden.available_budget")] .
       p(v-if="!atlasBedId") Базовая цена грядки: #[world-credits(:value="state.garden.base_price")] . Условия приобретённого огорода сохраняются при изменении предложения поселения.
       section.garden-unlock(v-if="state.can_expand" aria-label="Открыть закрытые грядки")
         h3(v-if="!atlasBedId") Открыть закрытые грядки
@@ -116,7 +118,7 @@ section.world-garden#garden(:class="{ compact: atlasBedId }" v-if="atlasBedId ||
       font-awesome-icon(icon="seedling" aria-hidden="true")
       h3 {{ state.offer.name }}
       p Цена огорода: #[world-credits(:value="state.offer.price")] . Цена первой дополнительной грядки — #[world-credits(:value="state.offer.base_price")] , затем стоимость каждой следующей растёт на 20%.
-      p(v-if="state.can_buy") В бюджете усадьбы доступно: #[world-credits(:value="state.site_budget_available ?? '0.0000'")] .
+      p(v-if="state.can_buy") В бюджете усадьбы доступно: #[world-credits(live exact :identity="nodeId" :value="state.site_budget_available ?? '0.0000'")] .
       n-alert(closable v-if="state.can_buy && state.offer.can_afford === false" type="warning")
         span Пополните бюджет усадьбы перед покупкой.
         router-link(:to="{ path: `/world/nodes/${nodeId}`, hash: '#finance' }") Пополнить бюджет

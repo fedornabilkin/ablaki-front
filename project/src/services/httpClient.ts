@@ -6,7 +6,7 @@ let sessionRevision: () => number = () => 0;
 let readEpoch = 0;
 const pendingReads = new Map<string, Promise<AxiosResponse>>();
 
-function invalidateReads() { readEpoch++; pendingReads.clear(); }
+export function invalidateReads() { readEpoch++; pendingReads.clear(); }
 
 // Local development can use a remote test database with a slower connection.
 export const apiClient = axios.create({timeout: import.meta.env.DEV ? 60_000 : 15_000});
@@ -61,7 +61,8 @@ apiClient.interceptors.response.use(response => {
     if (writes(error.config?.method)) invalidateReads();
     const token = readToken();
     // A delayed response from an earlier account must not clear the current session.
-    if (error.response?.status === 401 && token &&
+    // auth/fetchData checks the request generation before accepting a profile 401.
+    if (error.response?.status === 401 && token && !error.config?.url?.endsWith('/v1/users/profile') &&
         error.config?.headers?.get('Authorization') === `Bearer ${token}`) {
         handleUnauthorized();
     }

@@ -216,9 +216,8 @@ const palette = ref<Palette>(), updating = ref(false);
 const notice = ref('');
 const budgetRevision = ref(0);
 // A missing budget receipt must not lock the map or discard its own retry key.
-const budgetCommand = useWorldCommand(session, owner, (_, path) => {
+const budgetCommand = useWorldCommand(session, owner, () => {
   budgetRevision.value++;
-  if (path.endsWith('/invest')) void auth.dispatch('auth/fetchData').catch(() => undefined);
 }, 'budget');
 const command = useWorldCommand(session, owner, result => {
   if (result.packed) return;

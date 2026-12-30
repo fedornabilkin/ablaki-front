@@ -26,7 +26,7 @@ async function create() {
     if (revision !== store.state.auth.revision) return;
     emit('created');
     message.success('Заявка создана');
-    try { await store.dispatch('auth/fetchData'); }
+    try { await store.dispatch('auth/fetchData', { fresh: true }); }
     catch { message.warning('Заявка создана. Обновите профиль, чтобы увидеть актуальный счёт.'); }
   } catch (cause) { error.value = errorText(cause); }
   finally { busy.value = false; }

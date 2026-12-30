@@ -2,9 +2,14 @@
 import { computed } from 'vue';
 import { formatAccountNumber } from '@/services/api/header';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
-const props = defineProps<{ value: unknown; identity?: unknown }>();
-const { displayed, direction } = useAnimatedNumber(() => props.value, () => props.identity);
-const text = computed(() => formatAccountNumber(displayed.value));
+import { useBalancePulse } from '@/hooks/useBalancePulse';
+import { formatExactCredits } from '@/entities/world/credits';
+const props = defineProps<{ value: unknown; identity?: unknown; money?: boolean }>();
+const pulse = useBalancePulse(() => props.money ? props.value : null, () => props.identity);
+const animation = useAnimatedNumber(() => props.money ? null : props.value, () => props.identity);
+const displayed = computed(() => props.money ? Number(props.value) : animation.displayed.value);
+const direction = computed(() => props.money ? pulse.value : animation.direction.value);
+const text = computed(() => props.money ? formatExactCredits(props.value) : formatAccountNumber(displayed.value));
 const short = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumSignificantDigits: 3 });
 const abbreviated = computed(() => displayed.value !== null && Math.abs(displayed.value) >= 10000
   ? short.format(displayed.value) : null);
@@ -26,3 +31,4 @@ strong.animated-number(:class="direction")
 .increased { color: #79cc95; text-shadow: 0 0 .6rem #79cc9544; }
 .decreased { color: var(--primary); text-shadow: 0 0 .6rem var(--primary-soft); }
 </style>
+<style scoped src="./balancePulse.css"></style>

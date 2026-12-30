@@ -41,7 +41,7 @@ export function useDailyRewards() {
       message[received ? 'success' : 'info'](received ? 'Ежедневная награда получена.' : 'Эта награда сегодня уже получена.');
       await available.refresh();
       if (!current()) return;
-      try { await store.dispatch('auth/fetchData'); }
+      try { await store.dispatch('auth/fetchData', { fresh: true }); }
       catch { if (current()) message.warning('Награда обработана, но счёт не обновился. Обновите профиль.'); }
     } catch (cause) { if (current()) message.error(errorText(cause)); }
     finally { claiming.value = null; }

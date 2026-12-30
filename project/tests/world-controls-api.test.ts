@@ -1,3 +1,4 @@
+import { setBalanceSession } from '../src/services/balanceSignals';
 import { gardenInput, loadGarden } from '../src/services/api/worldGarden';
 import { harvestInput, loadHarvest } from '../src/services/api/worldHarvest';
 import { occupiesCell } from '../src/entities/world/coordinates';
@@ -41,14 +42,19 @@ it('uses the restored account on a pending handshake and discards guest subscrip
     const guest = vi.fn(), member = vi.fn(), revoked = vi.fn();
     subscribeSocket('online', () => ({}), guest, revoked);
     const [ws] = Socket.instances;
+    const sync = vi.fn();
+    setBalanceSession(sync);
     setSocketSession('restored');
     subscribeSocket('inbox', () => ({}), member, vi.fn());
     expect(Socket.instances).toHaveLength(1);
     expect(ws.close).not.toHaveBeenCalled();
     expect(revoked).toHaveBeenCalledWith(true);
     ws.open();
-    expect(ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ op: 'auth', token: 'restored' }));
+    expect(ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ op: 'auth', token: 'restored', balances: true }));
     ws.onmessage?.({ data: JSON.stringify({ ready: true }) });
+    expect(sync).toHaveBeenCalledExactlyOnceWith({ personal: true, objects: true });
+    ws.onmessage?.({ data: JSON.stringify({ balances_changed: { personal: false, objects: true, amount: '7' } }) });
+    expect(sync).toHaveBeenLastCalledWith({ personal: false, objects: true });
     const subs = ws.send.mock.calls.map(([json]) => JSON.parse(json)).filter(frame => frame.op === 'sub');
     expect(subs.map(frame => frame.channel)).toEqual(['inbox']);
     ws.onmessage?.({ data: JSON.stringify({ key: subs[0].key, data: 'snapshot' }) });
@@ -56,13 +62,15 @@ it('uses the restored account on a pending handshake and discards guest subscrip
     expect(guest).not.toHaveBeenCalled();
     setSocketSession('');
     expect(ws.close).toHaveBeenCalledOnce();
+    ws.onmessage?.({ data: JSON.stringify({ balances_changed: { personal: true, objects: true } }) });
+    expect(sync).toHaveBeenCalledTimes(2);
     const off = subscribeSocket('online', () => ({}), guest, vi.fn());
     off();
     const abandoned = Socket.instances[1];
     abandoned.open();
     expect(abandoned.close).toHaveBeenCalledOnce();
     expect(abandoned.send).not.toHaveBeenCalled();
-  } finally { setSocketSession(''); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  } finally { setBalanceSession(); setSocketSession(''); vi.unstubAllGlobals(); vi.useRealTimers(); }
 });
 
 it('multiplexes tab subscriptions, resumes the cursor and lets a hidden tab lapse', async () => {

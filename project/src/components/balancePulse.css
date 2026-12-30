@@ -1,0 +1,9 @@
+@media (prefers-reduced-motion: no-preference) {
+  .credit-up { --balance-tint: #7bdf97; }
+  .credit-down { --balance-tint: #ff8787; }
+  .credit-up, .credit-down {
+    transition: color .12s ease-out, text-shadow .12s ease-out;
+    color: var(--balance-tint);
+    text-shadow: 0 0 .55rem color-mix(in srgb, var(--balance-tint) 40%, transparent);
+  }
+}
