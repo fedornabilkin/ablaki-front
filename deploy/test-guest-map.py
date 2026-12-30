@@ -9,8 +9,8 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-OLD = '1d9c6151d3f545ff8013720eb6e117f558fea7d2'
-NEW = 'e8a1b8280b4264ec6e2e7df7727c544b6b41b406'
+OLD = 'e8a1b8280b4264ec6e2e7df7727c544b6b41b406'
+NEW = 'c5fc0bcd876192f1bf578c3f21330cca8698c95f'
 QA = 'utm_source=telegram&utm_medium=social&utm_campaign=ablakin_world&utm_content=qa_guest_map'
 TAGS = parse_qs(QA)
 BOARD = '#atlas.spectator .pan-map'
@@ -202,9 +202,20 @@ def check_site(p, board, site):
     ids = objects.evaluate_all('els => els.map(e => Number(e.dataset.nodeId))')
     print('Expected, matched on camp, all in viewport',len(expected),len(set(ids) & expected),len(ids))
     assert expected <= set(ids) and all(i > 0 for i in ids)
+    posts = p.locator('#atlas .signs > use.waypost')
+    print('Guest wooden wayposts', posts.count())
+    assert posts.evaluate_all('''els=>els.every(e=>e.getAttribute('href').endsWith('-waypost') &&
+        e.parentElement.getAttribute('aria-hidden')==='true' && getComputedStyle(e).pointerEvents==='none')''')
+    assert not p.locator('#atlas .dock-caption, #atlas .dock-actions').count()
     if expected:
         child = min(expected)
         p.locator('.landmark[data-node-id="' + str(child) + '"][tabindex="0"]').first.focus()
+        p.keyboard.press('Space')
+        p.wait_for_timeout(450)
+        assert p.locator('.landmark[aria-pressed=true][data-node-id="' + str(child) + '"]').count()
+        assert p.locator('.sprite-label.active').count()
+        assert not p.locator('#atlas .dock, #atlas .dock-caption, #atlas .dock-actions').count()
+        print('Guest landmark selected with a caption only')
         p.keyboard.press('Enter')
         p.wait_for_function("id => new URL(location.href).searchParams.get('atlas') === id",arg=str(child))
         p.wait_for_timeout(1100)
@@ -219,6 +230,11 @@ def check_market(p, board, market_id):
     resources = p.evaluate("performance.getEntriesByType('resource').map(r=>r.name)")
     atlas = next(u for u in resources if re.fullmatch(re.escape(SITE) + r'/assets/WorldAtlas-[\w-]+\.js', u))
     source = get(p.request, atlas).body().decode('utf-8')
+    assert 'dock-caption' in source and 'dock-actions' in source
+    scene = re.search(r'WorldBuildTile-[\w-]+\.js', source)
+    code = source if 'waypost' in source else get(p.request, SITE + '/assets/' + scene.group()).body().decode('utf-8')
+    assert 'waypost' in code
+    print('Atlas selection and wooden waypost assets verified')
     name = re.search(r'AtlasMarketDialog-[\w-]+\.js', source).group()
     trade = get(p.request, SITE + '/assets/' + name).body().decode('utf-8')
     assert all(s in trade for s in ('atlas-market-dialog', 'Спишется', 'Поступит'))
