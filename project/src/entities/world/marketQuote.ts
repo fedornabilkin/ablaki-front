@@ -16,7 +16,7 @@ export function marketQuote(state: MarketState, choice: MarketChoice, count: num
     : [['Выкуп', item.bid], ['Удержание', fees.withholding]];
   const sum = lines.reduce((s, [, value], i) => s + (!buy && i === 1 ? -1n : 1n) * creditUnits(value), 0n);
   let blocked = '';
-  if (!fees || sum !== creditUnits(unit)) blocked = 'Нужен новый расчёт рынка.';
+  if ((state.direct && (!item.stock || fees?.delivery !== '0.0000')) || !fees || sum !== creditUnits(unit)) blocked = 'Нужен новый расчёт рынка.';
   else if (!(buy ? state.buyRemaining : state.sellRemaining)) blocked = 'На сегодня лимит сделок исчерпан.';
   else if (buy && state.daily && creditUnits(state.daily.spent) + creditUnits(total) > creditUnits(state.daily.maximum))
     blocked = 'Сумма выше остатка дневного лимита.';
@@ -26,6 +26,6 @@ export function marketQuote(state: MarketState, choice: MarketChoice, count: num
     blocked = 'На рынке не хватает средств для выкупа.';
   return {
     total, blocked, lines: lines.map(([name, price], i) => ({ name, amount: marketTotal(price, count), deduct: !buy && i === 1 })),
-    input: { direction: side, inventory_id: item.inventoryId, quantity: count, unit_price_cr: unit, profile_version: state.version },
+    input: { ...item.stock, direction: side, inventory_id: item.inventoryId, quantity: count, unit_price_cr: unit, profile_version: state.version },
   };
 }

@@ -4,8 +4,8 @@ import config from '@/config/config';
 import { integer, record } from './world';
 
 export interface MarketFees { delivery: string; city: string; owner: string; withholding: string }
-export interface MarketItem { category?: string; fees?: MarketFees; description?: string; item_code?: string; inventoryId: number; name: string; icon: string; quantity: number; buy: string; sell: string; base: string; bid: string }
-export interface MarketState { categories?: string[]; nodeId?: number; daily?: { spent: string; maximum: string }; cityId: number; version: number; maximum: number; nextDelivery: number; reserve: string; buy: MarketItem[]; sell: MarketItem[]; buyRemaining: number; sellRemaining: number; fees: { delivery: number; city: number; owner: number; sell: number } }
+export interface MarketItem { stock?: { stock_revision: number; item_id: number }; category?: string; fees?: MarketFees; description?: string; item_code?: string; inventoryId: number; name: string; icon: string; quantity: number; buy: string; sell: string; base: string; bid: string }
+export interface MarketState { direct?: boolean; categories?: string[]; nodeId?: number; daily?: { spent: string; maximum: string }; cityId: number; version: number; maximum: number; nextDelivery: number; reserve: string; buy: MarketItem[]; sell: MarketItem[]; buyRemaining: number; sellRemaining: number; fees: { delivery: number; city: number; owner: number; sell: number } }
 function money(value: unknown): string {
   if (typeof value !== 'string' || !/^\d{1,16}\.\d{4}$/.test(value)) throw new Error('invalid-world-response');
   return value;
@@ -18,14 +18,14 @@ function items(value: unknown): MarketItem[] {
     const fees = p.delivery_cr === undefined && p.sell_burn_cr === undefined ? undefined : {
       delivery: money(p.delivery_cr), city: money(p.city_cr), owner: money(p.owner_cr), withholding: money(p.sell_burn_cr),
     };
-    return { ...(typeof r.category === "string" ? { category:r.category } : {}), fees, ...descriptionField(r.description), inventoryId: integer(r.inventory_id, 1), ...(typeof r.item_code === 'string' ? { item_code: r.item_code } : {}), name: r.name, icon: r.icon || 'cubes', quantity: integer(r.quantity, 1), buy: money(p.buy_cr), sell: money(p.sell_cr), base: money(p.base_cr), bid: money(p.bid_cr) };
+    return { ...(r.revision === undefined ? {} : { stock: { stock_revision: integer(r.revision, 1), item_id: integer(r.item_id, 1) } }), ...(typeof r.category === "string" ? { category:r.category } : {}), fees, ...descriptionField(r.description), inventoryId: integer(r.inventory_id, 1), ...(typeof r.item_code === 'string' ? { item_code: r.item_code } : {}), name: r.name, icon: r.icon || 'cubes', quantity: integer(r.quantity, 1), buy: money(p.buy_cr), sell: money(p.sell_cr), base: money(p.base_cr), bid: money(p.bid_cr) };
   });
 }
 export function parseMarket(value: unknown): MarketState {
   const r = record(value), m = record(r.market), buy = record(r.buy), sell = record(r.sell);
   const limits = record(buy.limits);
   const daily = limits.spent_cr === undefined ? undefined : { spent: money(limits.spent_cr), maximum: money(limits.maximum_cr) };
-  return { ...(Array.isArray(r.categories) ? { categories:r.categories.filter(category => typeof category === 'string') } : {}), daily, nodeId: m.node_id === undefined ? undefined : integer(m.node_id, 1), cityId: integer(m.city_id, 1), version: integer(m.profile_version, 1), maximum: integer(m.max_quantity, 1, 100),
+  return { ...(m.direct === true ? { direct: true } : {}), ...(Array.isArray(r.categories) ? { categories:r.categories.filter(category => typeof category === 'string') } : {}), daily, nodeId: m.node_id === undefined ? undefined : integer(m.node_id, 1), cityId: integer(m.city_id, 1), version: integer(m.profile_version, 1), maximum: integer(m.max_quantity, 1, 100),
     nextDelivery: integer(m.next_delivery_at), reserve: money(m.buyback_available_cr), buy: items(buy.items), sell: items(sell.items),
     buyRemaining: integer(record(buy.limits).remaining), sellRemaining: integer(record(sell.limits).remaining), fees: { delivery: integer(record(m.fees).delivery_bps, 0, 10000), city: integer(record(m.fees).city_bps, 0, 10000), owner: integer(record(m.fees).owner_bps, 0, 10000), sell: integer(record(m.fees).sell_burn_bps, 0, 10000) } };
 }

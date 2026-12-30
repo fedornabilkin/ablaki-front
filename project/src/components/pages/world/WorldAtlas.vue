@@ -333,12 +333,14 @@ const here = (n: WorldNode) => location.value ? visibleLocation.value?.node_id =
 const marketNode = computed(() => {
   const target = selected.value ?? node.value;
   if (owner.value && !gap.value && screen.value?.capabilities?.storage_v2 && target?.status === 'active' && accessible(target)
-    && target.extensions?.includes('market')) return target;
+    && (target.extensions?.includes('market') || target.extensions?.includes('depot_trade'))) return target;
 });
+const directTrade = computed(() => !!marketNode.value?.extensions?.includes('depot_trade'));
+const tradeLabel = computed(() => directTrade.value ? 'Торговать на складе без доставки' : 'Открыть рынок');
 const marketOpen = ref(false), marketRevision = ref(0);
 const marketBudget = computed(() => {
   const target = marketNode.value;
-  if (!target?.owned_by_me || !canViewBudget(target)) return;
+  if (directTrade.value || !target?.owned_by_me || !canViewBudget(target)) return;
   return target.id === node.value?.id ? 'header' : 'selected';
 });
 function marketChanged(id: number, changes: Parameters<typeof reconcileMap>[1], recovered: boolean) {
@@ -897,7 +899,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
                 world-hero-finances(:key="[owner, session, node.id].join(':')" :node="node" :owner="owner" :session="session" :revision="node.revision"
                 :atlas-command="budgetCommand" :payment-revision="budgetRevision" :writable="!!writable && !updating" :disabled="loading")
               world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
-          button.storage-trigger(v-if="marketNode && !cell" type="button" aria-label="Открыть рынок" title="Открыть рынок" aria-haspopup="dialog"
+          button.storage-trigger(v-if="marketNode && !cell" type="button" :aria-label="tradeLabel" :title="tradeLabel" aria-haspopup="dialog"
             :disabled="loading || locked" @click="closeTools(); marketOpen = true")
             font-awesome-icon(icon="store" aria-hidden="true")
             span Рынок
@@ -910,7 +912,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           button.info-trigger(ref="info" type="button" aria-label="Сведения о карте" :title="title" aria-controls="atlas-info" :aria-expanded="!!panel" @click="panel ? closeTools() : togglePanel('info')")
             font-awesome-icon(:icon="faCircleInfo" aria-hidden="true")
         atlas-market-dialog(v-if="marketOpen && marketNode" :key="[owner, session, marketNode.id].join(':')" :owner="owner" :session="session"
-          :node-id="marketNode.id" :stall="stall" :revision="marketRevision" :budget-mode="marketBudget"
+          :node-id="marketNode.id" :stall="stall" :direct="directTrade" :revision="marketRevision" :budget-mode="marketBudget"
           :wallet="String(auth.getters['auth/credits'] ?? '')" :position="location?.revision"
           :is-here="!!here(marketNode) && !location?.journey" :writable="!!screen.capabilities?.world_write && !locked && !loading" @close="marketOpen = false")
         .objects#atlas-info(v-if="panel" role="region" aria-label="Сведения о карте")
@@ -950,7 +952,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
             .dock-actions
-              button(v-if="marketNode" type="button" title="Открыть рынок" aria-label="Открыть рынок" aria-haspopup="dialog"
+              button(v-if="marketNode" type="button" :title="tradeLabel" :aria-label="tradeLabel" aria-haspopup="dialog"
                 :disabled="loading || locked" @click="closeTools(); marketOpen = true")
                 font-awesome-icon(icon="store" aria-hidden="true")
               template(v-if="warehouse")

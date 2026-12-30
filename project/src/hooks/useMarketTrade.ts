@@ -9,7 +9,7 @@ import { marketQuote, type MarketChoice } from '@/entities/world/marketQuote';
 import { formatExactCredits } from '@/entities/world/credits';
 
 export interface MarketContext {
-  nodeId: number; session: number; owner: number; writable: boolean; isHere: boolean;
+  direct?: boolean; nodeId: number; session: number; owner: number; writable: boolean; isHere: boolean;
   position?: number; revision?: number; wallet?: string; budgetMode?: 'header' | 'selected';
 }
 
@@ -39,7 +39,7 @@ export function useMarketTrade(ctx: MarketContext, notify: (type: 'success' | 'w
   const quantity = ref('1'), loading = ref(false), error = ref('');
   const path = computed(() => 'markets/' + ctx.nodeId + '/trade');
   // Same scope as the archive market. A missing receipt survives closing the dialog or reloading the tab.
-  const runner = useSimpleWorldCommand(computed(() => ctx.owner + '.market.' + (state.value?.cityId ?? ctx.nodeId)), computed(() => ctx.session));
+  const runner = useSimpleWorldCommand(computed(() => ctx.owner + '.market.' + (ctx.direct ? ctx.nodeId : state.value?.cityId ?? ctx.nodeId)), computed(() => ctx.session));
   const { pending, busy } = runner;
   const maximum = computed(() => Math.min(choice.value?.item.quantity ?? 0, state.value?.maximum ?? 0));
   const quote = computed(() => choice.value && state.value && /^[1-9]\d{0,2}$/.test(quantity.value)
@@ -56,7 +56,7 @@ export function useMarketTrade(ctx: MarketContext, notify: (type: 'success' | 'w
     return summary(input.direction === 'buy', input.quantity, marketTotal(input.unit_price_cr, input.quantity));
   });
   const canRetry = computed(() => !!pending.value && !!previous.value && allowed.value && !busy.value && !loading.value &&
-    (pending.value.path === path.value || pending.value.path === 'markets/' + state.value?.cityId + '/trade'));
+    (pending.value.path === path.value || !ctx.direct && pending.value.path === 'markets/' + state.value?.cityId + '/trade'));
   function summary(buy: boolean, count: number, total: string) {
     return count + ' шт. · ' + (buy ? '−' : '+') + formatExactCredits(total) + ' Cr';
   }
@@ -72,7 +72,7 @@ export function useMarketTrade(ctx: MarketContext, notify: (type: 'success' | 'w
     try {
       const next = await loadMarket(ctx.nodeId, request.signal);
       if (version !== sequence) return;
-      if (next.nodeId !== ctx.nodeId) throw new Error('invalid-market-address');
+      if (next.nodeId !== ctx.nodeId || !!next.direct !== !!ctx.direct) throw new Error('invalid-market-address');
       state.value = next;
     } catch (cause) {
       if (version !== sequence) return;

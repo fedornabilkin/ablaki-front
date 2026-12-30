@@ -16,7 +16,7 @@ import WorldHelpHint from './WorldHelpHint.vue';
 import WorldCredits from './WorldCredits.vue';
 
 const props = defineProps<{ nodeId: number; owner: number; session: number; isHere: boolean; position?: number;
-  stall?: import('@/entities/world/marketStalls').Stall; writable: boolean; wallet?: string; revision?: number; budgetMode?: 'header' | 'selected' }>();
+  direct?: boolean; stall?: import('@/entities/world/marketStalls').Stall; writable: boolean; wallet?: string; revision?: number; budgetMode?: 'header' | 'selected' }>();
 const budget = useMarketBudget(props);
 const emit = defineEmits<{ close: [] }>();
 const messages = useToasts();
@@ -30,13 +30,15 @@ const details = ref(false);
 const { state, choice, quantity, quote, maximum, busy, pending, loading, error, locked,
   previous, atMarket, canConfirm, canRetry, choose, back, confirm, load } = useMarketTrade(props, notify);
 const buy = computed(() => choice.value?.side === 'buy');
-const title = computed(() => !choice.value ? 'Рынок' : buy.value ? 'Покупка' : 'Продажа');
+const venue = computed(() => props.direct ? 'Склад бота' : 'Рынок');
+const arrival = computed(() => props.direct ? 'Для сделки дойдите до склада.' : 'Для сделки дойдите до рынка.');
+const title = computed(() => !choice.value ? venue.value : buy.value ? 'Покупка' : 'Продажа');
 const filtered = ref(true);
 const rows = (side: 'buy' | 'sell') => (state.value?.[side] ?? []).filter(row =>
   !filtered.value || !props.stall || row.category === props.stall.code);
 const columns = computed(() => [
   { bag: true, name: 'Рюкзак', verb: 'Продать', side: 'sell' as const, left: state.value?.sellRemaining },
-  { bag: false, name: 'Рынок', verb: 'Купить', side: 'buy' as const, left: state.value?.buyRemaining },
+  { bag: false, name: venue.value, verb: 'Купить', side: 'buy' as const, left: state.value?.buyRemaining },
 ]);
 const { drag, start, move, end, cancel } = useColumnDrag<MarketItem>(locked, choose);
 let dragged = false;
@@ -106,7 +108,7 @@ atlas-object-dialog.atlas-market-dialog(icon="store" :title="title" :locked="bus
               small Осталось сделок сегодня · {{ buy ? state?.buyRemaining : state?.sellRemaining }}
         p.problem(v-if="quote.blocked" role="alert") {{ quote.blocked }}
       p.problem(v-else role="alert") Введите целое число от 1 до {{ maximum }}.
-      p(v-if="!atMarket") Для сделки дойдите до рынка.
+      p(v-if="!atMarket") {{ arrival }}
       p(v-else-if="!writable") Только просмотр
       .actions
         button(type="button" :disabled="busy" @click="back") Отмена
@@ -114,7 +116,7 @@ atlas-object-dialog.atlas-market-dialog(icon="store" :title="title" :locked="bus
           font-awesome-icon(v-if="busy" icon="spinner" spin)
           | {{ buy ? 'Купить' : 'Продать' }}
     template(v-else)
-      world-travel-notice(v-if="!atMarket && writable && state" :node-id="nodeId" :session="session" message="Для сделки дойдите до рынка.")
+      world-travel-notice(v-if="!atMarket && writable && state" :node-id="nodeId" :session="session" :message="arrival")
       p(v-else-if="!writable") Только просмотр
       p.problem(v-if="error" role="alert") {{ error }}
       .recovery(v-if="pending && !loading")
@@ -122,6 +124,7 @@ atlas-object-dialog.atlas-market-dialog(icon="store" :title="title" :locked="bus
         strong(v-if="previous") {{ previous }}
         button.confirm(type="button" :disabled="!canRetry" @click="confirm(true)") {{ busy ? 'Проверяем…' : 'Проверить и завершить' }}
       button.retry(v-if="!state && !loading" type="button" @click="load()") Обновить рынок
+    small(v-if="direct && !choice") Самовывоз · без доставки
     button.filter(v-if="stall && !choice && !pending" type="button" :aria-pressed="filtered" @click="filtered = !filtered") {{ stall.name }} · {{ filtered ? 'Показать всё' : 'Фильтр' }}
     .columns(v-show="!choice && !pending && (state || loading)" :aria-busy="loading")
       section(v-for="col in columns" :key="col.side" :class="[col.bag ? 'bag' : 'store', { over: drag?.over && drag.moving && drag.bag !== col.bag }]" :aria-label="col.name")
@@ -139,7 +142,7 @@ atlas-object-dialog.atlas-market-dialog(icon="store" :title="title" :locked="bus
           p.empty(v-if="!rows(col.side).length") {{ col.bag ? 'Нет сырья для продажи' : 'Товаров пока нет' }}
       .loading(v-if="loading" role="status")
         font-awesome-icon(icon="spinner" spin)
-        | Обновляем рынок…
+        | Обновляем остатки…
     .ghost(v-if="drag?.moving" aria-hidden="true" :style="{ left: drag.x + 'px', top: drag.y + 'px' }")
       item-art(:code="drag.item.item_code" :icon="drag.item.icon")
       b {{ drag.bag ? 'Продать' : 'Купить' }}
