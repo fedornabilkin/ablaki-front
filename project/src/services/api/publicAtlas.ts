@@ -77,7 +77,7 @@ export async function loadPublicAtlas(id: number | null, addresses = new Exterio
 
 // Already drawn neighbouring yards are views of this very same city response.
 // Do not issue another GET or keep the previous facade after a placement disappears.
-export async function publicFrames(id: number | null, addresses: ExteriorAddresses, loaded?: Set<number>): Promise<{ page: WorldScreen; related: Map<number, WorldScreen | null> }> {
+export async function publicFrames(id: number | null, addresses: ExteriorAddresses, loaded?: Set<number>, checkPlacement = false): Promise<{ page: WorldScreen; related: Map<number, WorldScreen | null> }> {
   const yard = id === null ? undefined : addresses.yard(id);
   const parent = yard?.parent ?? id;
   if (parent !== null && (!Number.isSafeInteger(parent) || parent < 1)) throw new Error('invalid-public-map');
@@ -93,11 +93,22 @@ export async function publicFrames(id: number | null, addresses: ExteriorAddress
       const matches = data.items.filter(n => n.type === 'PLOT' && n.plot_kind === 'campsite'
         && n.coordinates.x + ',' + n.coordinates.y === yard.point);
       if (matches.length === 1 && Number.isSafeInteger(matches[0].id) && matches[0].id > 0) {
-        return publicFrames(matches[0].id, addresses, loaded);
+        return publicFrames(matches[0].id, addresses, loaded, checkPlacement);
       }
     }
     const page = publicScreen(data, parent, addresses, yard ? id! : undefined);
     const related = new Map<number, WorldScreen | null>();
+    // One city read on a live invalidation checks all real neighbour anchors.
+    // Ordinary camera loads and the idle timer still read just their own map.
+    const cityId = page.navigation?.parent_id;
+    if (checkPlacement && cityId && loaded?.has(cityId) && !yard
+      && data.path.at(-1)?.plot_kind === 'campsite' && data.path.at(-2)?.type === 'SETTLEMENT') {
+      const city = await loadPublicAtlas(cityId, addresses);
+      if (!city.map?.items.some(n => n.id === id)) {
+        throw Object.assign(new Error('camp-unavailable'), { response: { status: 404 } });
+      }
+      related.set(cityId, city);
+    }
     if (loaded && parent && data.path.at(-1)?.type === 'SETTLEMENT') {
       const city = yard ? publicScreen(data, parent, addresses) : page;
       const available = new Set(city.map?.items.map(item => item.id));

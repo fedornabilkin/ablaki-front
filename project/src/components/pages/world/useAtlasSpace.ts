@@ -291,7 +291,7 @@ export function useAtlasSpace(preload: Preload, focus: (tile?: AtlasTile) => voi
     }
     previousKeys = '';
     loaded.value = Array.from(pages.values());
-    if (subdivisions.value.size) update(true);
+    if (subdivisions.value.size || replacements.size > 1) update(true);
   }
   function cached(id: number) { return loaded.value.find(t => t.node.id === id)?.page; }
   return { space: display, depth, current, loaded, levels, start, reset, viewport, error, busy, cached, replace, hold, context };
