@@ -1,165 +1,119 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { faWarehouse } from '@fortawesome/free-solid-svg-icons';
+import { computed, shallowRef, watch, ref } from 'vue';
+import { faBoxOpen, faWarehouse, faRightLeft } from '@fortawesome/free-solid-svg-icons';
 import AtlasObjectDialog from './AtlasObjectDialog.vue';
 import ItemCellContent from '@/components/ItemCellContent.vue';
-import type { WorldCommandRunner } from '@/hooks/useWorldCommand';
-import { useAtlasStorage } from '@/hooks/useAtlasStorage';
-import type { MapBounds, WorldMapData } from '@/entities/world/types';
-import { transferPlaces } from '@/entities/world/atlasStorage';
-import { storageTransfer } from '@/entities/world/storageInteraction';
+import ItemArt from '@/components/ItemArt.vue';
+import type { AtlasStorage } from '@/hooks/useAtlasStorage';
+import type { StorageItem } from '@/services/api/worldStorage';
 
-const props = defineProps<{
-  nodeId: number; label: string; revision: number; session: number; writable: boolean;
-  command: WorldCommandRunner; map: WorldMapData; bounds?: MapBounds;
+const { storage } = defineProps<{ storage: AtlasStorage }>();
+const { pair, stores, chosen, loading, sending, locked, pending, ownPending, writable, error, receipt, choose, transfer } = storage;
+const disabled = computed(() => locked.value || loading.value || !!pending.value || !writable.value);
+const columns = computed(() => pair.value ? [
+  { bag: true, label: 'Рюкзак', view: pair.value.pack },
+  { bag: false, label: 'Склад', view: pair.value.store },
+] : []);
+const tabs = ref<HTMLElement>();
+watch([tabs, chosen], () => {
+  const box = tabs.value, current = box?.querySelector?.<HTMLElement>('[aria-pressed=true]');
+  if (box && current) box.scrollLeft += current.getBoundingClientRect().left - box.getBoundingClientRect().left + (current.offsetWidth - box.clientWidth) / 2;
+}, { flush: 'post' });
+const drag = shallowRef<{
+  id: number; bag: boolean; item: StorageItem; start: number; x: number; y: number;
+  target: HTMLElement; moving: boolean; over: boolean;
 }>();
-defineEmits<{ close: [] }>();
-const { pair, stores, loading, sending, locked, pending, ownPending, canWrite, error, receipt, refresh, transfer } = useAtlasStorage(props);
-const fromPack = ref(true), selected = ref<number>(), quantity = ref(1);
-const position = ref<number>(), instance = ref<number | null>(null);
-const visible = ref(48);
-const search = ref(''), grid = ref<HTMLElement>();
-const source = computed(() => fromPack.value ? pair.value?.pack : pair.value?.store);
-const target = computed(() => fromPack.value ? pair.value?.store : pair.value?.pack);
-const placement = computed(() => pair.value?.store.storage.kind === 'placement');
-const placing = computed(() => fromPack.value && placement.value);
-const context = computed(() => {
-  const bounds = props.map.bounds ?? props.bounds;
-  return bounds ? { map: props.map, bounds } : undefined;
-});
-const rows = computed(() => source.value?.items.filter(row => row.name.toLowerCase().includes(search.value.trim().toLowerCase())) ?? []);
-const item = computed(() => source.value?.items.find(i => i.id === selected.value));
-const places = computed(() => source.value && item.value && target.value
-  ? transferPlaces(source.value, item.value, target.value, context.value) : []);
-const limit = computed(() => placing.value || instance.value !== null ? 1 : Math.min(item.value?.quantity ?? 1, 10000));
-const input = computed(() => source.value && target.value && item.value && position.value &&
-  places.value.some(place => place.position === position.value)
-  ? storageTransfer(source.value, item.value, target.value, position.value, quantity.value, instance.value, context.value) : null);
-
-watch([pair, fromPack], () => {
-  selected.value = undefined;
-  search.value = ''; visible.value = 48;
-  if (grid.value) grid.value.scrollTop = 0;
-}, { flush: 'sync' });
-watch(search, () => {
-  selected.value = undefined; visible.value = 48;
-  if (grid.value) grid.value.scrollTop = 0;
-});
-watch(selected, () => {
-  instance.value = null;
-  quantity.value = 1;
-  position.value = placing.value ? undefined : places.value[0]?.position;
-}, { flush: 'sync' });
-watch(instance, () => { quantity.value = 1; });
-function choose(id: number) {
-  if (locked.value || pending.value) return;
-  receipt.value = ''; error.value = '';
-  selected.value = selected.value === id ? undefined : id;
+function cancel() { drag.value = undefined; }
+watch([pair, disabled], cancel, { flush: 'sync' });
+function start(e: PointerEvent, bag: boolean, item: StorageItem) {
+  if (disabled.value || e.button !== 0 || !e.isPrimary || drag.value) return cancel();
+  const button = e.currentTarget as HTMLElement;
+  const target = button.closest('.columns')?.querySelector<HTMLElement>(bag ? '.store' : '.bag');
+  if (!target) return;
+  button.setPointerCapture(e.pointerId);
+  drag.value = { id: e.pointerId, bag, item, start: e.clientX, x: e.clientX, y: e.clientY, target, moving: false, over: false };
 }
-function move() {
-  if (input.value && !pending.value && canWrite.value) void transfer(input.value);
+function move(e: PointerEvent) {
+  const d = drag.value;
+  if (!d || d.id !== e.pointerId) return;
+  const x = e.clientX, y = e.clientY, box = d.target.getBoundingClientRect();
+  const over = x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+  drag.value = { ...d, x, y, over, moving: d.moving || Math.abs(d.start - x) >= 8 };
 }
-function changeStore(event: Event) {
-  const id = Number((event.target as HTMLSelectElement).value);
-  if (!stores.value.some(row => row.id === id)) return;
-  fromPack.value = true;
-  refresh(id);
+function end(e: PointerEvent) {
+  move(e);
+  const d = drag.value;
+  cancel();
+  if (d?.id === e.pointerId && d.moving && d.over) void transfer(d.bag, d.item);
 }
 </script>
 <template lang="pug">
-atlas-object-dialog.atlas-storage-dialog(icon="box" :title="'Хранилище · ' + label" :locked="locked" @close="$emit('close')")
-  section.stash(aria-label="Перенос предметов" :aria-busy="loading || sending")
-    .store-heading(v-if="!loading")
-      select(v-if="pair && stores.length > 1" :value="pair?.store.storage.id ?? ''" :disabled="locked" aria-label="Выбрать хранилище" @change="changeStore")
-        option(value="" disabled) Выберите хранилище
-        option(v-for="h in stores" :key="h.id" :value="h.id") {{ h.name }}
-      strong(v-else-if="pair") {{ pair.store.storage.name }}
-      strong(v-else-if="stores.length") Выберите хранилище
-      span(v-else) {{ error ? 'Хранилище недоступно' : 'Здесь пока нет хранилища' }}
-      button.icon(type="button" aria-label="Обновить хранилище" title="Обновить хранилище" :disabled="locked" @click="refresh()")
-        font-awesome-icon(icon="rotate" aria-hidden="true")
-    p(v-if="loading" role="status") Загружаем вещи…
-    .destinations(v-if="!pair && stores.length")
-      button(v-for="h in stores" :key="h.id" type="button" :data-store="h.id" @click="refresh(h.id)")
-        font-awesome-icon(:icon="h.kind === 'stockpile' ? faWarehouse : 'cube'" aria-hidden="true")
-        span {{ h.name }}
-        font-awesome-icon(icon="arrow-right" aria-hidden="true")
-    template(v-if="pair")
-      .sides(role="group" aria-label="Откуда взять предмет")
-        button(type="button" :aria-pressed="fromPack" :disabled="locked" @click="fromPack = true")
-          font-awesome-icon(icon="bag-shopping" aria-hidden="true")
-          span Рюкзак
-          small {{ pair.pack.total }}/{{ pair.pack.storage.capacity }}
-        button(type="button" :aria-pressed="!fromPack" :disabled="locked" @click="fromPack = false")
-          font-awesome-icon(:icon="placement ? 'cube' : faWarehouse" aria-hidden="true")
-          span {{ placement ? 'На карте' : 'Склад' }}
-          small {{ placement ? pair.store.total : pair.store.total + '/' + pair.store.storage.capacity }}
-      input.search(v-if="source && source.items.length > 12" type="search" v-model="search" :disabled="locked" aria-label="Поиск по названию" placeholder="Найти предмет")
-      .items(ref="grid" v-if="rows.length")
-        item-cell-content.tile(v-for="row in rows.slice(0, visible)" :key="row.id" as="button" type="button" :name="row.name" :code="row.item_code" :icon="row.icon"
-          :quantity="row.quantity" :aria-pressed="selected === row.id" :aria-label="row.name + ', ' + row.quantity + ' шт., место ' + row.position"
-          :disabled="locked || !!pending || !canWrite" @click="choose(row.id)")
-          template(#info)
-            p Место №{{ row.position }}
-            p(v-for="unit in row.instances" :key="unit.id") Прочность {{ unit.durability }}/{{ unit.max_durability }} · №{{ unit.id }}
-        button.more(v-if="rows.length > visible" type="button" @click="visible += 48") Показать ещё
-      p(v-else) {{ search ? 'Ничего не найдено' : fromPack ? 'Рюкзак пуст' : placement ? 'На карте нет предметов' : 'Склад пуст' }}
-      p(v-if="sending" role="status") Проверяем перенос…
+atlas-object-dialog.atlas-storage-dialog(icon="box" title="Перенос вещей" :locked="locked" @close="storage.close")
+  section.stash(aria-label="Перенос предметов" :aria-busy="loading || sending" @pointerdown.capture="!$event.isPrimary && cancel()")
+    .warehouses(ref="tabs" v-if="stores.length" role="group" aria-label="Доступные склады")
+      button(v-for="h in stores" :key="h.id" type="button" :data-store="h.id" :disabled="locked"
+        :title="h.name" :aria-pressed="chosen === h.id" @click="choose(h.id)")
+        font-awesome-icon(:icon="h.mini ? faBoxOpen : faWarehouse" aria-hidden="true")
+        span {{ h.name.replace(/ · Склад$/, '') }}
+        small {{ h.capacity }}
+    .columns(v-if="pair")
+      section(v-for="col in columns" :key="col.bag ? 'bag' : 'store'" :class="[col.bag ? 'bag' : 'store', { over: drag?.over && drag.moving && drag.bag !== col.bag }]" :aria-label="col.label")
+        header
+          strong {{ col.label }}
+          small {{ col.view.total }}/{{ col.view.storage.capacity }}
+        .rows(:key="col.view.storage.id")
+          item-cell-content.tile(v-for="i in col.view.items" :key="i.id" as="button" type="button" draggable="false"
+            :disabled="disabled" :data-row="i.id" :name="i.name" :quantity="i.quantity" :icon="i.icon" :code="i.item_code"
+            :aria-label="i.name + ', ' + i.quantity + ' шт. ' + (col.bag ? 'На склад' : 'В рюкзак')"
+            :class="{ lifting: drag?.moving && drag.item.id === i.id }" @dragstart.prevent
+            @pointerdown="start($event, col.bag, i)" @pointermove="move" @pointerup="end" @pointercancel="cancel" @lostpointercapture="cancel"
+            @click="$event.detail === 0 && transfer(col.bag, i)")
+            template(#info)
+              span(v-if="i.instances.length") Прочность · {{ i.instances.map(u => u.durability + '/' + u.max_durability).join(', ') }}
+              span(v-if="i.inner_storage_id") Переносится вместе с содержимым
+          p.empty(v-if="!col.view.items.length") Пусто
+    .status(role="status")
+      span(v-if="sending || loading") {{ sending ? 'Переносим…' : 'Загружаем…' }}
       template(v-else-if="pending")
-        p(role="alert") {{ ownPending ? 'Ответ о переносе не получен.' : 'Сначала проверьте предыдущую операцию там, где её начали.' }}
-        button.primary(v-if="ownPending && canWrite" type="button" :disabled="locked" @click="transfer()") Проверить результат
-      p(v-else-if="!canWrite") Доступен только просмотр
-      form.actions(v-else-if="item" @submit.prevent="move")
-        .chosen
-          strong {{ item.name }} ×{{ item.quantity }}
-          button.icon(type="button" aria-label="Снять выбор предмета" :disabled="locked" @click="selected = undefined")
-            font-awesome-icon(icon="times" aria-hidden="true")
-        p(v-if="!places.length" role="alert") {{ !fromPack ? 'В рюкзаке нет места' : placing ? 'Нет доступной клетки для размещения' : 'На складе нет места для этого предмета' }}
-        template(v-else)
-          select(v-if="item.instances.length > 1" v-model="instance" aria-label="Экземпляр инструмента" :disabled="locked")
-            option(:value="null") Любой свободный
-            option(v-for="unit in item.instances" :value="unit.id" :key="unit.id") №{{ unit.id }} · Прочность {{ unit.durability }}/{{ unit.max_durability }}
-          select(v-if="placing || places.length > 1" v-model="position" aria-label="Куда положить" :disabled="locked")
-            option(v-if="placing" :value="undefined" disabled) Выберите клетку
-            option(v-for="place in places" :key="place.position" :value="place.position") {{ place.label }}
-          .amount(v-if="limit > 1")
-            button(type="button" aria-label="Уменьшить количество" :disabled="locked || quantity <= 1" @click="quantity--") −
-            input(v-model.number="quantity" type="number" inputmode="numeric" aria-label="Количество" required min="1" :max="limit" step="1" :disabled="locked")
-            button(type="button" aria-label="Увеличить количество" :disabled="locked || quantity >= limit" @click="quantity++") +
-            button(type="button" :disabled="locked || quantity === limit" @click="quantity = limit") {{ limit === item.quantity ? 'Все' : 'Макс.' }}
-          button.primary(type="submit" :disabled="locked || !input")
-            font-awesome-icon(:icon="fromPack ? 'arrow-right' : 'arrow-left'" aria-hidden="true")
-            | {{ fromPack ? (placing ? 'Разместить на карте' : 'На склад') : 'В рюкзак' }}{{ input ? ' · ' + input.quantity + ' шт.' : '' }}
-    p.receipt(v-if="receipt && !loading" role="status") {{ receipt }}
-    p(v-if="error" role="alert") {{ error }}
+        button.retry(v-if="ownPending && writable" type="button" :disabled="locked" @click="transfer()") Проверить перенос
+        span(v-else) Проверьте предыдущую операцию.
+      span(v-else-if="error" role="alert") {{ receipt }} {{ error }}
+      span(v-else-if="!stores.length") Рядом нет доступных складов.
+      span(v-else-if="receipt") {{ receipt }}
+      span(v-else-if="!writable") Только просмотр
+      span(v-else-if="pair")
+        font-awesome-icon(:icon="faRightLeft" aria-hidden="true")
+        |  Перетащите стопку в соседнюю колонку
+    .ghost(v-if="drag?.moving" aria-hidden="true" :style="{ left: drag.x + 'px', top: drag.y + 'px' }")
+      item-art(:code="drag.item.item_code" :icon="drag.item.icon")
+      b ×{{ drag.item.quantity }}
 </template>
 <style scoped>
-.destinations { display:grid; gap:.4rem; }
-.destinations button { display:flex; gap:.65rem; align-items:center; text-align:left; overflow-wrap:anywhere; }
-.destinations button svg:first-child { color:var(--primary); }
-.destinations button svg:last-child { margin-left:auto; }
-.stash, .actions { display:grid; gap:.55rem; min-width:0; grid-template-columns:minmax(0,1fr); font-size:.9rem; }
-.store-heading,.sides,.chosen,.amount { display:flex; align-items:center; gap:.4rem; min-width:0; }
-.store-heading > :first-child, .chosen strong { flex:1; min-width:0; overflow-wrap:anywhere; }
-.stash :is(button,input,select), .items :deep(.tile) { box-sizing:border-box; font:inherit; border:1px solid var(--border); background:var(--bg-surface-2); color:var(--text); border-radius:.6rem; min-height:44px; min-width:0; padding:.45rem; }
-.stash :is(input,select) { width:100%; font-size:1rem; text-overflow:ellipsis; }
-.stash :is(button,select), .items :deep(.tile) { cursor:pointer; touch-action:manipulation; }
-.stash :is(button,select):disabled { opacity:.58; cursor:default; }
-.stash :is(button,input,select):focus-visible,.items :deep(.tile:focus-visible) { outline:2px solid var(--primary); outline-offset:-2px; }
-.stash button.icon { flex:none; width:44px; }
-.stash p { margin:0; overflow-wrap:anywhere; color:var(--text-muted); }
-.stash .receipt, .stash [role=alert] { color:var(--primary); }
-.sides button { display:flex; flex:1; align-items:center; justify-content:center; flex-wrap:wrap; gap:.3rem; padding:.3rem; font-weight:600; }
-.sides small { font-size:.77rem; font-variant-numeric:tabular-nums; }
-.sides button[aria-pressed=true], .items :deep(.tile[aria-pressed=true]) { border-color:var(--primary); color:var(--primary); background:var(--primary-soft); }
-.items { display:grid; grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr)); gap:.4rem; align-items:stretch; max-height:min(21rem,43dvh); overflow:auto; overscroll-behavior:contain; }
-.more { grid-column:1/-1; }
-.items :deep(.tile) { padding:.35rem; display:grid; align-items:start; }
-.items :deep(.item-info) { width:36px; height:36px; }
-.stash:has(.actions) .items { max-height:clamp(6.6rem,calc(85dvh - 23rem),19rem); }
-.actions { border-top:1px solid var(--border); gap:.4rem; }
-.amount button { flex:none; min-width:44px; font-size:1.15rem; }
-.amount button:last-child { min-width:4rem; font-size:.95rem; }
-.amount input { text-align:center; }
-.stash button.primary { background:var(--primary); border-color:var(--primary); color:#17120e; font-weight:700; display:flex; justify-content:center; align-items:center; gap:.55rem; }
+.stash { display:grid; grid-template-columns:minmax(0,1fr); gap:.6rem; }
+.warehouses { display:flex; gap:.45rem; overflow-x:auto; overscroll-behavior-x:contain; padding:2px; }
+.warehouses button,.retry { display:flex; align-items:center; flex:none; gap:.45rem; border:1px solid var(--border); background:#ffffff06; border-radius:.6rem; padding:.45rem .6rem; min-height:44px; color:inherit; cursor:pointer; }
+.warehouses button[aria-pressed=true], .retry { color:var(--primary); background:#f4841214; border-color:currentColor; }
+.warehouses span { max-width:6rem; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.columns { display:grid; grid-template-rows:minmax(0,1fr); grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap:6px; height:clamp(10rem,calc(100dvh - 15rem),30rem); }
+.columns section { display:grid; min-height:0; grid-template-rows:auto minmax(0,1fr); min-width:0; border-radius:.7rem; background:#0002; }
+.columns header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.1rem; padding:.4rem .3rem; font-size:.92rem; }
+small,.status,.empty { font-size:.79rem; color:var(--text-muted); }
+.rows { min-height:0; overflow-y:auto; overscroll-behavior:contain; display:grid; grid-template-columns:minmax(0,1fr); gap:5px; align-content:start; padding:2px; scrollbar-width:thin; }
+.store .rows { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.stash :deep(.tile) { cursor:grab; color:inherit; background:#ffffff08; border:1px solid var(--border); border-radius:.65rem; padding:.35rem .18rem; min-height:6.25rem; touch-action:pan-y; user-select:none; -webkit-touch-callout:none; }
+.stash :deep(.tile *) { pointer-events:none; }
+.stash :deep(.tile:focus-visible), .columns .over { outline:2px solid var(--primary); outline-offset:-2px; }
+.stash :deep(.lifting) { opacity:.4; }
+.empty { grid-column:1/-1; text-align:center; }
+.status { min-height:1.55rem; text-align:center; }
+.status svg { color:var(--primary); }
+.ghost { position:fixed; z-index:9; background:#161713f5; color:var(--primary); border:2px solid currentColor; padding:.4rem; border-radius:.75rem; pointer-events:none; transform:translate(-50%,-90%); display:flex; align-items:center; gap:.2rem; }
+.ghost :deep(img) { width:42px; height:42px; }
+@media(max-width:390px) {
+  .columns header { flex-direction:column; }
+  .warehouses button { max-width:calc((100% - .45rem)/2); padding-inline:.45rem; font-size:.84rem; }
+  .warehouses span { min-width:0; }
+  .stash :deep(.item-picture) { padding-right:.55rem; }
+  .stash :deep(.item-info) { width:1.6rem; height:1.6rem; font-size:.9rem; }
+}
 </style>

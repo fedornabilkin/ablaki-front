@@ -70,6 +70,12 @@ export function checkCommandReceipt(path: string, input: Record<string, unknown>
   if (path === '/storage/recover') requireChange(stores?.length === 2 && stores[1] === row.recovery_storage_id);
   if (path === '/storage/transfer') {
     requireChange(stores && stores[0] === input.source_storage_id && stores.at(-1) === input.destination_storage_id);
+    if (input.mode === 'stack' || input.mode === 'all') {
+      requireChange(row.mode === input.mode && stores.length === 2 && stores[0] !== stores[1] && nodes.length === 1
+        && positive(row.quantity) && (row.remaining_quantity === 0 || positive(row.remaining_quantity)));
+      result.packed = { quantity: row.quantity, remaining: row.remaining_quantity };
+      return;
+    }
     requireChange(row.quantity === input.quantity && positive(row.inventory_id) && Array.isArray(row.instance_ids));
     if (input.instance_id != null) requireChange(row.instance_ids.includes(input.instance_id));
   }

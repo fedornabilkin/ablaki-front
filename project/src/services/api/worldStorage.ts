@@ -7,6 +7,9 @@ export interface StorageHeader { id: number; kind: typeof kinds[number]; name: s
 export interface EquipmentUnit { id: number; durability: number; max_durability: number; exposure_class: 'outdoor' | 'covered' | 'indoor' | 'carried' }
 export interface StorageItem { id: number; item_id: number; name: string; item_code?: string; icon: string; quantity: number; position: number; revision: number; instances: EquipmentUnit[]; inner_storage_id: number | null }
 export interface StorageView { storage: StorageHeader; items: StorageItem[]; slots: { position: number; type: string; exposure_class: string; available: boolean }[]; container: { durability: number; max_durability: number } | null; location: { node_id: number; name: string } | null; total: number; currentPage: number; pageCount: number; pageSize: number; server_time: number; writable: boolean }
+export type PackInput = { source_storage_id: number; destination_storage_id: number } &
+  ({ mode: 'stack'; inventory_id: number } | { mode: 'all' });
+export interface ReachableHeader extends StorageHeader { mini: boolean }
 export interface TransferInput { inventory_id: number; source_storage_id: number; destination_storage_id: number; position: number; quantity: number; instance_id: number | null }
 const invalid = (): never => { throw new Error('invalid-storage-response'); };
 const text = (value: unknown, max = 255) => typeof value === 'string' && value.length <= max ? value : invalid();
@@ -83,7 +86,17 @@ export async function loadStorageContents(storage: number): Promise<StorageView>
   if (items.length !== first.total || new Set(items.map(item => item.position)).size !== items.length || new Set(items.map(item => item.id)).size !== items.length) throw new Error('storage-changed');
   return { ...first, items };
 }
-export async function previewTransfer(input: TransferInput) { return parseWorldQuote((await apiClient.post(url('storage/transfer-preview'), input)).data); }
+export async function loadReachableStores() {
+  const r = record((await readApi(url('storages'), { params: { scope: 'reachable' } })).data);
+  if (r.scope !== 'reachable') invalid();
+  return checkedStorageHeaders(list(r.items, (value): ReachableHeader => {
+    const header = parseStorageHeader(value), { mini } = record(value);
+    if (header.container_inventory_id !== null || (header.kind === 'backpack'
+      ? header.node_id !== null : header.kind !== 'stockpile' || header.node_id === null)) invalid();
+    return { ...header, mini: typeof mini === 'boolean' ? mini : invalid() };
+  }, 10000));
+}
+export async function previewTransfer(input: TransferInput | PackInput) { return parseWorldQuote((await apiClient.post(url('storage/transfer-preview'), input)).data); }
 export type PlacementGroup = 'equipment' | 'furnishing' | 'nature';
 function placementGroup(value: unknown): PlacementGroup | null {
   return value === 'equipment' || value === 'furnishing' || value === 'nature' ? value : null;

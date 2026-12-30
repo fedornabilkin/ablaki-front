@@ -166,6 +166,10 @@ quoted('/nodes/7/shelter-repair', shelter, {changed_node_ids:[7],changed_storage
 quoted('/storage/chest-repair', {storage_id:3,container_inventory_id:4},
   {changed_node_ids:[],changed_storage_ids:[3,8]}, {changed_storage_ids:[2,8]});
 quoted('/storage/recover', {inventory_id:21}, {changed_node_ids:[7],changed_storage_ids:[5,9],recovery_storage_id:9}, {recovery_storage_id:3});
+quoted('/storage/transfer', {mode:'stack',inventory_id:4,source_storage_id:3,destination_storage_id:8},
+  {mode:'stack',quantity:50,remaining_quantity:0,changed_storage_ids:[3,8],changed_node_ids:[7]}, {changed_storage_ids:[8,3]});
+quoted('/storage/transfer', {mode:'all',source_storage_id:8,destination_storage_id:3},
+  {mode:'all',quantity:15,remaining_quantity:35,changed_storage_ids:[8,3],changed_node_ids:[7]}, {remaining_quantity:-1});
 quoted('/storage/transfer', {inventory_id:4,source_storage_id:3,destination_storage_id:8,position:1,quantity:1,instance_id:9},
   {changed_node_ids:[7],changed_storage_ids:[3,8],quantity:1,inventory_id:16,instance_ids:[9]}, {instance_ids:[8]});
 quoted('/workspace/craft', {node_id:7,recipe_id:3,quantity:1,output_storage_id:8,source_storage_ids:[3],equipment_instance_ids:[]},
