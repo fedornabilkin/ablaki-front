@@ -3,7 +3,8 @@ import { rememberBudgetReturn, restoreSelection, takeBudgetReturn } from '@/enti
 import { describeAttention } from '@/entities/world/mapSignals';
 import { civicCell, civicPlace, service } from '@/entities/world/civicArt';
 import { budgetSource } from '@/entities/world/budgetSource';
-import { canViewBudget } from '@/entities/world/nodeLayout';
+import { faWarehouse } from '@fortawesome/free-solid-svg-icons';
+import { canViewBudget, nodeFeatures } from '@/entities/world/nodeLayout';
 import { computed, defineAsyncComponent, nextTick, onScopeDispose, provide, ref, shallowRef, watch } from 'vue';
 import { atlasWorkKey, type WorkSignal } from './atlasWork';
 import { decodeCamera, encodeCamera } from '@/entities/world/atlasCamera';
@@ -220,10 +221,15 @@ const command = useWorldCommand(session, owner, (result, path) => {
     if (path.endsWith('/invest')) void auth.dispatch('auth/fetchData').catch(() => undefined);
     return;
   }
+  if (path === '/storage/transfer' && storageOpen.value) {
+    // Update placed items without reopening a selected construction project.
+    if (active.value && result.changed_node_ids.includes(active.value.node.id)) void updateCell(undefined, true);
+    return;
+  }
   // Profession receipts affect the player's available actions, without listing a changed map.
   if (active.value && (!result.changed_node_ids.length || result.changed_node_ids.includes(active.value.node.id))) void updateCell();
 });
-async function updateCell(placedId?: number) {
+async function updateCell(placedId?: number, keepSelection = false) {
   const tile = active.value;
   if (!tile || updating.value) return;
   const point = selection.value[0];
@@ -234,7 +240,7 @@ async function updateCell(placedId?: number) {
     // A real child's newly surveyed row can unlock the adjacent plot on its parent.
     if (tile.map.exploration?.survey?.level === 6 && tile.node.parent_id) changed.add(tile.node.parent_id);
     const next = await refreshTile(tile, changed, () => active.value === tile, () => accessLost(tile.node.id));
-    if (!next || key !== placementKey.value || !point) return;
+    if (keepSelection || !next || key !== placementKey.value || !point) return;
     palette.value = undefined;
     preview(false);
     notice.value = 'Карта обновлена';
@@ -609,6 +615,14 @@ onScopeDispose(() => { clearTimeout(pendingAddress); removeBefore?.(); removeAft
 const AtlasChronicle = defineAsyncComponent(() => import('./AtlasChronicle.vue'));
 const WorldPresenceUsers = defineAsyncComponent(() => import('./WorldPresenceUsers.vue'));
 const WorldHeroFinances = defineAsyncComponent(() => import('./WorldHeroFinances.vue'));
+const AtlasStorageDialog = defineAsyncComponent(() => import('./AtlasStorageDialog.vue'));
+const storageOpen = ref(false);
+const storageNode = computed(() => {
+  const n = node.value;
+  return n && owner.value && !gap.value && n.owned_by_me && n.owner?.owned_by_me !== false &&
+    nodeFeatures(n, screen.value?.capabilities ?? null).storage ? n.id : undefined;
+});
+watch([storageNode, owner, session], () => { storageOpen.value = false; }, { flush: 'sync' });
 const people = ref(false);
 const menu = ref<HTMLDetailsElement>();
 const trail = ref<HTMLElement>();
@@ -703,6 +717,14 @@ main.container.camp(ref="container" :style="{ minHeight: minimum + 'px' }" @keyd
                 font-awesome-icon(icon="users" aria-hidden="true")
                 | {{ count }}
               world-presence-users(v-if="people" :key="node.id" :node-id="node.id" :label="node.label" @close="people = false")
+          template(v-if="storageNode")
+            button.storage-trigger(type="button" aria-label="Хранилище объекта" title="Хранилище объекта" aria-haspopup="dialog"
+              :aria-expanded="storageOpen" :disabled="loading || updating" @click="closeTools(); storageOpen = true")
+              font-awesome-icon(:icon="faWarehouse" aria-hidden="true")
+              span Хранилище
+            atlas-storage-dialog(v-if="storageOpen" :key="[owner, session, storageNode].join(':')" :node-id="storageNode"
+              :label="node.label" :session="session" :revision="node.revision" :command="command" :map="map" :bounds="node.map"
+              :writable="!!writable && !updating" @close="storageOpen = false")
           template(v-if="!gap && !subdivision")
             button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
               font-awesome-icon(icon="house" aria-hidden="true")
@@ -888,6 +910,9 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 /* Keep the map at the same height when the tools disappear over an empty tile. */
 .toolbar button { min-height: 44px; padding-block: .3rem; font-size: .94rem; background: #ffffff04; }
 .toolbar button svg { font-size: 1.08rem; }
+@media (min-width:39.01rem) and (max-width:70rem) {
+  .toolbar > button.storage-trigger span { display:none; }
+}
 .canvas :deep(.board) { border-radius: 0; border: 0; position: relative; }
 .canvas :deep(.pan-map) { height: clamp(25rem,calc(100svh - 15rem),46rem); max-height: none; aspect-ratio: auto; }
 .canvas :deep(.map-tools), .canvas :deep(.zoom) { flex-direction: row-reverse; gap: 3px; }
@@ -935,7 +960,8 @@ progress::-moz-progress-bar { background: var(--primary); border-radius: 1rem; }
 @media (max-width: 39rem) {
   .toolbar { gap: .4rem; padding: .1rem .5rem; }
   .toolbar .facts .occupants { width: auto; min-width: 44px; gap: .35rem; }
-  .toolbar button { width: 2.65rem; }
+  .toolbar button { width: 44px; padding-inline: 0; }
+  .toolbar .facts { gap: .3rem; }
   .toolbar button span { display: none; }
   .trail { gap: .3rem; }
   .trail button { font-size: .77rem; gap: .25rem; }

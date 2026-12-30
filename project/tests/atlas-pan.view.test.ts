@@ -120,12 +120,15 @@ it.each([
 
 it('keeps the scene mark but switches card, budget, build and storage controls at a seam and a vacant tile', async () => {
   const { app, board, root, pan, tools } = await mount();
+  const storage = () => findView(root, n => n.props['aria-label'] === 'Хранилище объекта');
+  expect(storage()).toBeDefined();
   board().selectMarker(shop);
   await flushView();
   expect(viewText(root)).toContain('К строительству');
   expect(await tools('Постройки')).toBe(true);
   expect(await tools('Предметы')).toBe(true);
   await pan(5);
+  expect(storage()).toBeUndefined();
   expect(board().selectedNode?.id).toBe(shop.id);
   expect(board().selection).toEqual([{ x: 0, y: 0 }]);
   expect(viewText(root)).toContain('Ручей');
@@ -134,17 +137,21 @@ it('keeps the scene mark but switches card, budget, build and storage controls a
   expect(await tools('Постройки')).toBe(false);
   expect(await tools('Предметы')).toBe(false);
   await pan(10);
+  expect(storage()).toBeUndefined();
   expect(viewText(root)).toContain('Нет открытого объекта');
   expect(findView(root, n => n.props.class === 'level')!.props.title).toBe('Карта местности');
   expect(viewText(root)).not.toMatch(/Моя стройка|К строительству|Бюджет/);
   await pan(0);
+  expect(storage()).toBeDefined();
   expect(viewText(root)).toContain('Моя стройка');
   expect(findView(root, n => n.props.class === 'level')!.props.title).toBe('Карта стоянки');
   expect(viewText(root)).toContain('К строительству');
   expect(findView(root, n => n.props.class === 'budget')).toBeDefined();
   await pan(5);
+  expect(storage()).toBeUndefined();
   board().clearSelection();
   await pan(0);
+  expect(storage()).toBeDefined();
   expect(board().selection).toEqual([]);
   expect(viewText(root)).not.toContain('К строительству');
   app.unmount();
