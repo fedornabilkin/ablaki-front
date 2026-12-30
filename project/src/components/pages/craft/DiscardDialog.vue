@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, toRef, onScopeDispose } from 'vue';
+import { computed, watch, ref, shallowRef, toRef, onScopeDispose } from 'vue';
 import AtlasObjectDialog from '../world/AtlasObjectDialog.vue';
 import { discardPlace } from '@/services/api/worldGround';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
@@ -11,6 +11,8 @@ const props = defineProps<{ owner: number; session: number; slot?: CraftSlot; na
 const emit = defineEmits<{ changed: [] }>();
 const runner = useSimpleWorldCommand(computed(() => props.owner + '.discard'), toRef(props,'session'));
 const { pending, busy } = runner;
+// A lost reply can leave the original slot empty after reload. Keep its receipt reachable.
+defineExpose({ recovering: computed(() => !!pending.value) });
 const open = ref(!!pending.value), loading = ref(false), message = ref(''), count = ref('1');
 const place = shallowRef<Awaited<ReturnType<typeof discardPlace>>>();
 const stack = computed(() => place.value?.items.find(i => i.id === props.slot?.id && i.itemId === props.slot?.item_id));
@@ -23,6 +25,9 @@ function close() {
   place.value = undefined;
 }
 onScopeDispose(close);
+watch([() => props.slot?.id, () => props.slot?.item_id], () => {
+  if (!busy.value && !pending.value) close();
+});
 async function preview() {
   if (busy.value || pending.value) return;
   open.value = loading.value = true;
@@ -39,6 +44,7 @@ async function preview() {
 }
 async function confirm(retry = false) {
   if (busy.value || props.blocked) return;
+  if (retry && !/^nodes\/[1-9]\d*\/ground-drop$/.test(pending.value?.path ?? '')) return;
   const row = stack.value, at = place.value;
   if (!retry && (!at || !amount.value || !row || pending.value)) return;
   const result = retry ? await runner.retry() : await runner.submit('nodes/' + at!.node + '/ground-drop', {

@@ -17,6 +17,7 @@ import type { DemoLayout } from '@/entities/world/demoScreens';
 const props = defineProps<{owner?: number; demoLayout?: DemoLayout; state: CraftState; blocked: boolean; slotCommand?: WorldCommandRunner; session?: number; slotRevision?: number; slotWritable?: boolean}>();
 const emit = defineEmits<{changed: []; command: [action: 'use' | 'merge', id: number, quantity: number, slotId: number, targetSlotId?: number]; submit: [input: CraftInput]}>();
 const items = computed(() => new Map(props.state.items.map(i => [i.id, i])));
+const discard = ref<InstanceType<typeof DiscardDialog>>();
 const category = ref(0);
 const groups = computed(() => props.state.categories.flatMap(group => {
   const sample = props.state.inventory_slots.find(slot => items.value.get(slot.item_id)?.category_id === group.id);
@@ -175,8 +176,8 @@ watch([filter, category], () => {
         :disabled="blocked" @pointerdown="down($event, slot)" @pointermove="move" @pointerup="up"
         @pointercancel="cancel" @lostpointercapture="cancel" @click="select($event, slot)"
       )
-  aside.inventory-details(v-if="selected || chest" aria-label="Описание предмета и сундук")
-    discard-dialog(v-if="owner && slotWritable && state.backpack_storage_id" :owner="owner" :session="session ?? 0" :slot="inBackpack ? selected : undefined" :blocked="blocked" @changed="selectedId = null; emit('changed')")
+  aside(:hidden="!selected && !chest && !discard?.recovering" :class="{ 'inventory-details': selected || chest || discard?.recovering }" aria-label="Описание предмета и сундук")
+    discard-dialog(ref="discard" v-if="owner && state.backpack_storage_id" :owner="owner" :session="session ?? 0" :slot="inBackpack ? selected : undefined" :blocked="blocked || !slotWritable" @changed="selectedId = null; emit('changed')")
     section.selected-item(v-if="selected" aria-label="Описание предмета")
       button.demo-tool.dismiss(v-if="demoLayout" type="button" aria-label="Закрыть предмет" @click="selectedId = null; chestId = null")
         font-awesome-icon(icon="times")
