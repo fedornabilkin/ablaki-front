@@ -39,7 +39,10 @@ describe('craft view with server state', () => {
       expect(html).toContain('Бревно: 4 шт.');
       expect(html).toContain('Категории вещей');
       expect(html.includes('class="bag-groups"')).toBe(demoLayout === 2);
-      expect(html).toContain('aria-label="Свободные слоты"');
+      expect(html).not.toContain('Свободные слоты');
+      expect(html).not.toContain('Все предметы');
+      expect(html).toContain('aria-label="Поиск в рюкзаке"');
+      expect(html).toContain('aria-valuetext="Занято ячеек: 1 из 20"');
       expect(html.includes('Описание предмета и сундук')).toBe(demoLayout === 3);
       expect(html.match(/role="listitem"/g)).toHaveLength(20);
       expect(html.match(/class="empty-slot"/g)).toHaveLength(19);

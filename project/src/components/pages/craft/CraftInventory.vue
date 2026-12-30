@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { faLayerGroup } from '@fortawesome/free-solid-svg-icons';
 import ItemCellContent from '@/components/ItemCellContent.vue';
 import ItemArt from '@/components/ItemArt.vue';
 import AppDialog from '@/components/AppDialog.vue';
@@ -24,17 +23,18 @@ const groups = computed(() => props.state.categories.flatMap(group => {
 }));
 watch(groups, list => { if (!list.some(g => g.id === category.value)) category.value = 0; });
 const active = computed(() => props.state.active_slots ?? 20);
-const query = ref(''), showEmpty = ref(true);
+const query = ref('');
+function toggleCategory(id: number) { category.value = category.value === id ? 0 : id; }
 const filter = computed(() => query.value.trim().toLocaleLowerCase());
 const shown = computed(() => Math.min(INVENTORY_CELLS, Math.max(active.value,
   ...props.state.inventory_slots.map((s, i) => s.position ?? i + 1))));
 const matches = (slot: CraftSlot) => {
   const item = items.value.get(slot.item_id);
-  return (!category.value || item?.category_id === category.value) && item?.name.toLocaleLowerCase().includes(filter.value);
+  return (!category.value || item?.category_id === category.value) && (!filter.value || !!item?.name.toLocaleLowerCase().includes(filter.value));
 };
 const match = computed(() => props.state.inventory_slots.some(matches));
-const emptyVisible = computed(() => showEmpty.value && !category.value && !filter.value);
 const permanent = computed(() => props.state.permanent_slots ?? 20);
+const canExpand = computed(() => permanent.value < INVENTORY_CELLS && !!props.state.backpack_storage_id && !!props.slotCommand);
 const allSlots = computed(() => [...props.state.inventory_slots, ...(props.state.containers ?? []).flatMap(c => c.slots)]);
 const overflow = computed(() => props.state.inventory_slots.filter((s, index) => (s.position ?? index + 1) > INVENTORY_CELLS && matches(s)));
 const selectedId = ref<number | null>(null), chestId = ref<number | null>(null);
@@ -122,40 +122,46 @@ const usable = computed(() => { const item = selected.value && items.value.get(s
 function use() { const slot = selected.value, qty = useQuantity.value; if (slot && usable.value && !props.blocked && qty && Number.isSafeInteger(qty) && qty > 0 && qty <= Math.min(10000, slot.quantity)) emit('command', 'use', slot.item_id, qty, slot.id); }
 watch(() => props.blocked, blocked => { if (blocked) cancel(); });
 watch(() => props.state, cancel);
+watch([filter, category], () => {
+  // A tap on a visible empty slot must never move a filtered-out stack.
+  cancel();
+  // Keep an open chest available as a destination while searching the backpack.
+  if (inBackpack.value && selected.value && !matches(selected.value)) selectedId.value = null;
+});
 </script>
 <template lang="pug">
 .craft-inventory(:class="demoLayout ? ['bag', 'bag-' + demoLayout] : []")
   .inventory-scroll
     template(v-if="demoLayout")
-      label.bag-search
-        font-awesome-icon(icon="search" aria-hidden="true")
-        input(v-model="query" type="search" aria-label="Поиск в рюкзаке" placeholder="Найти вещь" maxlength="100")
-      .bag-controls
-        nav.quick-groups(v-if="demoLayout !== 2" aria-label="Категории вещей")
-          button.demo-tool(type="button" title="Все предметы" aria-label="Все предметы" :aria-pressed="!category" @click="category = 0")
-            font-awesome-icon(:icon="faLayerGroup" aria-hidden="true")
-          button.demo-tool(v-for="group in groups" :key="group.id" type="button" :title="group.name" :aria-label="group.name" :aria-pressed="category === group.id" @click="category = category === group.id ? 0 : group.id")
+      .demo-bag-tools
+        .bag-capacity
+          strong(aria-hidden="true")
+            font-awesome-icon(icon="bag-shopping" aria-hidden="true")
+            |  {{ state.slots_used }} / {{ active }}
+          progress(:max="active" :value="state.slots_used" :aria-valuetext="'Занято ячеек: ' + state.slots_used + ' из ' + active" :title="'Постоянных мест · ' + permanent" aria-label="Заполнение рюкзака")
+        label.bag-search
+          font-awesome-icon(icon="search" aria-hidden="true")
+          input(v-model="query" type="search" aria-label="Поиск в рюкзаке" placeholder="Найти вещь" maxlength="100")
+      .bag-controls(v-if="(demoLayout !== 2 && groups.length) || canExpand")
+        nav.quick-groups(v-if="demoLayout !== 2 && groups.length" aria-label="Категории вещей")
+          button.demo-tool(v-for="group in groups" :key="group.id" type="button" :title="group.name" :aria-label="group.name" :aria-pressed="category === group.id" @click="toggleCategory(group.id)")
             item-art(:code="group.image")
             span {{ group.name }}
-        button.demo-tool.empty-toggle(type="button" :aria-pressed="emptyVisible" title="Свободные слоты" aria-label="Свободные слоты" @click="showEmpty = !emptyVisible; query = ''; category = 0")
-          font-awesome-icon(icon="cubes" aria-hidden="true")
-        button.demo-tool.buy-slots(v-if="permanent < 50 && state.backpack_storage_id && slotCommand" type="button" aria-label="Открыть слоты" title="Купить постоянные слоты" :disabled="blocked" @click="requestBuy")
+        button.demo-tool.buy-slots(v-if="canExpand" type="button" aria-label="Открыть слоты" title="Купить постоянные слоты" :disabled="blocked" @click="requestBuy")
           font-awesome-icon(icon="plus" aria-hidden="true")
+      slot(name="starter")
     .inventory-status(v-else)
       span Активно {{ active }} / 50 · постоянно {{ permanent }}
       n-button(:theme-overrides="worldActionButtonTheme" v-if="permanent < 50" size="small" :disabled="blocked" @click="requestBuy") Открыть слоты
     p.muted(v-if="!demoLayout") Ненужные вещи можно оставить на общественной свалке в Северограде.
     p.muted(v-if="state.slots_expire_at") Временные слоты до {{ new Date(state.slots_expire_at * 1000).toLocaleString('ru-RU') }}
-    p.muted(v-if="demoLayout && !match && !emptyVisible") {{ filter || category ? 'Ничего не найдено' : 'Рюкзак пуст' }}
+    p.muted(v-if="demoLayout && (filter || category) && !match" role="status") Ничего не найдено
     .compartments(:class="{ grouped: demoLayout === 2 }")
       nav.bag-groups(v-if="demoLayout === 2" aria-label="Категории вещей")
-        button(type="button" :aria-pressed="!category" @click="category = 0")
-          font-awesome-icon(icon="cubes")
-          | Все
-        button(v-for="group in groups" :key="group.id" type="button" :aria-pressed="category === group.id" @click="category = group.id")
+        button(v-for="group in groups" :key="group.id" type="button" :aria-pressed="category === group.id" @click="toggleCategory(group.id)")
           item-art(:code="group.image")
           | {{ group.name }}
-      craft-slot-grid(:category-id="category" :slots="state.inventory_slots" :count="demoLayout ? shown : 50" :filter="demoLayout ? filter : ''" :swipe="!!demoLayout" :filled-only="!!demoLayout && !showEmpty" :active="active" :items="items" :selected="selected" :blocked="blocked" :target="overSlot?.container === 0 ? overSlot.position : undefined" :dragging="drag?.moving ? drag.slotId : undefined" label="Инвентарь" @element="(position, element) => slotElement(0, position, element)" @choose="select" @down="down" @move="move" @up="up" @cancel="cancel" @destination="position => destination(0, position)" @unlock="requestBuy")
+      craft-slot-grid(:matches="matches" :slots="state.inventory_slots" :count="demoLayout ? shown : 50" :swipe="!!demoLayout" :active="active" :items="items" :selected="selected" :blocked="blocked" :target="overSlot?.container === 0 ? overSlot.position : undefined" :dragging="drag?.moving ? drag.slotId : undefined" label="Инвентарь" @element="(position, element) => slotElement(0, position, element)" @choose="select" @down="down" @move="move" @up="up" @cancel="cancel" @destination="position => destination(0, position)" @unlock="requestBuy")
     .overflow-items(v-if="overflow.length")
       p Предметы сверх 50 слотов сохранены. Они займут освободившиеся активные слоты.
       item-cell-content.slot-item(
@@ -245,12 +251,16 @@ watch(() => props.state, cancel);
 </style>
 <style scoped>
 .bag { min-width:0; gap:.6rem; }
+.demo-bag-tools { display:grid; grid-template-columns: 6rem minmax(0,1fr); align-items:center; gap:.65rem; }
+.bag-capacity { display:grid; gap:.2rem; font-variant-numeric:tabular-nums; text-align:center; white-space:nowrap; }
+.bag-capacity strong { display:flex; gap:.4rem; align-items:center; justify-content:center; }
+.bag-capacity svg { color:var(--ink); }
+.bag-capacity progress { width:100%; height:.55rem; accent-color:var(--ink); }
 .bag-controls { display:flex; gap:.35rem; align-items:center; margin:.45rem 0 .55rem; min-width:0; }
 .quick-groups { display:flex; flex:1; min-width:0; gap:.3rem; overflow-x:auto; scrollbar-width:thin; overscroll-behavior-inline:contain; }
 .quick-groups .demo-tool { display:flex; flex:none; align-items:center; justify-content:center; padding:.25rem; gap:.35rem; --art-size:2rem; }
-.quick-groups span { font-size:.78rem; padding-right:.35rem; }
-.empty-toggle { margin-left:auto; }
-.buy-slots { color:var(--ink); }
+.quick-groups span { font-size:.78rem; padding-right:.35rem; white-space:nowrap; }
+.buy-slots { margin-left:auto; color:var(--ink); }
 @media(max-width:44rem) {
   .quick-groups button > span:not(.item-art) { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
 }
@@ -266,7 +276,7 @@ watch(() => props.state, cancel);
 .bag :deep(.item-cell-name) { font-size:.76rem; line-height:1.28; }
 .bag :deep(.item-cell-top svg) { color:var(--ink); font-size:1.35rem; }
 .bag .inventory-details { gap:.6rem; }
-.bag-1:not(:has(.inventory-details)) .inventory-scroll :deep(.inventory-grid) { max-height:clamp(10rem,100svh - 19rem,36rem); }
+.bag-1:not(:has(.inventory-details)) .inventory-scroll :deep(.inventory-grid) { max-height:clamp(10rem,100svh - 17rem,36rem); }
 .bag-1 :deep(.slot-item:not(.selected)) { background:linear-gradient(145deg,#322821,#1e1d1b 65%); }
 .bag-1 :deep(.inventory-cell) { min-height:4.85rem; }
 .bag-1 :deep(.item-cell-name), .bag-3 :deep(.item-cell-name) { hyphens:auto; }
