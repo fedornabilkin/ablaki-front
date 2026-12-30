@@ -150,8 +150,11 @@ def facades(http):
                 assert all(0 <= item[k] - bounds[k] < 5 for k in ('x', 'y'))
                 shown += int('kind' in item)
                 masked += int('kind' not in item)
-            sites.append((city['id'], '%d,%d' % point(row), len(yard['items'])))
-    print('Coverage pages', len(visited), 'yards', len(sites), 'occupied', sum(site[2] > 0 for site in sites), 'typed', shown, 'anonymous', masked)
+            centre = (bounds['x'] + 2, bounds['y'] + 2)
+            coords = {(o['x'] - centre[0], o['y'] - centre[1]) for o in yard['items']}
+            assert len(coords) == len(yard['items'])
+            sites.append((city['id'], '%d,%d' % point(row), coords))
+    print('Coverage pages', len(visited), 'yards', len(sites), 'occupied', sum(bool(site[2]) for site in sites), 'typed', shown, 'anonymous', masked)
     assert len(sites) >= 2 and shown and masked
     return sites
 
@@ -168,20 +171,30 @@ def check_layout(p, board):
 
 def check_site(p, board, site):
     mark('Open anonymous exterior of existing camp')
-    city, point, count = site
+    city, point, expected = site
     p.goto(SITE + '/?atlas=' + str(city) + '&yard=' + point + '&' + QA, wait_until='domcontentloaded')
     board.wait_for()
     p.wait_for_timeout(1050)
     check_layout(p, board)
     assert campaign(p.url)['yard'] == [point]
     objects = p.locator('.landmark[data-node-id^="-"][tabindex="0"]')
-    print('Outdoor landmarks expected and rendered', count, objects.count())
-    if not count:
-        assert objects.count() == 0
-        assert p.locator('main.spectator section.card').filter(has_text='Объектов на карте · 0').count()
+    # The atlas also draws neighbouring maps and a margin, especially in portrait.
+    # Invert the existing isometric projection around the centred 5x5 tile.
+    positions = objects.evaluate_all("""els => els.map(e => {
+    const m = e.getScreenCTM();
+    const box = e.closest('.pan-map').getBoundingClientRect();
+    const sum = (m.e - box.x - box.width / 2) / (116 * m.a);
+    const delta = (m.f - box.y - box.height / 2) / (70 * m.d);
+    return [Math.round((sum + delta) / 2), Math.round((sum - delta) / 2)];
+})""")
+    local = {idx: (x, y) for idx, (x, y) in enumerate(positions) if max(abs(x), abs(y)) <= 2}
+    print('Expected, on this site, on neighbours, matching anchors', len(expected), len(local),
+          len(positions) - len(local), set(local.values()) == expected)
+    assert len(local) == len(expected) and set(local.values()) == expected
+    assert p.locator('main.spectator section.card').filter(has_text='Объектов на карте · ' + str(len(expected))).count()
+    if not expected:
         return
-    assert 0 < objects.count() <= count
-    objects.first.focus()
+    objects.nth(next(iter(local))).focus()
     p.keyboard.press('Space')
     p.locator('main.spectator section.card').filter(has_text='Без доступа внутрь').first.wait_for(state='attached')
     assert not p.locator('main.spectator section.card button').count()
