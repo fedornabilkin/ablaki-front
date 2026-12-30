@@ -47,7 +47,7 @@ beforeEach(() => {
   });
   mocks.heartbeat.mockResolvedValue({ count: 1, windowSeconds: 300 });
   vi.stubGlobal('window', { scrollY: 0, addEventListener: vi.fn(), removeEventListener: vi.fn() });
-  vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn(), documentElement: { style: { setProperty: vi.fn() } } });
+  vi.stubGlobal('document', { querySelector: vi.fn(() => null), visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn(), documentElement: { style: { setProperty: vi.fn() } } });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   mocks.available = ref({ items: [{ id: 'bonus' }] });
   mocks.count.mockResolvedValue({ count: 5, windowSeconds: 300 }); mocks.users.mockResolvedValue([]);
@@ -184,4 +184,21 @@ it('clears the socket count on disconnect and performs no periodic online HTTP r
   expect(mocks.heartbeat).not.toHaveBeenCalled();
   subscription[2]({ count: 2, windowSeconds: 300 }); await flushView();
   expect(viewText(view.root)).toContain('2');
+});
+
+it('uses the home atlas trail after a delayed mount and keeps the compact threshold stable', async () => {
+  const view = mountView(NavBar); app = view.app; await flushView();
+  const header = findView(view.root, n => n.tag === 'header')!;
+  const menu = findView(view.root, n => n.props.id === 'site-navigation')!;
+  let height = 62;
+  header.getBoundingClientRect = () => ({ height, bottom: height });
+  vi.mocked(document.querySelector).mockImplementation(key => key === '[data-atlas-trail]'
+    ? { getBoundingClientRect: () => ({ bottom: height + 30 - window.scrollY }) } as Element : null);
+  const scroll = vi.mocked(window.addEventListener).mock.calls.find(call => call[0] === 'scroll')![1] as () => void;
+  for (const [y, compact] of [[20, false], [31, true], [26, true], [15, false], [166, true], [0, false]] as const) {
+    window.scrollY = y;
+    scroll(); await flushView();
+    expect(menu.style.display).toBe(compact ? 'none' : '');
+    height = compact ? 41 : 62;
+  }
 });
