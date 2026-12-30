@@ -5,6 +5,7 @@ import Main from '../src/components/pages/Main.vue';
 import WorldAtlas from '../src/components/pages/world/WorldAtlas.vue';
 import WorldMapBoard from '../src/components/pages/world/WorldMapBoard.vue';
 import PanMap from '../src/components/pages/world/PanMap.vue';
+import WorldRim from '../src/components/pages/world/WorldRim.vue';
 import WorldMapScene from '../src/components/pages/world/WorldMapScene.vue';
 
 
@@ -30,6 +31,7 @@ clientView(Main, 'components/pages/Main.vue');
 clientView(WorldAtlas, 'components/pages/world/WorldAtlas.vue');
 clientView(WorldMapBoard, 'components/pages/world/WorldMapBoard.vue');
 clientView(PanMap, 'components/pages/world/PanMap.vue');
+clientView(WorldRim, 'components/pages/world/WorldRim.vue');
 clientView(WorldMapScene, 'components/pages/world/WorldMapScene.vue');
 
 
@@ -65,6 +67,8 @@ it('opens the actual home map, keeps a guest transport across login and logout a
     await vi.waitFor(() => expect(get.mock.calls.some(([url]) => url.endsWith('atlas?id=2'))).toBe(true));
     await flushView();
     expect(viewText(root)).toContain('Север');
+    // Initial world, two session changes and the country, no repeated parent.
+    expect(get).toHaveBeenCalledTimes(4);
     expect(mocks.read).not.toHaveBeenCalled();
     for (const call of get.mock.calls as unknown as [string, RequestInit][]) {
       expect(call[1].credentials).toBe('omit');

@@ -106,7 +106,8 @@ export function useAtlas(selectedTile?: () => AtlasTile | undefined, fetchScreen
     const child = zoomTarget(tile.node, tile.map, 1.8, 1, { x: 0, y: 0 });
     if (child && !camera.cached(child)) screens.preload(child);
   }, { flush: 'post' });
-  function show(tile: AtlasTile) {
+  function show(tile: AtlasTile, seed = false) {
+    if (seed) screens.seed(tile.page);
     generation++;
     clearTimeout(intent);
     screens.discardQueue();

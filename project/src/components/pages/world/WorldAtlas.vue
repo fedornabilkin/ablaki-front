@@ -594,7 +594,7 @@ async function load(refresh = false) {
     clear();
     const edge = route.query?.edge;
     requestedEdge = typeof edge === 'string' && /^[1-9]\d*$/.test(edge) ? Number(edge) : undefined;
-    show(tile);
+    show(tile, spectator && id === null);
     anchor.value = tile.node.id;
     const arrival = previous?.to === tile.node.id ? previous : undefined;
     const returning = arrival && tile.map.items.find(n => n.id === arrival.from);

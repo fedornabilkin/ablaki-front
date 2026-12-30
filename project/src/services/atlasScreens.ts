@@ -10,6 +10,16 @@ export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
     const cached = pages.get(id);
     return cached && cached.until > Date.now() ? cached.page : undefined;
   }
+  function cache(id: number, page: WorldScreen | null) {
+    if (disposed) return;
+    pages.delete(id);
+    pages.set(id, { page, until: Date.now() + 15000 });
+    if (pages.size > 12) pages.delete(pages.keys().next().value!);
+  }
+  function seed(page: WorldScreen) {
+    const id = page.navigation?.node.id;
+    if (id && page.map?.node_id === id && !pending.has(id)) cache(id, page);
+  }
   function pump() {
     while (!disposed && pending.size < 2 && waiting.size) {
       const [id, start] = waiting.entries().next().value!;
@@ -24,9 +34,7 @@ export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
     if (active) return active;
     function remember(page: WorldScreen | null) {
       if (pending.get(id) !== task || disposed) return;
-      pages.delete(id);
-      pages.set(id, { page, until: Date.now() + 15000 });
-      if (pages.size > 12) pages.delete(pages.keys().next().value!);
+      cache(id, page);
     }
     const task: Promise<WorldScreen> = fetch(id).then(page => {
       if (page.navigation?.node.id === id && page.map?.bounds) remember(page);
@@ -65,5 +73,5 @@ export function atlasScreens(fetch: (id: number) => Promise<WorldScreen>) {
   }
   function discardQueue() { waiting.clear(); }
   function dispose() { disposed = true; discardQueue(); pages.clear(); }
-  return { read, preload, invalidate, discardQueue, dispose };
+  return { read, seed, preload, invalidate, discardQueue, dispose };
 }
