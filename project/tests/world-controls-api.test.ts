@@ -52,6 +52,10 @@ it('uses the restored account on a pending handshake and discards guest subscrip
     ws.open();
     expect(ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ op: 'auth', token: 'restored', balances: true }));
     ws.onmessage?.({ data: JSON.stringify({ ready: true }) });
+    const count = ws.send.mock.calls.length;
+    const skip = subscribeSocket('ground', () => ({ node: 5, after: 0 }), vi.fn(), vi.fn());
+    skip();
+    expect(ws.send).toHaveBeenCalledTimes(count); // older gateway must never get unknown sub/unsub
     expect(sync).toHaveBeenCalledExactlyOnceWith({ personal: true, objects: true });
     ws.onmessage?.({ data: JSON.stringify({ balances_changed: { personal: false, objects: true, amount: '7' } }) });
     expect(sync).toHaveBeenLastCalledWith({ personal: false, objects: true });
