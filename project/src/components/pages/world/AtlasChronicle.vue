@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { subscribeSocket } from '@/services/worldSocket';
 import { activityHistory, parseActivityPage, type Activity } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
 import { accessible } from '@/entities/world/mapZoom';
 import type { WorldNode } from '@/entities/world/types';
-const props = defineProps<{ nodeId: number; world: boolean; session: number; place?: WorldNode; children?: WorldNode[]; observeNode?: number }>();
+const props = defineProps<{ nodeId: number; world: boolean; session: number; place?: WorldNode; children?: WorldNode[]; observeNode?: number; owner?: number }>();
+const WorldActivityPanel = defineAsyncComponent(() => import('./WorldActivityPanel.vue'));
+const personal = ref(false);
+watch(() => [props.owner, props.nodeId, props.session], () => { personal.value = false; });
 // History comes from the server-filtered feed. A socket update can race a
 // navigation or permission change. Only use labels already on the current map.
 function liveEntry(event: Activity) {
@@ -135,6 +138,7 @@ function more() {
   if (expanded.value && next.value && !pending.value) void load(next.value);
 }
 function back() {
+  personal.value = false;
   expanded.value = false;
   emit('returnToMap');
 }
@@ -151,15 +155,18 @@ watch(() => [props.nodeId, props.world, props.session, retry.value], (_, __, cle
 <template lang="pug">
 section.chronicle(ref="panel" aria-label="Хроника" :class="{ expanded }")
   header
-    h2 Хроника
-    button(v-if="entries.length" type="button" :aria-label="expanded ? 'Свернуть хронику' : 'Все события'" :aria-expanded="expanded" @click="toggle")
+    h2 {{ personal ? 'Личная хроника' : 'Хроника' }}
+    button.personal(v-if="owner" type="button" :aria-pressed="personal" :aria-label="personal ? 'К хронике карты' : 'Личная хроника'" :title="personal ? 'К хронике карты' : 'Личная хроника'" @click="personal = !personal")
+      font-awesome-icon(:icon="personal ? 'scroll' : 'user'" aria-hidden="true")
+    button(v-if="!personal && entries.length" type="button" :aria-label="expanded ? 'Свернуть хронику' : 'Все события'" :aria-expanded="expanded" @click="toggle")
       span(v-if="expanded") Свернуть
       span(v-else) Все
         span.mobile  события
       font-awesome-icon(icon="chevron-right" aria-hidden="true")
-    button(v-else-if="!pending" type="button" aria-label="Обновить хронику" @click="retry++")
+    button(v-else-if="!personal && !pending" type="button" aria-label="Обновить хронику" @click="retry++")
       font-awesome-icon(icon="rotate" aria-hidden="true")
-  p(v-if="pending && !entries.length" role="status") Загружаем события…
+  world-activity-panel(v-if="personal && owner" embedded-personal :session="session" :owner="owner" @locate="back")
+  p(v-else-if="pending && !entries.length" role="status") Загружаем события…
   p(v-else-if="failed && !entries.length" role="status") Хроника временно недоступна.
   p(v-else-if="!entries.length") Здесь пока нет событий.
   ol(v-else)
@@ -167,15 +174,16 @@ section.chronicle(ref="panel" aria-label="Хроника" :class="{ expanded }")
       font-awesome-icon(:icon="icon(event.type)" aria-hidden="true")
       span(:title="narrateActivity(event)") {{ narrateActivity(event) }}
       time(:datetime="new Date(event.server_time * 1000).toISOString()" :title="new Date(event.server_time * 1000).toLocaleString('ru-RU')") {{ format.format(event.server_time * 1000) }}
-  template(v-if="expanded")
+  template(v-if="expanded && !personal")
     p(v-if="failed" role="status") Не удалось загрузить более ранние события.
     button.more(v-if="next" type="button" :disabled="pending" @click="more") {{ pending ? 'Загружаем…' : failed ? 'Повторить' : 'Показать ещё' }}
-    button.mobile.back(type="button" @click="back") Вернуться к карте
+  button.mobile.back(v-if="expanded || personal" type="button" @click="back") Вернуться к карте
 </template>
 <style scoped>
 .chronicle { min-width: 0; }
 header,li,button { display: flex; align-items: center; gap: .6rem; }
 header { justify-content: space-between; padding: .5rem 1rem; border-bottom: 1px solid var(--border); }
+button.personal { margin-left: auto; }
 h2 { font-size: 1.28rem; margin: 0; }
 p, time { color: var(--text-muted); }
 p { padding: 1rem; margin: 0; }
@@ -196,7 +204,7 @@ li span { overflow-wrap: anywhere; }
   header { padding: .25rem .75rem; }
   header button { min-height: 2.75rem; color: var(--primary); }
   .expanded ol { max-height: clamp(8rem, 100svh - 17rem, 26rem); }
-  .expanded header button svg { transform: rotate(90deg); }
+  .expanded header button:not(.personal) svg { transform: rotate(90deg); }
   li { padding: .75rem 0; }
 }
 </style>

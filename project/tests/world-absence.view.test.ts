@@ -44,6 +44,20 @@ describe('absence report', () => {
       event: { version: 1, cursor: 9, items: [{ code: 'ore', name: 'Руда', quantity: 1 }] } };
     expect(story(parseAbsence({ ...dto, items: [row] })!.entries[0])).toContain('Путник заметил находку в пути');
   });
+  it('opens the actual Atlas location from a left item, with no link for a revoked place', async () => {
+    const kind = 'world.item.left';
+    const event = { type: kind, version: 1, cursor: 9, server_time: 400, world_id: 1, id: 'a', actor: null, items: fact.items };
+    const seen = { ...fact, kind, event: { ...event, node_id: 8, node_name: fact.place } };
+    const hidden = { ...fact, id: '2.10', node_id: null, place: null, area: null, area_id: null, kind, event };
+    calls.load.mockResolvedValueOnce(parseAbsence({ ...dto, total: 2, items: [seen, hidden] }));
+    const view = mountView(WorldAbsence, () => ({ session: 1, owner: 11 }));
+    try {
+      await flushView();
+      expect(viewText(view.root)).toContain('В рюкзаке не хватило места');
+      expect(viewText(view.root).match(/На карте/g)).toHaveLength(1);
+      expect(findView(view.root, n => n.tag === 'a' && n.props.to === '/world/atlas/8')).toBeDefined();
+    } finally { view.app.unmount(); }
+  });
   it('requires an explicit receipt and fetches subsequent pages from the same period', async () => {
     const first = parseAbsence({ ...dto, total: 2, next: '9.0.400.1.9' })!;
     const second = parseAbsence({ ...dto, total: 2, items: [{ ...fact, id: '1.8', supplement: true }] })!;

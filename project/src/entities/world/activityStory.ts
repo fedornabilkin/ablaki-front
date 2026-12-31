@@ -69,7 +69,7 @@ export function narrateActivity(event: Activity): string {
     case 'world.item.left':
       return `${traveler} заметил на земле находку${place ? ' у места ' + place : ''}. В рюкзаке не хватило места${contents ? ', и на земле осталась добыча — ' + contents : ', и находку пришлось оставить'}.`;
     case 'world.item.lost':
-      return `${traveler} потерял часть поклажи${place ? ' по дороге к месту ' + place : ' в пути'}.${contents ? ' На дороге осталась часть груза — ' + contents + '.' : ''}`;
+      return `${traveler} потерял часть поклажи${place ? ' по дороге к месту ' + place : ' в пути'}.${contents ? ' На земле в месте прибытия осталась часть груза — ' + contents + '.' : ''}`;
     case 'world.character.arrived':
     case 'world.character.departed': {
       const camp = /^стоянка(\s.*|$)/iu.exec(event.node_name ?? '');

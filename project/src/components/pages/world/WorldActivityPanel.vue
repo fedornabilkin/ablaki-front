@@ -8,13 +8,13 @@ import { useWorldActivity } from '@/hooks/useWorldActivity';
 import type { ActivityScope } from '@/services/api/worldActivity';
 import { narrateActivity } from '@/entities/world/activityStory';
 
-const props = defineProps<{ nodeId?: number; world?: boolean; publicFeed?: boolean; unavailable?: ReadonlySet<number>; session: number; owner?: number }>();
+const props = defineProps<{ nodeId?: number; world?: boolean; embeddedPersonal?: boolean; publicFeed?: boolean; unavailable?: ReadonlySet<number>; session: number; owner?: number }>();
 const route = useRoute();
-const personal = ref(false);
+const personal = ref(!!props.embeddedPersonal);
 const title = computed(() => personal.value ? 'Личная хроника' : props.world || props.publicFeed ? 'Хроника мира' : 'Хроника объекта');
 const scope = computed<ActivityScope>(() => props.publicFeed ? 'chronicle' : personal.value ? 'personal' : props.world ? 'world' : 'object');
 const { items, freshIds, next, loading, error, more, markSeen, reload } = useWorldActivity(scope, computed(() => props.nodeId ?? null), computed(() => props.session), computed(() => props.owner ?? 0));
-const emit = defineEmits<{ 'public-change': [] }>();
+const emit = defineEmits<{ 'public-change': []; locate: [] }>();
 watch(() => items.value[0]?.cursor, (cursor, before) => {
   if (props.publicFeed && before !== undefined && cursor !== undefined && cursor > before) emit('public-change');
 });
@@ -86,8 +86,8 @@ onBeforeUnmount(() => {
 });
 </script>
 <template lang="pug">
-section.world-activity(:aria-label="title")
-  header
+section.world-activity(:aria-label="title" :class="{ embedded: embeddedPersonal }")
+  header(v-if="!embeddedPersonal")
     h2.section-title
       font-awesome-icon(:icon="personal ? 'user' : 'scroll'" aria-hidden="true")
       | {{ title }}
@@ -106,11 +106,15 @@ section.world-activity(:aria-label="title")
       span.event-story
         | {{ narrateActivity(item) }}
         router-link.event-map(v-if="publicFeed && item.map_node_id && !unavailable?.has(item.map_node_id)" :to="{ path: '/', query: publicAtlasQuery(item.map_node_id, route.query), hash: '#atlas' }" :aria-label="'На карте · ' + item.node_name") На карте
+        router-link.event-map(v-else-if="personal && item.map_node_id && item.type.startsWith('world.item.')" :to="{ path: '/world/atlas/' + item.map_node_id, query: publicAtlasQuery(null, route.query) }" :aria-label="'На карте · ' + item.node_name" @click="emit('locate')") На карте
   n-button(v-if="next" :loading="loading" @click="more") Показать ещё
 </template>
 <style scoped>
 .world-activity { min-width: 0; padding: 0 var(--panel-inset) .25rem; border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--bg-surface); }
 header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem var(--panel-inset); margin-inline: calc(-1 * var(--panel-inset)); border-bottom: 1px solid var(--border); }
+.world-activity.embedded { border: 0; }
+.embedded ol { max-height: clamp(8rem, 100svh - 17rem, 26rem); overflow-y: auto; }
+.embedded .event-map { display: inline-flex; min-height: 2.5rem; align-items: center; }
 ol.scrollable { overflow-y: auto; }
 ol { list-style: none; padding: 0; margin: 0; }
 ol > li { display: grid; grid-template-columns: 1.125rem minmax(0, 1fr); align-items: baseline; gap: .75rem; padding-block: var(--row-inset); transition: background-color .7s ease-out; }

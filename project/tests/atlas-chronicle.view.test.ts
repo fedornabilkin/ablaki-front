@@ -281,3 +281,26 @@ it('observes the selected market only while open, using the same cursor and reus
   app.unmount();
   expect(off).toHaveBeenCalledTimes(2);
 });
+
+it('offers a personal timeline only with an owner and resets it on session changes', async () => {
+  vi.useFakeTimers();
+  read.mockResolvedValue(page('Карта'));
+  const props = reactive<{ nodeId: number; session: number; world: boolean; owner?: number }>({ nodeId: 7, session: 1, world: false });
+  const { root, app } = mountView(AtlasChronicle, () => ({ ...props }));
+  const toggle = () => findView(root, n => n.props['aria-label'] === 'Личная хроника');
+  try {
+    expect(toggle()).toBeUndefined();
+    props.owner = 9;
+    await vi.advanceTimersByTimeAsync(251);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0][0]).toBe('object');
+    toggle()!.props.onClick();
+    await flushView();
+    expect(viewText(root)).toContain('Личная хроника');
+    expect(viewText(root)).not.toContain('Карта1');
+    props.session++;
+    await flushView();
+    expect(viewText(root)).not.toContain('Личная хроника');
+    expect(toggle()!.props['aria-pressed']).toBe(false);
+  } finally { app.unmount(); }
+});

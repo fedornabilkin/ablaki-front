@@ -51,6 +51,38 @@ describe('public ground', () => {
       expect(viewText(view.root)).toContain('Предмет в рюкзаке');
     } finally { view.app.unmount(); }
   });
+  it('clears the previous success when another player wins the next pickup', async () => {
+    const row = { id: 21, revision: 3, name: 'Верёвка', quantity: 2 };
+    calls.load.mockResolvedValue({ dump: false, items: [row], backpack: [], next: null });
+    calls.submit.mockResolvedValueOnce({ quantity: 1 }).mockResolvedValueOnce(undefined);
+    const view = mountView(WorldGround, () => ({ nodeId: 5, owner: 9, session: 1 }));
+    try {
+      await flushView();
+      for (let i = 0; i < 2; i++) {
+        findView(view.root, n => n.tag === 'button' && viewText(n) === 'Подобрать 1')!.props.onClick();
+        await flushView();
+        expect(viewText(view.root).includes('Предмет в рюкзаке')).toBe(i === 0);
+      }
+    } finally { view.app.unmount(); }
+  });
+  it('distinguishes received, left and lost items and never links an old or revoked location', () => {
+    const base = { version: 1, id: 'a', cursor: 9, server_time: 5, node_id: 7, world_id: 1, actor: null, node_name: 'Лес',
+      items: [{ code: 'log', name: 'Бревно', quantity: 1 }] };
+    for (const [type, message] of Object.entries({
+      'world.item.found': 'В рюкзаке нашлось место', 'world.item.left': 'В рюкзаке не хватило места',
+      'world.item.lost': 'в месте прибытия',
+    })) {
+      const current = parseActivity({ ...base, type, map_node_id: 7 });
+      expect(current.map_node_id).toBe(7);
+      expect(narrateActivity(current)).toContain(message);
+      expect(narrateActivity(current)).toMatch(/бревно/i);
+      expect(parseActivity({ ...base, type }).map_node_id).toBeUndefined();
+      const revoked = parseActivity({ ...base, type, node_name: '', node_id: 1, map_node_id: null });
+      expect(revoked.node_id).toBeUndefined();
+      expect(revoked.map_node_id).toBeUndefined();
+      expect(narrateActivity(revoked)).not.toContain('Лес');
+    }
+  });
   it('shows a disposal form only at the dump and submits the selected quantity and revision', async () => {
     const backpack = [{ id: 10, revision: 7, name: 'Доска', quantity: 4, slot: 2 }];
     calls.load.mockResolvedValue({ dump: true, items: [], backpack, next: null });
