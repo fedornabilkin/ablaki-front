@@ -10,7 +10,7 @@ export function breadcrumbs(path: string, params: Record<string, unknown> = {}):
   if (parts[0] === 'notifications' && parts[1] === 'absence') return [...result, { title: 'Уведомления', to: '/notification' }, { title: 'За время отсутствия' }];
   if (path === '/notification') return [...result, { title: 'Уведомления' }];
   if (path === '/notifications/settings') return [...result, { title: 'Уведомления', to: '/notification' }, { title: 'Настройки' }];
-  if (parts[0] === 'wall') result.push({ title: 'Участники', to: '/users' }, { title: String(params.login ?? 'Профиль') });
+  if (parts[0] === 'wall' || (parts[0] === 'u' && parts.length === 2)) result.push({ title: 'Участники', to: '/users' }, { title: String(params.login ?? 'Профиль') });
   else {
     result.push({ title: sections[parts[0]] ?? 'Страница не найдена', to: '/' + parts[0] });
     if (parts[0] === 'world' && parts[1] === 'nodes' && parts[3] === 'casino' && games[parts[4]]) {
