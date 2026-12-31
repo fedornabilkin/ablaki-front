@@ -9,11 +9,11 @@ vi.mock('../src/services/api/telegramAuth', async importOriginal => ({
 const request = () => ({ id: 'a'.repeat(43), browser_secret: 'b'.repeat(43), display_code: '123456',
   expires_at: Date.now() / 1000 + 300, telegram_url: `https://t.me/AblakinTestBot?start=login_${'a'.repeat(43)}`, poll_after_ms: 2000, status: 'pending' });
 const scopes: ReturnType<typeof effectScope>[] = [];
-function setup(purpose: api.TelegramPurpose = 'login') {
+function setup(purpose: api.TelegramPurpose = 'login', initialSignup = false) {
   const scope = effectScope(); scopes.push(scope);
   const finish = vi.fn().mockResolvedValue({ token: 'site-token', user: { id: 1 } });
   const done = vi.fn();
-  const flow = scope.run(() => useTelegramApproval(purpose, finish, done))!;
+  const flow = scope.run(() => useTelegramApproval(purpose, finish, done, initialSignup))!;
   return { flow, finish, done, scope };
 }
 const flush = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
@@ -84,6 +84,45 @@ describe('Telegram chat approval', () => {
     const old = setup(); await old.flow.start(false); old.scope.stop();
     const next = setup(); expect(next.flow.restore()).toBe(true);
     expect(next.flow.request.value?.id).toBe(request().id); expect(api.startTelegram).toHaveBeenCalledOnce();
+  });
+  it.each([true, false])('restores the original signup choice (%s) even on the opposite page', async allowed => {
+    const old = setup(); await old.flow.start(allowed); old.scope.stop();
+    const next = setup('login', !allowed); expect(next.flow.restore()).toBe(true);
+    expect(next.flow.allowSignup.value).toBe(allowed);
+    expect(api.startTelegram).toHaveBeenCalledOnce();
+  });
+  it('does not silently exchange an old login missing signup consent but can resume an old link', async () => {
+    const key = 'telegram-auth.pending';
+    sessionStorage.setItem(key, JSON.stringify({ purpose: 'login', request: request() }));
+    expect(setup().flow.restore()).toBe(false); expect(sessionStorage.getItem(key)).toBeNull();
+    expect(api.pollTelegram).not.toHaveBeenCalled();
+    sessionStorage.setItem(key, JSON.stringify({ purpose: 'link', request: request() }));
+    expect(setup().flow.restore()).toBe(false);
+    expect(setup('link').flow.restore()).toBe(true);
+    expect(api.pollTelegram).toHaveBeenCalledOnce();
+  });
+  it('discards an expired request on reload without further polling', async () => {
+    const old = setup(); await old.flow.start(false); old.scope.stop();
+    await vi.advanceTimersByTimeAsync(301000);
+    expect(setup().flow.restore()).toBe(false);
+    expect(sessionStorage.getItem('telegram-auth.pending')).toBeNull();
+    expect(api.pollTelegram).toHaveBeenCalledOnce();
+  });
+  it('clears malformed pending state or a link pointing to another attempt', () => {
+    const key = 'telegram-auth.pending';
+    for (const raw of ['{', JSON.stringify({ purpose: 'login', allowSignup: true, request: { ...request(), id: 'c'.repeat(43) } })]) {
+      sessionStorage.setItem(key, raw);
+      expect(setup().flow.restore()).toBe(false); expect(sessionStorage.getItem(key)).toBeNull();
+    }
+    expect(api.pollTelegram).not.toHaveBeenCalled();
+  });
+  it('stops the countdown and releases browser proof on final rejection', async () => {
+    const { flow, finish } = setup();
+    finish.mockRejectedValue({ response: { status: 409 } });
+    vi.mocked(api.pollTelegram).mockResolvedValue({ status: 'approved', telegram: null });
+    await flow.start(false); await flush();
+    expect(flow.phase.value).toBe('error'); expect(vi.getTimerCount()).toBe(0);
+    expect(flow.request.value).toBeNull(); expect(sessionStorage.getItem('telegram-auth.pending')).toBeNull();
   });
   it('rejects manipulated storage links and refuses a different purpose', () => {
     const { flow } = setup();

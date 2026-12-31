@@ -13,7 +13,9 @@ export interface TelegramRequest {
 export interface TelegramStatus { status: 'pending' | 'approved' | 'completed' | 'denied' | 'cancelled' | 'expired'; telegram: { username: string | null } | null }
 const url = (action: string) => config.makeApiUrl(`auth/telegram/${action}`);
 export function validTelegramRequest(value: any): value is TelegramRequest {
-  return value && /^[\w-]{43}$/.test(value.id) && /^[\w-]{43}$/.test(value.browser_secret)
+  return value && typeof value.id === 'string' && typeof value.browser_secret === 'string'
+    && /^[\w-]{43}$/.test(value.id) && /^[\w-]{43}$/.test(value.browser_secret)
+    && typeof value.telegram_url === 'string' && value.telegram_url.endsWith('login_' + value.id)
     && /^https:\/\/t\.me\/[a-zA-Z0-9_]+\?start=login_[\w-]{43}$/.test(value.telegram_url)
     && /^\d{6}$/.test(value.display_code) && Number.isFinite(value.expires_at);
 }

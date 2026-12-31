@@ -21,7 +21,6 @@ const route = useRoute();
 const enabled = ref(false);
 const ready = ref(false);
 const show = ref(false);
-const allowSignup = ref(props.signup);
 const connected = ref(false);
 const connectedName = ref<string | null>(null);
 const setupError = ref('');
@@ -50,8 +49,8 @@ const flow = useTelegramApproval(props.purpose,
     if (props.purpose === 'link') { connected.value = true; connectedName.value = flow.username.value; unlinked.value = false; emit('linked'); void refreshIdentity(); return; }
     const redirect = route.query.redirect;
     void router.replace(typeof redirect === 'string' && /^\/(?![\/\\])/.test(redirect) ? redirect : '/');
-  });
-const { phase, request, error, username, clock } = flow;
+  }, props.signup);
+const { phase, request, error, username, clock, allowSignup } = flow;
 onMounted(async () => {
   try {
     enabled.value = await telegramConfig(setupAbort.signal);
@@ -92,10 +91,6 @@ function open() {
   if (!ready.value || !enabled.value || phase.value === 'starting') return;
   show.value = true;
   void flow.start(allowSignup.value);
-}
-function changeSignup(value: boolean) {
-  allowSignup.value = value;
-  void flow.start(value);
 }
 function closeUnlink(value: boolean) {
   if (unlinkBusy.value) return;
@@ -172,7 +167,7 @@ async function unlink() {
                 template(#icon)
                   font-awesome-icon(:icon="faCircleQuestion" aria-hidden="true")
             p(v-for="line in instructions" :key="line") {{ line }}
-      n-checkbox(v-if="purpose === 'login'" :checked="allowSignup" :disabled="!['waiting', 'error', 'expired', 'denied', 'cancelled'].includes(phase)" @update:checked="changeSignup") Создать аккаунт, если Telegram ещё не подключён
+      n-checkbox(v-if="purpose === 'login'" :checked="allowSignup" :disabled="!['waiting', 'error', 'expired', 'denied', 'cancelled'].includes(phase)" @update:checked="flow.start($event)") Создать аккаунт, если Telegram ещё не подключён
       n-alert(v-if="error" type="warning" role="alert") {{ error }}
   app-dialog(:show="showUnlink" title="Отвязать Telegram" icon="paper-plane" :closable="!unlinkBusy" :mask-closable="!unlinkBusy" :close-on-esc="!unlinkBusy" @update:show="closeUnlink")
     form.telegram-content(@submit.prevent="unlink")
