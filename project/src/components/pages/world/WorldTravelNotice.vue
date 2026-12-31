@@ -35,6 +35,7 @@ watch(() => props.autoRevision === undefined ? undefined : [travel.value.current
   if (attempted || current.journey || current.node_id === props.nodeId || !state.enabled.value ||
       current.revision !== revision || state.destination.value?.node_id !== props.nodeId) return;
   attempted = true;
+  if (state.destination.value.blocked) return;
   awaiting = revision + 1;
   await state.go();
 }, { immediate: true, flush: 'post' });
