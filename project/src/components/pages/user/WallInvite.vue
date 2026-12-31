@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { campaignQuery } from '@/services/campaignQuery';
+import { useRoute, useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { NButton, NQrCode } from 'naive-ui';
 import { visitWall } from '@/services/api/referrals';
 import { errorText } from '@/services/api/portal';
 
 const props = defineProps<{ login: string; path: string }>();
-const store = useStore(), router = useRouter();
+const store = useStore(), router = useRouter(), route = useRoute();
 const guest = computed(() => !store.getters['auth/isAuthenticated']);
 const href = computed(() => new URL(props.path, location.origin).href);
 const sharing = ref(false);
@@ -26,8 +27,9 @@ async function join() {
   busy.value = true;
   const login = props.login;
   try {
-    if (await visitWall(login, true) && login === props.login && guest.value) await router.push('/users/registration');
-    else if (login === props.login) message.value = 'Приглашение временно недоступно.';
+    if (await visitWall(login, true) && login === props.login && guest.value) {
+      await router.push({ path: '/users/registration', query: campaignQuery(route.query) });
+    } else if (login === props.login) message.value = 'Приглашение временно недоступно.';
   } catch (cause) { message.value = errorText(cause); }
   finally { busy.value = false; }
 }
@@ -46,7 +48,7 @@ async function share() {
   <div class="stack">
     <template v-if="guest && available">
       <p>После привязки своего Telegram, вступления в мир и трёх игровых действий новичку полагаются 50 Cr и до 5 рейтинга. Проверка занимает 48 часов.</p>
-      <n-button @click="join" :loading="busy">Присоединиться по приглашению {{ login }}</n-button>
+      <n-button class="join" @click="join" :loading="busy"><span>Присоединиться по приглашению {{ login }}</span></n-button>
     </template>
     <n-button @click="sharing = !sharing" :aria-expanded="sharing">Поделиться стеной</n-button>
     <div v-if="sharing" class="stack">
@@ -61,3 +63,8 @@ async function share() {
     <p v-if="message" role="status">{{ message }}</p>
   </div>
 </template>
+
+<style scoped>
+.join.n-button { height: auto; min-height: 44px; padding-block: .5rem; }
+.join :deep(.n-button__content) { min-width: 0; white-space: normal; line-height: 1.35; overflow-wrap: anywhere; }
+</style>

@@ -1,12 +1,10 @@
+import { campaignQuery } from '@/services/campaignQuery';
 import type { LocationQuery } from 'vue-router';
 
 // A new destination must not inherit another map's focus or arbitrary URL fields.
 export function publicAtlasQuery(id: number | null, source: LocationQuery, camera?: string): Record<string, string> {
-  const query: Record<string, string> = id === null ? {} : { atlas: String(id) };
-  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content']) {
-    const value = source[key];
-    if (typeof value === 'string' && value.trim()) query[key] = value;
-  }
+  const query = campaignQuery(source);
+  if (id !== null) query.atlas = String(id);
   if (camera) query.camera = camera;
   return query;
 }
