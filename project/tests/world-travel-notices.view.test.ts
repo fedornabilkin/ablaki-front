@@ -192,3 +192,63 @@ it.each([7, 6, undefined])('automatically walks only on the exact same-camp star
     expect(onArrived).toHaveBeenCalledTimes(autoRevision === 7 ? 1 : 0);
   } finally { view.app.unmount(); }
 });
+
+it('explains an unexplored L6 crossing without automatic departure or a legacy entry', async () => {
+  vi.stubGlobal('document', { visibilityState: 'visible' });
+  const point = { world_id: 1, x: 0, y: 0 };
+  calls.load.mockResolvedValue({ enabled: true, serverTime: 100, current: { node_id: 2, revision: 7, position: point }, counts: {},
+    destination: { node_id: 42, position: { ...point, x: 4 }, speed_m_s: 1.5, distance_m: 4, duration_seconds: 3, blocked: 'WALK_UNEXPLORED' } });
+  const view = mountView(defineComponent({ setup() {
+    const node = ref(42);
+    provide(worldTravelKey, { node, label: ref('Шахта'), presence: useWorldPresence(node, ref(1)) });
+    return () => h(WorldTravelNotice, { nodeId: 42, session: 1, autoRevision: 7 });
+  } }));
+  try {
+    await flushView();
+    expect(calls.visit).not.toHaveBeenCalled();
+    expect(viewText(view.root)).toContain('неисследованные клетки уровня 6');
+    expect(viewText(view.root)).not.toContain('В пути');
+    expect(findView(view.root, n => n.tag === 'button')).toBeUndefined();
+  } finally { view.app.unmount(); }
+});
+
+it('offers only the authorised yard before the bed and never starts the next leg by itself', async () => {
+  vi.stubGlobal('document', { visibilityState: 'visible' });
+  const point = { world_id: 1, x: 0, y: 0 };
+  const state = { enabled: true, serverTime: 100, current: { node_id: 2, revision: 7, position: point }, counts: {},
+    destination: { node_id: 42, position: { ...point, x: 4 }, speed_m_s: 1.5, distance_m: 4, duration_seconds: 3,
+      blocked: 'WALK_UNEXPLORED', via: { node_id: 41, name: 'Огород', distance_m: 22.361, duration_seconds: 15 } } };
+  calls.load.mockResolvedValue(state);
+  const view = mountView(defineComponent({ setup() {
+    const node = ref(42);
+    provide(worldTravelKey, { node, label: ref('Грядка'), presence: useWorldPresence(node, ref(1)) });
+    return () => h(WorldTravelNotice, { nodeId: 42, session: 1, autoRevision: 7 });
+  } }));
+  try {
+    await flushView();
+    expect(calls.visit).not.toHaveBeenCalled();
+    expect(viewText(view.root)).toContain('Огород');
+    expect(viewText(view.root)).toContain('15 с');
+    const arrived = { ...state.current, node_id: 41, revision: 8 };
+    calls.visit.mockResolvedValue(arrived);
+    calls.load.mockResolvedValue({ ...state, current: arrived, destination: { ...state.destination, via: undefined, blocked: undefined } });
+    findView(view.root, n => n.tag === 'button')!.props.onClick();
+    await flushView();
+    expect(calls.visit.mock.calls.map(row => row.slice(0, 3))).toEqual([[41, 7, false]]);
+    expect(viewText(view.root)).toContain('Идти к объекту');
+  } finally { view.app.unmount(); }
+});
+
+it('shows the in-flight leg after reload instead of suggesting another departure', async () => {
+  const point = { world_id: 1, x: 0, y: 0 };
+  const view = mountView(defineComponent({ setup: () => () => h(WorldTravel, { notice: true, serverTime: 105,
+    busy: false, error: '', destinationLabel: 'Грядка', current: { node_id: null, revision: 8, position: point, journey: {
+      target_node_id: 41, target_node_name: 'Огород', started_at: 100, arrives_at: 115, from: point, to: { ...point, x: 20 } } },
+    destination: { node_id: 42, position: { ...point, x: 22 }, speed_m_s: 1.5, distance_m: 22, duration_seconds: 15, blocked: 'WALK_UNEXPLORED' } }) }));
+  try {
+    await flushView();
+    expect(viewText(view.root)).toContain('В пути · Огород');
+    expect(viewText(view.root)).not.toContain('неисследованные');
+    expect(findView(view.root, n => n.tag === 'button')).toBeUndefined();
+  } finally { view.app.unmount(); }
+});
