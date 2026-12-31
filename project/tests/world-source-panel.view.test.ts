@@ -30,6 +30,41 @@ beforeEach(() => {
 });
 afterEach(() => { app?.unmount(); app = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('source batch destination', () => {
+  const mine = () => {
+    const base = state().actions[0];
+    return { ...state(), actions: [
+      { ...base, code: 'deep-mining', tools: ['classic-pickaxe'], tool_names: ['Кирка'], unavailable_reason: 'Нужен исправный инструмент в рюкзаке: Кирка.' },
+      { ...base, code: 'gather-coal', tools: ['world-stone-pickaxe'], tool_names: ['Каменная кирка'], unavailable_reason: null },
+    ] };
+  };
+  it('opens on an available batch with a stone pickaxe and submits that exact action', async () => {
+    mocks.load.mockResolvedValue(mine());
+    const view = mountView(WorldMiningPanel, () => ({ nodeId: 4, owner: 1, session: 1, writable: true }));
+    app = view.app; await flushView();
+    expect(findView(view.root, n => n.tag === 'select')!.props.value).toBe('gather-coal');
+    const start = findView(view.root, n => n.tag === 'button' && viewText(n).includes('Работать над партией'))!;
+    expect(start.props.disabled).toBeFalsy();
+    start.props.onClick(); await flushView();
+    expect(mocks.runner.submit).toHaveBeenCalledWith('objects/4/mining/start', { action_code: 'gather-coal' });
+  });
+  it('preserves a manual choice and a paused batch even when another tool would work', async () => {
+    const revision = ref(1);
+    mocks.load.mockResolvedValue(mine());
+    const view = mountView(WorldMiningPanel, () => ({ nodeId: 4, owner: 1, session: 1, writable: true, revision: revision.value }));
+    app = view.app; await flushView();
+    const select = () => findView(view.root, n => n.tag === 'select')!.props;
+    select()['onUpdate:value']('deep-mining');
+    revision.value++; await flushView();
+    expect(select().value).toBe('deep-mining');
+    expect(viewText(view.root)).toContain('Нужен исправный инструмент в рюкзаке: Кирка.');
+    select()['onUpdate:value']('gather-coal');
+    mocks.load.mockResolvedValue({ ...mine(), action_code: 'deep-mining', unavailable_reason: 'Нужна кирка' });
+    revision.value++; await flushView();
+    expect(select().value).toBe('deep-mining');
+    expect(select().disabled).toBeTruthy();
+    expect(viewText(view.root)).toContain('Нужна кирка');
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
   it.each(['start', 'heartbeat', 'stop'])('uses a fresh read after replay of %s before resuming timers', async action => {
     vi.useFakeTimers();
     const done = { ...state(), produced_quantity: 1 };

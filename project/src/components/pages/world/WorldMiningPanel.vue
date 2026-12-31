@@ -65,6 +65,12 @@ async function load() {
     const result = await loadMining(props.nodeId);
     if (!disposed && current === generation && read === readRevision) {
       const previous = state.value?.employment;
+      // The first offer can require a different tool. Never replace a chosen or accepted batch.
+      if (!selectedAction.value && result.actions?.length) {
+        selectedAction.value = result.action_code ?? result.actions.find(action =>
+          !action.unavailable_reason && (action.available_at ?? 0) <= result.server_time
+        )?.code ?? null;
+      }
       state.value = result; error.value = '';
       synchronizingWork.value = result.working; nextHeartbeatAt = 0;
       if (!result.action_code && !result.output_storages?.some(storage => storage.kind === 'stockpile')) selectedDestination.value = 'backpack';
