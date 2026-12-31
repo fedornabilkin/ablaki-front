@@ -10,8 +10,8 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'https://ablakin.ru'
 API = 'https://api.ablakin.ru'
-OLD = 'dc041b6c2113b06eb5f747f63c5fc32733875d12'
-NEW = '806ce0644655de73fb1f4ef9cc8243a9c1c71265'
+OLD = '806ce0644655de73fb1f4ef9cc8243a9c1c71265'
+NEW = '18040467754b8859e0e6b0d25b58bd491d2b0fcc'
 QA = 'utm_source=release_qa&utm_medium=synthetic&utm_campaign=smoke&utm_content=guest_check'
 TAGS = parse_qs(QA)
 BOARD = '#atlas.spectator .pan-map'
@@ -380,7 +380,7 @@ def run(pw):
     sites, market_id = geography(http)
     with pw.chromium.launch(executable_path=shutil.which('google-chrome'), headless=True) as browser:
         if version(http) == OLD:
-            mark('Opening previous client before UI-only release')
+            mark('Opening previous client against the newly deployed backend')
             prior_asset, digest = entry(http, OLD)
             old, check = home(browser, 390)
             mark('Old tab ready, waiting for new production bundle')
