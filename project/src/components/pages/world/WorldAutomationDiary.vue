@@ -23,7 +23,7 @@ section(v-if="state")
   h4 Автоматизация
   p Эликсиров в рюкзаке — {{ state.doses }}
   p(v-if="state.until > now") Доза действует ещё #[world-countdown(:until="state.until" :server-time="state.serverTime")]
-  p {{ phases[state.phase] || 'Ожидание' }}
+  p {{ state.hint || phases[state.phase] || 'Ожидание' }}
   router-link(v-if="state.job && state.jobName" :to="`/world/nodes/${state.job}`") Рабочее место — {{ state.jobName }}
   details(v-if="state.diary.length")
     summary Журнал персонажа
@@ -31,8 +31,11 @@ section(v-if="state")
       li(v-for="(entry, index) in state.diary" :key="index")
         time {{ date.format(entry.at * 1000) }}
         |  · {{ phases[entry.kind] || 'Событие персонажа' }}
+        span(v-if="entry.hint")  · {{ entry.hint }}
         span(v-if="entry.quantity")  · {{ entry.quantity }} ед.
         span(v-if="entry.earned && entry.earned !== '0.0000'")  · +{{ formatExactCredits(entry.earned) }} Cr
-        router-link(v-if="entry.node && entry.nodeName" :to="`/world/nodes/${entry.node}`") {{ entry.nodeName }}
+        template(v-if="entry.node && entry.nodeName")
+          |  ·&nbsp;
+          router-link(:to="`/world/nodes/${entry.node}`") {{ entry.nodeName }}
 p(v-else-if="error") {{ error }} #[button(type="button" @click="load") Обновить журнал]
 </template>
