@@ -1,3 +1,4 @@
+import { parseChannel, telegramSettings, type Channel } from './telegramChannel';
 import { apiClient } from '@/services/httpClient';
 import { invitePayload, clearInvitation } from './referrals';
 import config from '@/config/config';
@@ -13,14 +14,16 @@ export interface TelegramRequest {
 export interface TelegramStatus { status: 'pending' | 'approved' | 'completed' | 'denied' | 'cancelled' | 'expired'; telegram: { username: string | null } | null }
 const url = (action: string) => config.makeApiUrl(`auth/telegram/${action}`);
 export function validTelegramRequest(value: any): value is TelegramRequest {
-  return value && /^[\w-]{43}$/.test(value.id) && /^[\w-]{43}$/.test(value.browser_secret)
+  return value && typeof value.id === 'string' && typeof value.browser_secret === 'string'
+    && /^[\w-]{43}$/.test(value.id) && /^[\w-]{43}$/.test(value.browser_secret)
+    && typeof value.telegram_url === 'string' && value.telegram_url.endsWith('login_' + value.id)
     && /^https:\/\/t\.me\/[a-zA-Z0-9_]+\?start=login_[\w-]{43}$/.test(value.telegram_url)
     && /^\d{6}$/.test(value.display_code) && Number.isFinite(value.expires_at);
 }
-export const telegramConfig = async (signal?: AbortSignal): Promise<boolean> => (await apiClient.get(url('config'), { signal })).data.telegram?.enabled === true;
-export const telegramIdentity = async (signal?: AbortSignal): Promise<{ username: string | null; connected: boolean; history: BindingEvent[]; reward?: TelegramReward | null }> => {
+export const telegramConfig = async (): Promise<boolean> => (await telegramSettings()).enabled;
+export const telegramIdentity = async (signal?: AbortSignal): Promise<{ username: string | null; connected: boolean; history: BindingEvent[]; reward?: TelegramReward | null; channel?: Channel | null }> => {
   const data = (await apiClient.get(url('identity'), { signal })).data;
-  return { ...(data.telegram ?? { username: null, connected: false }), history: data.binding_history ?? [], reward: parseTelegramReward(data.world_reward) };
+  return { ...(data.telegram ?? { username: null, connected: false }), history: data.binding_history ?? [], reward: parseTelegramReward(data.world_reward), channel: parseChannel(data.channel_reward) };
 };
 export const unlinkTelegram = async (password: string, signal?: AbortSignal): Promise<void> => {
   await apiClient.post(url('unlink'), { password }, { signal });

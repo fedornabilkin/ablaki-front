@@ -41,3 +41,16 @@ it('expired invitations and malformed server replies cannot mark ordinary signup
   expect(await visitWall('Bob')).toBe(false);
   expect(invitePayload()).toEqual({});
 });
+it('discards a late wall response after signup and does not restore an already consumed visit', async () => {
+  let reply!: (result: any) => void;
+  vi.mocked(apiClient.post).mockResolvedValueOnce({data:{invitation:visit('Alice')}})
+    .mockReturnValueOnce(new Promise(resolve => { reply = resolve; }));
+  await visitWall('Alice');
+  const pending = visitWall('Bob', true);
+  await Promise.resolve();
+  expect(apiClient.post).toHaveBeenCalledTimes(2);
+  clearInvitation();
+  reply({data:{invitation:visit('Bob')}});
+  expect(await pending).toBe(false);
+  expect(invitePayload()).toEqual({});
+});

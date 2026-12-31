@@ -99,7 +99,8 @@ section.absence(v-else-if="page || error" aria-label="Пока вас не бы�
                 small(v-if="!row.event && row.items.length") {{ row.items.map(i => i.name + ' × ' + i.quantity).join(', ') }}
                 small(v-if="row.earned && row.earned !== '0.0000'")  +{{ formatExactCredits(row.earned) }} Cr
                 small(v-if="row.xp")  +{{ row.xp }} опыта
-                router-link(v-if="row.node" :to="'/world/nodes/' + row.node") {{ row.place }}
+                router-link(v-if="row.node && row.kind.startsWith('world.item.')" :to="'/world/atlas/' + row.node") На карте · {{ row.place }}
+                router-link(v-else-if="row.node" :to="'/world/nodes/' + row.node") {{ row.place }}
       p(v-if="page.next") Показано записей: {{ page.entries.length }} из {{ page.total }}. Итоги включают показанные записи.
       .controls
         n-button(v-if="page.next" size="small" :loading="busy" @click="load(page.id, page.next)") Показать ещё

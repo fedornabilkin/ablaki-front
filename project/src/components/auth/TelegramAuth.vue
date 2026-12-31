@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue';
 import { useStore } from 'vuex';
+import { campaignQuery } from '@/services/campaignQuery';
 import { useRoute, useRouter } from 'vue-router';
 import { NAlert, NButton, NCheckbox, NInput, NSpin } from 'naive-ui';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
@@ -10,6 +11,8 @@ import AppPopover from '@/components/AppPopover.vue';
 import { completeTelegram, telegramConfig, telegramIdentity, unlinkTelegram, type TelegramPurpose, type BindingEvent } from '@/services/api/telegramAuth';
 import { useTelegramApproval } from '@/hooks/useTelegramApproval';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
+import ChannelRewardCard from './ChannelRewardCard.vue';
+import type { Channel } from '@/services/api/telegramChannel';
 import TelegramRewardCard from './TelegramRewardCard.vue';
 import { parseTelegramReward, type TelegramReward } from '@/services/api/telegramReward';
 
@@ -21,7 +24,6 @@ const route = useRoute();
 const enabled = ref(false);
 const ready = ref(false);
 const show = ref(false);
-const allowSignup = ref(props.signup);
 const connected = ref(false);
 const connectedName = ref<string | null>(null);
 const setupError = ref('');
@@ -32,6 +34,7 @@ const unlinkBusy = ref(false);
 const unlinked = ref(false);
 const history = ref<BindingEvent[]>([]);
 const bindingEvents: Record<string, string> = { linked: 'Привязан', unlinked: 'Отвязан', legacy_binding: 'Восстановлена прежняя привязка', legacy_uncertain: 'Обнаружена прежняя привязка с неполной историей' };
+const channel = ref<Channel | null>(null);
 const reward = ref<TelegramReward | null>(null);
 const rewardCommand = useSimpleWorldCommand(computed(() => `${store.state.auth.user?.id ?? 0}.telegram-reward`), computed(() => store.state.auth.revision));
 const setupAbort = new AbortController();
@@ -49,12 +52,12 @@ const flow = useTelegramApproval(props.purpose,
     show.value = false;
     if (props.purpose === 'link') { connected.value = true; connectedName.value = flow.username.value; unlinked.value = false; emit('linked'); void refreshIdentity(); return; }
     const redirect = route.query.redirect;
-    void router.replace(typeof redirect === 'string' && /^\/(?![\/\\])/.test(redirect) ? redirect : '/');
-  });
-const { phase, request, error, username, clock } = flow;
+    void router.replace(typeof redirect === 'string' && /^\/(?![\/\\])/.test(redirect) ? redirect : { path: '/', query: campaignQuery(route.query) });
+  }, props.signup);
+const { phase, request, error, username, clock, allowSignup } = flow;
 onMounted(async () => {
   try {
-    enabled.value = await telegramConfig(setupAbort.signal);
+    enabled.value = await telegramConfig();
     if (setupAbort.signal.aborted) return;
     if (props.purpose === 'link') {
       await refreshIdentity();
@@ -68,7 +71,7 @@ watch(() => store.state.auth.revision, () => {
   if (!['finishing', 'done'].includes(phase.value)) { flow.cancel(); show.value = false; }
   showUnlink.value = false; unlinkPassword.value = '';
   history.value = [];
-  reward.value = null;
+  reward.value = null; channel.value = null;
 });
 async function refreshIdentity() {
   const revision = store.state.auth.revision;
@@ -77,7 +80,7 @@ async function refreshIdentity() {
     if (setupAbort.signal.aborted || revision !== store.state.auth.revision) return;
     connected.value = identity?.connected === true; connectedName.value = identity?.username ?? null;
     history.value = identity.history ?? [];
-    reward.value = identity?.reward ?? null;
+    reward.value = identity?.reward ?? null; channel.value = identity?.channel ?? null;
   } catch { if (!setupAbort.signal.aborted && revision === store.state.auth.revision) setupError.value = 'Не удалось обновить состояние Telegram. Обновите страницу.'; }
 }
 async function claimReward() {
@@ -93,10 +96,6 @@ function open() {
   show.value = true;
   void flow.start(allowSignup.value);
 }
-function changeSignup(value: boolean) {
-  allowSignup.value = value;
-  void flow.start(value);
-}
 function closeUnlink(value: boolean) {
   if (unlinkBusy.value) return;
   showUnlink.value = value; unlinkPassword.value = ''; unlinkError.value = '';
@@ -108,7 +107,7 @@ async function unlink() {
   try {
     await unlinkTelegram(unlinkPassword.value, setupAbort.signal);
     if (setupAbort.signal.aborted || revision !== store.state.auth.revision) return;
-    flow.cancel(); connected.value = false; connectedName.value = null;
+    channel.value = null; flow.cancel(); connected.value = false; connectedName.value = null;
     showUnlink.value = false; unlinked.value = true; emit('unlinked');
     await refreshIdentity();
   } catch (cause: any) {
@@ -140,6 +139,7 @@ async function unlink() {
   telegram-reward-card(v-if="purpose === 'link' && reward" :reward="reward" :busy="rewardCommand.busy.value" :disabled="!ready || (!connected && !enabled) || !!rewardCommand.pending.value" @link="open" @claim="claimReward")
   n-alert(v-if="purpose === 'link' && rewardCommand.error.value" type="warning") {{ rewardCommand.error.value }}
   n-button(v-if="purpose === 'link' && rewardCommand.pending.value" :loading="rewardCommand.busy.value" @click="claimReward") Проверить получение подарка
+  channel-reward-card(v-if="purpose === 'link' && channel" :key="[store.state.auth.revision, channel.version, channel.revision, channel.linked].join('-')" :campaign="channel" @refresh="refreshIdentity")
   app-dialog(:show="show" :title="purpose === 'link' ? 'Подключить Telegram' : 'Вход через Telegram'" icon="paper-plane" :closable="phase !== 'finishing'" :mask-closable="phase !== 'finishing'" :close-on-esc="phase !== 'finishing'" @update:show="close")
     .telegram-content
       .telegram-layout
@@ -172,7 +172,7 @@ async function unlink() {
                 template(#icon)
                   font-awesome-icon(:icon="faCircleQuestion" aria-hidden="true")
             p(v-for="line in instructions" :key="line") {{ line }}
-      n-checkbox(v-if="purpose === 'login'" :checked="allowSignup" :disabled="!['waiting', 'error', 'expired', 'denied', 'cancelled'].includes(phase)" @update:checked="changeSignup") Создать аккаунт, если Telegram ещё не подключён
+      n-checkbox(v-if="purpose === 'login'" :checked="allowSignup" :disabled="!['waiting', 'error', 'expired', 'denied', 'cancelled'].includes(phase)" @update:checked="flow.start($event)") Создать аккаунт, если Telegram ещё не подключён
       n-alert(v-if="error" type="warning" role="alert") {{ error }}
   app-dialog(:show="showUnlink" title="Отвязать Telegram" icon="paper-plane" :closable="!unlinkBusy" :mask-closable="!unlinkBusy" :close-on-esc="!unlinkBusy" @update:show="closeUnlink")
     form.telegram-content(@submit.prevent="unlink")
