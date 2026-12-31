@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import WorldTravelNotice from './WorldTravelNotice.vue';
-import { computed, onMounted, onScopeDispose, ref, toRef, watch } from 'vue';
+import { computed, ref, toRef, watch } from 'vue';
 import { NButton, NInputNumber, NSelect } from 'naive-ui';
 import { groundState, type GroundStack, type GroundState } from '@/services/api/worldGround';
 import { travelRequiredNode, worldError } from '@/services/api/world';
+import { useGroundUpdates } from '@/hooks/useGroundUpdates';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 
 const props = defineProps<{compact?: boolean; nodeId: number; owner: number; session: number}>();
@@ -17,66 +18,47 @@ const runner = useSimpleWorldCommand(computed(() => `${props.owner}.ground.${pro
 const locked = computed(() => runner.busy.value || !!runner.pending.value);
 const stack = computed(() => state.value?.backpack.find(row => row.id === selected.value));
 const options = computed(() => state.value?.backpack.map(row => ({ value: row.id, label: `Ячейка ${row.slot} · ${row.name} × ${row.quantity}` })) ?? []);
-let request: AbortController | null = null;
-let timer: ReturnType<typeof setTimeout> | undefined;
-function schedule() {
-  clearTimeout(timer);
-  if (typeof document === 'undefined' || document.hidden) return;
-  const delay = state.value && !state.value.dump && !state.value.items.length && pages.value.length === 1 ? 60000 : 15000;
-  timer = setTimeout(() => { if (locked.value) schedule(); else void load(); }, delay);
+function clear() {
+  state.value = null; selected.value = null; error.value = ''; notice.value = ''; readTravelNode.value = null;
 }
-function visibilityChanged() {
-  clearTimeout(timer);
-  if (!document.hidden && !request) {
-    if (locked.value) schedule();
-    else void load();
-  }
-}
-async function load() {
-  clearTimeout(timer);
-  request?.abort();
-  const controller = new AbortController();
-  request = controller;
-  try {
-    const result = await groundState(props.nodeId, controller.signal, pages.value[pages.value.length - 1]);
-    if (controller.signal.aborted) return;
-    state.value = result; readTravelNode.value = null;
-    error.value = '';
-    if (!stack.value) selected.value = null;
-  } catch (cause) {
-    if (!controller.signal.aborted) { state.value = null; selected.value = null; error.value = worldError(cause); readTravelNode.value = travelRequiredNode(cause); }
-  }
-  finally {
-    if (request === controller && !controller.signal.aborted) { request = null; schedule(); }
-  }
-}
+const updates = useGroundUpdates({
+  node: () => props.nodeId, after: () => pages.value.at(-1) ?? 0,
+  state: () => state.value, busy: () => runner.busy.value, clear,
+  async read(signal, after) {
+    try {
+      const result = await groundState(props.nodeId, signal, after);
+      if (signal.aborted) return;
+      state.value = result; readTravelNode.value = null; error.value = '';
+      if (!stack.value) selected.value = null;
+    } catch (cause) {
+      if (!signal.aborted) { clear(); error.value = worldError(cause); readTravelNode.value = travelRequiredNode(cause); }
+    }
+  },
+});
 function turnPage(next?: number) {
   if (next) pages.value.push(next);
   else if (pages.value.length > 1) pages.value.pop();
-  void load();
+  updates.start();
 }
 async function act(action?: 'drop' | 'pick', row?: GroundStack, count = 1) {
   if (runner.busy.value || (row && runner.pending.value)) return;
+  const current = updates.guard();
   notice.value = '';
   const result = row && action ? await runner.submit(`nodes/${props.nodeId}/ground-${action}`, {
     inventory_id: row.id, revision: row.revision, quantity: count,
   }) : await runner.retry();
+  if (!current()) return;
   if (result) {
     notice.value = action === 'drop' ? 'Предмет оставлен на свалке.' : action === 'pick' ? 'Предмет в рюкзаке.' : 'Действие подтверждено.';
     emit('changed');
   }
-  await load();
+  // Rebind after the receipt so its late wake cannot cause another GET.
+  updates.start();
 }
 watch(selected, () => { quantity.value = 1; });
-watch(() => props.session, () => { pages.value = [0]; state.value = null; notice.value = ''; void load(); });
-onMounted(() => {
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibilityChanged);
-  if (typeof document === 'undefined' || !document.hidden) void load();
-});
-onScopeDispose(() => {
-  request?.abort(); clearTimeout(timer);
-  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibilityChanged);
-});
+watch(() => [props.owner, props.session, props.nodeId], () => {
+  clear(); pages.value = [0]; updates.start();
+}, { flush: 'sync' });
 </script>
 <template lang="pug">
 section.world-content-card.ground(v-if="compact || state?.dump || state?.items.length || pages.length > 1 || notice || error || runner.error.value || runner.pending.value")
