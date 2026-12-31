@@ -193,11 +193,11 @@ it.each([7, 6, undefined])('automatically walks only on the exact same-camp star
   } finally { view.app.unmount(); }
 });
 
-it('explains an unexplored L6 crossing without automatic departure or a legacy entry', async () => {
+it.each([true, false])('explains a blocked crossing without automatic departure (entrance %s)', async passage => {
   vi.stubGlobal('document', { visibilityState: 'visible' });
   const point = { world_id: 1, x: 0, y: 0 };
   calls.load.mockResolvedValue({ enabled: true, serverTime: 100, current: { node_id: 2, revision: 7, position: point }, counts: {},
-    destination: { node_id: 42, position: { ...point, x: 4 }, speed_m_s: 1.5, distance_m: 4, duration_seconds: 3, blocked: 'WALK_UNEXPLORED' } });
+    destination: { node_id: 42, position: { ...point, x: 4 }, speed_m_s: 1.5, distance_m: 4, duration_seconds: 3, passage_blocked: passage, blocked: 'WALK_UNEXPLORED' } });
   const view = mountView(defineComponent({ setup() {
     const node = ref(42);
     provide(worldTravelKey, { node, label: ref('Шахта'), presence: useWorldPresence(node, ref(1)) });
@@ -206,7 +206,7 @@ it('explains an unexplored L6 crossing without automatic departure or a legacy e
   try {
     await flushView();
     expect(calls.visit).not.toHaveBeenCalled();
-    expect(viewText(view.root)).toContain('неисследованные клетки уровня 6');
+    expect(viewText(view.root)).toContain(passage ? 'Проверьте вход' : 'неисследованные клетки уровня 6');
     expect(viewText(view.root)).not.toContain('В пути');
     expect(findView(view.root, n => n.tag === 'button')).toBeUndefined();
   } finally { view.app.unmount(); }
