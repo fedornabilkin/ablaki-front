@@ -64,6 +64,7 @@ section.world-travel(aria-label="Перемещение персонажа")
     n-button(size="small" :theme-overrides="worldNeutralButtonTheme" :loading="busy" :disabled="busy" @click="$emit('go')")
       | Идти до площадки
   p(v-else-if="destination.blocked && journey" role="status") В пути{{ targetName ? ' · ' + targetName : '' }} · {{ duration(Math.max(0, journey.arrives_at - now)) }}
+  p(v-else-if="destination.passage_blocked" role="status") Нет доступного прохода. Проверьте вход и исследование клеток по обе стороны.
   p(v-else-if="destination.blocked" role="status") На прямом пути есть неисследованные клетки уровня 6. Сначала исследуйте проход.
   template(v-else-if="current.node_id !== destination.node_id && (notice || !arrivingHere)")
     app-text-hint(:label="'Расстояние до «' + destinationLabel + '»'" v-slot="{ events }")

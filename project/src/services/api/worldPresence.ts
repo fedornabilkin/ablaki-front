@@ -10,6 +10,7 @@ export interface CharacterLocation { map_path?: number[]; node_id: number | null
 export interface Destination {
   node_id: number; position: Position; distance_m: number; duration_seconds: number; speed_m_s: number;
   blocked?: 'WALK_UNEXPLORED';
+  passage_blocked?: true;
   via?: { node_id: number; name: string; distance_m: number; duration_seconds: number };
 }
 const url = (node: number) => config.makeApiUrl(`v1/world/nodes/${integer(node, 1)}/presence`);
@@ -67,9 +68,9 @@ export function parsePresence(data: unknown) {
   if (row.destination != null) {
     const d = record(row.destination);
     if (d.blocked != null && d.blocked !== 'WALK_UNEXPLORED') throw new Error('invalid-presence-response');
-    destination = { ...(d.blocked === 'WALK_UNEXPLORED' ? { blocked: d.blocked } : {}), node_id: integer(d.node_id, 1), position: point(d.position), distance_m: integer(d.distance_mm) / 1000,
+    destination = { ...(d.blocked === 'WALK_UNEXPLORED' ? { blocked: d.blocked, ...(d.passage_blocked === true ? { passage_blocked: true as const } : {}) } : {}), node_id: integer(d.node_id, 1), position: point(d.position), distance_m: integer(d.distance_mm) / 1000,
       duration_seconds: integer(d.duration_seconds), speed_m_s: integer(d.speed_mm_s, 1) / 1000 };
-    if (destination.blocked && d.via != null) {
+    if (destination.blocked && !destination.passage_blocked && d.via != null) {
       const via = record(d.via);
       if (typeof via.name !== 'string' || !via.name.trim() || via.node_id === destination.node_id) throw new Error('invalid-presence-response');
       destination.via = { node_id: integer(via.node_id, 1), name: via.name, distance_m: integer(via.distance_mm) / 1000,
