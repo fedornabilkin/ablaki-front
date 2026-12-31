@@ -2,6 +2,10 @@
 
 На 31 декабря 2026. [Очередь разработки](2026-12-30-release-backlog.md) · [Архив](done/) · [Карта](done/2026-12-30-public-world-map.md) · [Городские службы](done/2026-12-30-city-services.md) · [Работа и ремонт](done/2026-12-30-work-care.md)
 
+**31 декабря 2026 · Производственный выпуск.** Активная пара 96a1d4f / 1804046. [Три этапа, хотфикс завершения добычи, сверка и откат](https://github.com/fedornabilkin/ablaki/blob/5834c767275f74c7125f1f6a4c56da0b0c0a340c/docs/reports/2026-12-31-production-mining.md). Отдельная внешняя копия не подтверждена. Исключение владельца относится только к этому выпуску. Кампания подписки и пилот не включались.
+
+## История предыдущих этапов
+
 **31 декабря 2026 · Отдельный выпуск шахты.** В production работают сервер f96bb72 и [клиент 806ce06](https://github.com/fedornabilkin/ablaki-front/actions/runs/52974266844/job/164017839085). На test та же правка входит в [d25d515](https://github.com/fedornabilkin/ablaki-front/actions/runs/52952986288/job/163947552249). Для [следующих трёх этапов](https://github.com/fedornabilkin/ablaki/blob/ba3bb24a191d8e11d6ab304efeb764498e27b10c/docs/operations/2026-12-31-staged-release.md) заменить клиентскую базу 0967b22 на 806ce06, а кандидат b55c9d8 на [698a3a6](https://github.com/fedornabilkin/ablaki-front/actions/runs/52974514781). Требования к резерву и серверу 1bb1f69 сохранены.
 
 **31 декабря 2026 · Подготовка 11 пакетов.** Ветка `feature/42-release-rehearsal`, сервер e804fc1 и клиент 388ab1d, прошла CI без выкладки. [Состав, проверка БД, условия выпуска и отката](https://github.com/fedornabilkin/ablaki/blob/91aa0aca52bf819a15f660584e94f9c3d67bf7bc/docs/operations/2026-12-31-release-11.md). Для production остаются обязательными подтверждение восстановления вне VDS, репетиция порядка миграций и отдельное решение владельца. На момент этой сверки работала пара f96bb72 / dc041b6.
