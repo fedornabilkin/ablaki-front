@@ -1,4 +1,5 @@
 """One production release, public reads only. Print neither documents nor browser data."""
+import hashlib
 import json
 import re
 import shutil
@@ -9,8 +10,8 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'https://ablakin.ru'
 API = 'https://api.ablakin.ru'
-OLD = '31427ffb99146f69150ab5c386778885dcd59cee'
-NEW = 'dc041b6c2113b06eb5f747f63c5fc32733875d12'
+OLD = 'dc041b6c2113b06eb5f747f63c5fc32733875d12'
+NEW = '806ce0644655de73fb1f4ef9cc8243a9c1c71265'
 QA = 'utm_source=release_qa&utm_medium=synthetic&utm_campaign=smoke&utm_content=guest_check'
 TAGS = parse_qs(QA)
 BOARD = '#atlas.spectator .pan-map'
@@ -33,6 +34,14 @@ def version(http):
     value = get(http, SITE + '/deploy-version.txt?deploy=' + NEW).text().strip()
     assert value in (OLD, NEW)
     return value
+
+
+def entry(http, sha):
+    html = get(http, SITE+'/?deploy='+sha).text()
+    script = re.search(r'src="(/assets/index-[a-zA-Z0-9_-]+[.]js)"', html)
+    assert script
+    path = script.group(1)
+    return path, hashlib.sha256(get(http, SITE+path).body()).digest()
 
 
 def campaign(url):
@@ -371,7 +380,8 @@ def run(pw):
     sites, market_id = geography(http)
     with pw.chromium.launch(executable_path=shutil.which('google-chrome'), headless=True) as browser:
         if version(http) == OLD:
-            mark('Opening previous frontend against new HTTP/WS')
+            mark('Opening previous client before UI-only release')
+            prior_asset, digest = entry(http, OLD)
             old, check = home(browser, 390)
             mark('Old tab ready, waiting for new production bundle')
             for _ in range(32):
@@ -379,6 +389,11 @@ def run(pw):
                 if version(http) == NEW:
                     break
             assert version(http) == NEW
+            mark('Verify new entry and retained previous JS')
+            new_asset, _ = entry(http, NEW)
+            assert prior_asset != new_asset
+            assert hashlib.sha256(get(http, SITE+prior_asset).body()).digest() == digest
+            mark('Old JS unchanged, new entry available')
             mark('Check previous tab still renders before reload')
             assert old.locator('.world-activity').first.is_visible()
             check()
