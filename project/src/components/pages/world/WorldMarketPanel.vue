@@ -12,7 +12,7 @@ import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldHelpHint from './WorldHelpHint.vue';
 import WorldCredits from './WorldCredits.vue';
 import WorldCountdown from './WorldCountdown.vue';
-import { creditUnits } from '@/entities/world/credits';
+import { marketLimitReason } from '@/entities/world/marketQuote';
 const props = defineProps<{ nodeId: number; owner: number; session: number; writable: boolean; isHere?: boolean; active?: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
 const state = ref<MarketState | null>(null), loading = ref(false), error = ref(''), notice = ref('');
@@ -29,10 +29,10 @@ async function load() {
   finally { if (generation === current) loading.value = false; }
 }
 function select(item: MarketItem) { selected.value = selected.value === item.inventoryId ? null : item.inventoryId; quantity.value = 1; }
-function insufficient(item: MarketItem) { return direction.value === 'sell' && !!state.value && creditUnits(marketTotal(item.bid, quantity.value ?? 1)) > creditUnits(state.value.reserve); }
+function limitReason(item: MarketItem) { return state.value && quantity.value ? marketLimitReason(state.value, direction.value, item, quantity.value) : ''; }
 function total(item: MarketItem) { return marketTotal(item[direction.value], quantity.value ?? 1); }
 async function trade(item?: MarketItem) {
-  if (!state.value || (item && (!props.isHere || !props.writable))) return;
+  if (!state.value || (item && (!props.isHere || !props.writable || waiting.value || !quantity.value || limitReason(item)))) return;
   const current = generation, mode = direction.value;
   const result = item ? await runner.submit(`markets/${props.nodeId}/trade`, { direction: mode, inventory_id: item.inventoryId, quantity: quantity.value ?? 1, unit_price_cr: item[mode], profile_version: state.value.version }) : await runner.retry();
   if (current !== generation) return;
@@ -84,8 +84,8 @@ world-panel.market-panel(aria-label="Городской рынок")
           span {{ direction === 'buy' ? 'К оплате' : 'Вы получите' }}: #[world-credits(exact :value="total(item)")]
           n-input-number(v-model:value="quantity" :min="1" :max="Math.min(item.quantity, state.maximum)" :precision="0" :disabled="waiting" :input-props="{ 'aria-label': 'Количество ресурса' }")
           small Цена за штуку: #[world-credits(exact :value="item[direction]")]. Все комиссии включены.
-          small(v-if="insufficient(item)") У бота недостаточно свободных кредитов. Попробуйте меньшее количество или зайдите после новых покупок.
-          n-button(type="primary" :loading="runner.busy.value" :disabled="!isHere || !writable || waiting || !quantity || !remaining || insufficient(item)" @click="trade(item)") {{ direction === 'buy' ? 'Купить' : 'Продать' }}
+          small(v-if="limitReason(item)") {{ limitReason(item) }}
+          n-button(type="primary" :loading="runner.busy.value" :disabled="!isHere || !writable || waiting || !quantity || !!limitReason(item)" @click="trade(item)") {{ direction === 'buy' ? 'Купить' : 'Продать' }}
     n-button(v-if="runner.pending.value" :disabled="runner.busy.value" @click="trade()") Проверить результат сделки
   p(v-if="notice" role="status") {{ notice }}
 </template>
