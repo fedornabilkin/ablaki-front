@@ -148,7 +148,10 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   }
   if (path === 'economy/goals/claim') {
     checkWorkReceipt(row);
-    if (input.code === 'telegram-link') {
+    if (input.code === 'telegram-channel') {
+      const reward = fields(row.channel_reward);
+      requireChange(typeof row.operation_id === 'string' && positive(input.version) && reward.version === input.version && reward.claimed === true);
+    } else if (input.code === 'telegram-link') {
       const reward = fields(row.telegram_reward);
       requireChange(reward.code === input.code && reward.claimed === true);
     } else {
