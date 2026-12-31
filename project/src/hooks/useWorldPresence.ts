@@ -49,15 +49,19 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
     }
     depart = async () => {
       if (options.readOnly || busy.value || !enabled.value || !current.value || !destination.value) return;
+      const target = destination.value.blocked ? destination.value.via?.node_id : id;
+      if (!target) return;
       busy.value = true; commandError.value = '';
       sequence++;
       try {
-        const moved = await visitNode(id, current.value.revision, false, signal);
+        const moved = await visitNode(target, current.value.revision, false, signal);
         if (token === generation && (!current.value || moved.revision >= current.value.revision)) current.value = moved;
       } catch (cause) {
         if (token !== generation) return;
         const blocked = isAxiosError(cause) && cause.response?.data?.code === 'WORK_IN_PROGRESS';
-        const resume = async () => { if (token === generation) await depart(); };
+        const resume = async () => {
+          if (token === generation && target === (destination.value?.blocked ? destination.value.via?.node_id : id)) await depart();
+        };
         const shown = blocked && await options.onWorkBlocked?.(resume);
         if (!shown && token === generation) commandError.value = worldError(cause);
       }

@@ -59,3 +59,18 @@ it('requires a fresh, delivery-free stock quote for both directions at a depot',
   const legacy = parseMarket(fixture);
   expect(marketQuote({ ...legacy, direct: true }, { side: 'buy', item: legacy.buy[0] }, 1)?.blocked).toContain('расчёт');
 });
+
+it('checks the shared gross sales allowance before withholding, independently from the buy quota', () => {
+  const withAllowance = (value: string) => parseMarket({ ...fixture, sell: { ...fixture.sell,
+    limits: { remaining: 4, gross_remaining_cr: value } } });
+  for (const [amount, blocked] of [['1.1109', true], ['1.1110', false], ['0.0000', true]] as const) {
+    const state = withAllowance(amount);
+    const sale = marketQuote(state, { side: 'sell', item: state.sell[0] }, 2)!;
+    expect(sale.total).toBe('0.9998');
+    expect(Boolean(sale.blocked)).toBe(blocked);
+    expect(marketQuote(state, { side: 'buy', item: state.buy[0] }, 1)?.blocked).toBe('');
+  }
+  expect(() => withAllowance('-1.0000')).toThrow();
+  const old = parseMarket(fixture);
+  expect(marketQuote(old, { side: 'sell', item: old.sell[0] }, 2)?.blocked).toBe('');
+});

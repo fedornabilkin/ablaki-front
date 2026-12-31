@@ -27,6 +27,10 @@ describe('character presence lifecycle', () => {
     expect(parsed.current.position).toEqual({ world_id: 7, x: -0.333, y: 1 });
     expect(parsed.current.speed_m_s).toBe(1.5);
     expect(parsed.destination?.distance_m).toBe(5.333);
+    const gated = parsePresence({ ...data, destination: { ...data.destination, blocked: 'WALK_UNEXPLORED', passage_blocked: true, via: { node_id: 7 } } });
+    expect(gated.destination?.passage_blocked).toBe(true);
+    expect(gated.destination?.via).toBeUndefined();
+    expect(parsePresence({ ...data, destination: { ...data.destination, blocked: 'WALK_UNEXPLORED' } }).destination?.blocked).toBe('WALK_UNEXPLORED');
     expect(() => parsePresence({ ...data, current: { ...data.current, position: { ...from, world_id: 8 } } })).toThrow();
   });
   it('previews a timed destination on navigation and starts walking only on request', async () => {

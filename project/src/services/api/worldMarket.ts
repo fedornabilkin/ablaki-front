@@ -5,7 +5,7 @@ import { integer, record } from './world';
 
 export interface MarketFees { delivery: string; city: string; owner: string; withholding: string }
 export interface MarketItem { stock?: { stock_revision: number; item_id: number }; category?: string; fees?: MarketFees; description?: string; item_code?: string; inventoryId: number; name: string; icon: string; quantity: number; buy: string; sell: string; base: string; bid: string }
-export interface MarketState { direct?: boolean; categories?: string[]; nodeId?: number; daily?: { spent: string; maximum: string }; cityId: number; version: number; maximum: number; nextDelivery: number; reserve: string; buy: MarketItem[]; sell: MarketItem[]; buyRemaining: number; sellRemaining: number; fees: { delivery: number; city: number; owner: number; sell: number } }
+export interface MarketState { direct?: boolean; categories?: string[]; nodeId?: number; daily?: { spent: string; maximum: string }; cityId: number; version: number; maximum: number; nextDelivery: number; reserve: string; buy: MarketItem[]; sell: MarketItem[]; buyRemaining: number; sellRemaining: number; sellGrossRemaining?: string; fees: { delivery: number; city: number; owner: number; sell: number } }
 function money(value: unknown): string {
   if (typeof value !== 'string' || !/^\d{1,16}\.\d{4}$/.test(value)) throw new Error('invalid-world-response');
   return value;
@@ -23,11 +23,13 @@ function items(value: unknown): MarketItem[] {
 }
 export function parseMarket(value: unknown): MarketState {
   const r = record(value), m = record(r.market), buy = record(r.buy), sell = record(r.sell);
-  const limits = record(buy.limits);
+  const limits = record(buy.limits), sales = record(sell.limits);
   const daily = limits.spent_cr === undefined ? undefined : { spent: money(limits.spent_cr), maximum: money(limits.maximum_cr) };
   return { ...(m.direct === true ? { direct: true } : {}), ...(Array.isArray(r.categories) ? { categories:r.categories.filter(category => typeof category === 'string') } : {}), daily, nodeId: m.node_id === undefined ? undefined : integer(m.node_id, 1), cityId: integer(m.city_id, 1), version: integer(m.profile_version, 1), maximum: integer(m.max_quantity, 1, 100),
     nextDelivery: integer(m.next_delivery_at), reserve: money(m.buyback_available_cr), buy: items(buy.items), sell: items(sell.items),
-    buyRemaining: integer(record(buy.limits).remaining), sellRemaining: integer(record(sell.limits).remaining), fees: { delivery: integer(record(m.fees).delivery_bps, 0, 10000), city: integer(record(m.fees).city_bps, 0, 10000), owner: integer(record(m.fees).owner_bps, 0, 10000), sell: integer(record(m.fees).sell_burn_bps, 0, 10000) } };
+    buyRemaining: integer(limits.remaining), sellRemaining: integer(sales.remaining),
+    sellGrossRemaining: sales.gross_remaining_cr === undefined ? undefined : money(sales.gross_remaining_cr),
+    fees: { delivery: integer(record(m.fees).delivery_bps, 0, 10000), city: integer(record(m.fees).city_bps, 0, 10000), owner: integer(record(m.fees).owner_bps, 0, 10000), sell: integer(record(m.fees).sell_burn_bps, 0, 10000) } };
 }
 export async function loadMarket(nodeId: number, signal?: AbortSignal) {
   const url = config.makeApiUrl(`v1/world/markets/${nodeId}`);

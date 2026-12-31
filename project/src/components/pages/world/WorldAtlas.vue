@@ -1117,7 +1117,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
               font-awesome-icon(icon="map")
               span Вернуться к карте
-          details(v-if="owner && here(node) && !gap && !subdivision && screen.capabilities.storage_v2 && presence.groundEnabled.value" :key="'ground'+node.id" @toggle="showGround = $event.target.open")
+          details.ground-items(v-if="owner && here(node) && !gap && !subdivision && screen.capabilities.storage_v2 && presence.groundEnabled.value" :key="'ground'+node.id" @toggle="showGround = $event.target.open")
             summary Предметы на земле
             world-ground(v-if="showGround" :key="owner + ':' + node.id" :owner="owner" :session="session" :node-id="node.id" @changed="load(true)" compact)
           template(v-if="civicSelected && owner && !gap")
@@ -1127,7 +1127,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") {{ forumSelected ? 'Все темы форума' : 'Доска объявлений · Форум' }}
           button(v-if="level !== 4 && selected && canOpen" @click="open(selected)") Приблизить
         slot(v-if="spectator" name="chronicle")
-        atlas-chronicle(v-if="owner && !gap && accessible(node)" :observe-node="marketOpen || stall ? marketNode?.id : undefined" @observed="marketChanged"
+        atlas-chronicle(v-if="owner && !gap && accessible(node)" :owner="owner" :observe-node="marketOpen || stall ? marketNode?.id : undefined" @observed="marketChanged"
           :place="node" :children="map.items" :node-id="node.id" :world="node.type === 'WORLD'" :session="auth.state.auth.revision" @return-to-map="scrollMapIntoView(true)" @reconcile="reconcile" @revoked="accessLost")
 </template>
 <style scoped>
@@ -1214,8 +1214,10 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .objects button span { margin-left: auto; white-space: nowrap; color: var(--text-muted); }
 aside { min-width: 0; align-self: stretch; grid-template-rows: auto 1fr; }
 .surroundings { position: absolute; top: .15rem; right: .3rem; z-index: 2; }
-summary { display: grid; place-content: center; width: 2.7rem; height: 2.7rem; cursor: pointer; list-style: none; letter-spacing: .12em; }
-summary::-webkit-details-marker { display: none; }
+.surroundings > summary { display: grid; place-content: center; width: 2.7rem; height: 2.7rem; cursor: pointer; list-style: none; letter-spacing: .12em; }
+.surroundings > summary::-webkit-details-marker { display: none; }
+.ground-items > summary { min-height: 44px; padding-block: .7rem; cursor: pointer; font-weight: 600; }
+.ground-items[open] > summary { color: var(--primary); }
 .drawer { top: 2.6rem; width: min(20rem,88vw); max-width: none; }
 .card { padding: clamp(1rem, 1.4vw, 1.45rem); gap: 1rem; align-content: start; }
 .card h2 { font-size: clamp(1.4rem, 2.1vw, 1.95rem); font-weight: 800; letter-spacing: -.022em; }

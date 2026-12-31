@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useStore } from 'vuex';
 import { NAlert, NButton, NCard, NForm, NFormItem, NInput } from 'naive-ui';
+import AchievementShelf from './AchievementShelf.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import { shortWall } from '@/services/api/referrals';
 import WallInvite from './WallInvite.vue';
@@ -51,6 +52,7 @@ page-header(:page-title="login")
       wall-invite(:login="String(data.username)" :path="short ? '/u/' + encodeURIComponent(String(data.handle)) : '/wall/' + encodeURIComponent(login)")
       p(v-if="typeof data.qualified_count === 'number'") Активные приглашённые: {{ data.qualified_count }}
       p(v-if="Array.isArray(data.achievements) && data.achievements.length") Достижения: {{ data.achievements.join(', ') }}
+      achievement-shelf(:key="JSON.stringify([login, short, store.state.auth.revision])" :wall="{ name: login, exact: !short }")
       .wall-statistics
         n-card(title="Статистика")
           .wall-stat
