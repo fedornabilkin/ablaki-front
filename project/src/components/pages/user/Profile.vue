@@ -5,6 +5,7 @@ import { formatCredits } from '@/entities/world/credits';
 import { computed, ref } from 'vue';
 import { useStore } from 'vuex';
 import { NAlert, NButton, NCard } from 'naive-ui';
+import AchievementShelf from './AchievementShelf.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import RequestState from '@/components/RequestState.vue';
 import { usePageRequest } from '@/hooks/usePageRequest';
@@ -44,6 +45,7 @@ page-header(page-title="Профиль")
           router-link.nav-item(:to="'/wall/' + encodeURIComponent(field(user.username))") Моя стена
           router-link.nav-item(to="/forum/my") Мои темы
           router-link.nav-item(to="/users/logout") Выйти
+        achievement-shelf(:key="store.state.auth.revision + ':' + user.id")
       n-card(title="Способы входа")
         telegram-auth(purpose="link")
       .cards

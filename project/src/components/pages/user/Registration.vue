@@ -2,7 +2,7 @@
     <div class="container page registration-page">
       <n-card>
         <template #header><h1>Регистрация</h1></template>
-        <p v-if="inviter">Вас приглашает {{ inviter }}. После привязки своего Telegram и первых игровых действий вы сможете получить 50 Cr и до 5 рейтинга.</p>
+        <p v-if="inviter" class="inviter">Вас приглашает {{ inviter }}. После привязки своего Telegram и первых игровых действий вы сможете получить 50 Cr и до 5 рейтинга.</p>
         <telegram-auth signup />
         <n-alert
             title="Получив халявные кредиты и Кг, потрать их с максимальной выгодой, а не как закалялась сталь."
@@ -10,6 +10,7 @@
             :closable="false"
         />
 
+        <p v-if="submitError" role="alert">{{ submitError }}</p>
         <n-spin :show="isLoading">
             <n-form
                 :model="form"
@@ -37,7 +38,7 @@
                 </n-form-item>
 
                 <n-form-item>
-                    <n-button type="primary" attr-type="submit" :disabled="!btnEnabled" class="submit-button">Регистрация</n-button>
+                    <n-button type="primary" attr-type="submit" :disabled="!btnEnabled || submitting" :loading="submitting" class="submit-button">Регистрация</n-button>
                 </n-form-item>
             </n-form>
         </n-spin>
@@ -61,7 +62,8 @@ import {
   useNotification,
 } from 'naive-ui';
 import { useStore } from 'vuex';
-import { useRouter } from 'vue-router';
+import { campaignQuery } from '@/services/campaignQuery';
+import { useRoute, useRouter } from 'vue-router';
 
 export default {
     components: {
@@ -78,6 +80,7 @@ export default {
     setup() {
         const store = useStore();
         const router = useRouter();
+        const route = useRoute();
         const notification = useNotification();
 
         const formRef = ref();
@@ -169,38 +172,36 @@ export default {
 
         const isAuthenticated = computed(() => store.getters['auth/isAuthenticated']);
         if (isAuthenticated.value) {
-            router.push('/');
+            router.push({ path: '/', query: campaignQuery(route.query) });
         }
 
-        const submit = () => {
-            formRef.value.validate((errs) => {
-                if (!errs) {
-                    let username = form.value.username;
-                    let email = form.value.email;
-                    let password = form.value.password;
-
-                    store.dispatch('auth/registration', {
-                        username,
-                        email,
-                        password,
-                    }).then((res) => {
-                        notification.success({
-                            title: 'Успешно',
-                            content: 'Аккаунт создан. Для участия в программе приглашений привяжите свой Telegram в профиле.',
-                            duration: 4500,
-                        });
-
-                        router.push("/");
-                    }).catch(e => {
-                        for (const errorKey in e.errors) {
-                            errors[errorKey] = e.errors[errorKey]
-                        }
-
-                        console.log("errors", errors);
-                        formRef.value.validate(() => {});
-                    })
+        const submitting = ref(false);
+        const submitError = ref('');
+        const submit = async () => {
+            if (submitting.value || !btnEnabled.value) return;
+            submitting.value = true;
+            submitError.value = '';
+            try {
+                // Lock before asynchronous validation, including a second Enter.
+                try { await formRef.value.validate(); } catch { return; }
+                const { username, email, password } = form.value;
+                await store.dispatch('auth/registration', { username, email, password });
+                notification.success({
+                    title: 'Успешно',
+                    content: 'Аккаунт создан. Для участия в программе приглашений привяжите свой Telegram в профиле.',
+                    duration: 4500,
+                });
+                await router.push({ path: '/', query: campaignQuery(route.query) });
+            } catch (e) {
+                if (e?.errors && Object.keys(e.errors).length) {
+                    Object.assign(errors, e.errors);
+                    await formRef.value.validate().catch(() => {});
+                } else {
+                    submitError.value = 'Не удалось подтвердить регистрацию. Проверьте, создан ли аккаунт, прежде чем повторять.';
                 }
-            });
+            } finally {
+                submitting.value = false;
+            }
         };
 
         const btnEnabled = computed(() => form.value.username && form.value.email && form.value.password && form.value.passwordRepeat && form.value.rules);
@@ -212,6 +213,8 @@ export default {
             rules,
             isLoading,
             btnEnabled,
+            submitting,
+            submitError,
             submit,
         };
     },
@@ -220,6 +223,7 @@ export default {
 
 <style lang="scss" scoped>
 .registration-page { max-width: 34rem; }
+.inviter { overflow-wrap: anywhere; }
 .registration-page h1 { margin: 0; font-size: 1.5rem; }
 .rules-checkbox {
     height: auto;

@@ -8,7 +8,8 @@ export function parseNotification(value: unknown): Notification {
   const r = record(value);
   if (r.target !== null && (typeof r.target !== 'string' || !/^\/(?:world\/nodes\/[1-9][0-9]*|notifications\/absence(?:\/[1-9][0-9]*)?)$/.test(r.target))) throw new Error('invalid-target');
   return { id: integer(r.id, 1), type: text(r.type), title: text(r.title), body: text(r.body), created_at: integer(r.created_at),
-    read_at: r.read_at === null ? null : integer(r.read_at), target: r.target as string | null };
+    read_at: r.read_at === null ? null : integer(r.read_at), target: r.type === 'progression' && r.achievement_code === 'first_construction' && r.target === null
+      ? '/users/profile?achievements=earned' : r.target as string | null };
 }
 export async function notifications(signal: AbortSignal, cursor?: string) {
   return parseInbox((await readApi(url(), { signal, params: { cursor } })).data);

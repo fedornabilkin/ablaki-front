@@ -59,7 +59,14 @@ section.world-travel(aria-label="Перемещение персонажа")
     router-link.metric(:to="'/world/nodes/' + current.node_id" v-on="events")
       font-awesome-icon(icon="map" aria-label="Местонахождение персонажа" role="img")
       | {{ current.node_name }}
-  template(v-if="current.node_id !== destination.node_id && (notice || !arrivingHere)")
+  template(v-if="destination.via")
+    span.metric Через {{ destination.via.name }} · {{ lengthLabel(destination.via.distance_m) }} · {{ duration(destination.via.duration_seconds) }}
+    n-button(size="small" :theme-overrides="worldNeutralButtonTheme" :loading="busy" :disabled="busy" @click="$emit('go')")
+      | Идти до площадки
+  p(v-else-if="destination.blocked && journey" role="status") В пути{{ targetName ? ' · ' + targetName : '' }} · {{ duration(Math.max(0, journey.arrives_at - now)) }}
+  p(v-else-if="destination.passage_blocked" role="status") Нет доступного прохода. Проверьте вход и исследование клеток по обе стороны.
+  p(v-else-if="destination.blocked" role="status") На прямом пути есть неисследованные клетки уровня 6. Сначала исследуйте проход.
+  template(v-else-if="current.node_id !== destination.node_id && (notice || !arrivingHere)")
     app-text-hint(:label="'Расстояние до «' + destinationLabel + '»'" v-slot="{ events }")
       span.metric(tabindex="0" v-on="events")
         font-awesome-icon(icon="compass" :aria-label="'Расстояние до «' + destinationLabel + '»'" role="img")
