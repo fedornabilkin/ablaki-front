@@ -164,3 +164,17 @@ it('keeps authorised building funds separate from wallet, reserve and parent, sh
   expect(budget.value).toBeNull();
   expect(header.available.value).toBe('8.0000');
 });
+
+it('does not send a sale above the gross credit cap, even with a funded counter and operations left', async () => {
+  read.mockResolvedValueOnce({ ...offers(), sellGrossRemaining: '1.9999' });
+  const post = vi.spyOn(apiClient, 'post').mockRejectedValue(new Error('unexpected'));
+  const m = await setup();
+  m.choose(true, m.state.value!.sell[0]);
+  expect(m.canConfirm.value).toBe(true);
+  m.quantity.value = '2';
+  expect(m.quote.value?.total).toBe('1.8000');
+  expect(m.quote.value?.blocked).toContain('дневного лимита продаж');
+  expect(m.canConfirm.value).toBe(false);
+  await m.confirm();
+  expect(post).not.toHaveBeenCalled();
+});

@@ -61,3 +61,25 @@ describe('city market building', () => {
     }
   });
 });
+
+it('keeps archive market orders inside the daily credit allowance even with operations left', async () => {
+  calls.submit.mockClear();
+  const item = { inventoryId: 31, name: 'Камень', quantity: 3, icon: 'cube', buy: '1.5000', sell: '0.5000', bid: '0.6000' };
+  calls.load.mockResolvedValue({ cityId: 4, buy: [item], sell: [item], version: 7, buyRemaining: 2, sellRemaining: 4,
+    maximum: 10, daily: { spent: '9.0000', maximum: '10.0000' }, sellGrossRemaining: '0.5999', reserve: '100.0000' });
+  const view = mountView(WorldMarketPanel, () => ({ owner: 8, nodeId: 72, session: 1, writable: true, isHere: true }));
+  try {
+    await flushView();
+    for (const mode of ['Купить', 'Продать']) {
+      findView(view.root, n => n.tag === 'button' && viewText(n) === mode)!.props.onClick();
+      await flushView();
+      findView(view.root, n => n.tag === 'button' && n.props.class === 'market-tile')!.props.onClick();
+      await flushView();
+      const confirmation = findView(view.root, n => n.tag === 'button' && n.props.loading !== undefined && n.props.type === 'primary')!;
+      expect(confirmation.props.disabled).toBe(true);
+      expect(viewText(view.root)).toContain('дневного лимита');
+      await confirmation.props.onClick();
+    }
+    expect(calls.submit).not.toHaveBeenCalled();
+  } finally { view.app.unmount(); }
+});
