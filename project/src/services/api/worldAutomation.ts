@@ -24,19 +24,32 @@ export const phases: Record<string, string> = {
   build_paid: 'Оплата строительных работ', repair_paid: 'Оплата ремонта',
   released: 'Рабочее место освобождено', paused: 'Автоматизация приостановлена',
 };
+function diaryHint(kind: string, reason: unknown) {
+  if (kind === 'needs_help') {
+    if (reason === 'storage_full') return 'Мини-склад заполнен. Работа продолжится, когда освободится место.';
+    if (reason === 'storage_missing') return 'Мини-склад недоступен. Персонаж ждёт восстановления склада.';
+  }
+  if (kind === 'released' && reason === 'insufficient_budget') return 'В бюджете не хватило средств на следующую партию. Персонаж может выбрать другую работу.';
+  return undefined;
+}
+
 export function parseAutomation(value: unknown) {
   const r = record(value);
   if (r.enabled === false) return null;
   if (r.enabled !== true || typeof r.phase !== 'string' || !Array.isArray(r.diary) || r.diary.length > 30) throw new Error('invalid-world-response');
   const node = (v: unknown) => v == null ? null : integer(v, 1);
-  return { doses: integer(r.doses), until: integer(r.until_at), phase: r.phase, job: node(r.job_node), jobName: typeof r.job_name === 'string' ? r.job_name : undefined, serverTime: integer(r.server_time),
-    diary: r.diary.map(value => {
-      const row = record(value);
-      if (typeof row.kind !== 'string') throw new Error('invalid-world-response');
-      const facts = row.facts ? record(row.facts) : {};
-      return { quantity: facts.quantity == null ? null : integer(facts.quantity, 1),
-        earned: facts.earned_cr == null ? null : creditAmount(facts.earned_cr), kind: row.kind, at: integer(row.created_at), node: node(row.node_id), nodeName: typeof row.node_name === 'string' ? row.node_name : undefined };
-    }) };
+  const diary = r.diary.map(value => {
+    const row = record(value);
+    if (typeof row.kind !== 'string') throw new Error('invalid-world-response');
+    const facts = row.facts ? record(row.facts) : {};
+    return { hint: diaryHint(row.kind, facts.reason), quantity: facts.quantity == null ? null : integer(facts.quantity, 1),
+      earned: facts.earned_cr == null ? null : creditAmount(facts.earned_cr), kind: row.kind, at: integer(row.created_at), node: node(row.node_id), nodeName: typeof row.node_name === 'string' ? row.node_name : undefined };
+  });
+  // Only the current stop can explain the phase. Earlier notices stay in the history.
+  const notice = diary.find(row => row.kind !== 'blocked');
+  const hint = r.phase === 'blocked' && notice?.kind === 'needs_help' && notice.node === node(r.job_node)
+    ? notice.hint : undefined;
+  return { doses: integer(r.doses), until: integer(r.until_at), phase: r.phase, job: node(r.job_node), jobName: typeof r.job_name === 'string' ? r.job_name : undefined, serverTime: integer(r.server_time), diary, hint };
 }
 export async function loadAutomation() {
   return parseAutomation((await readApi(config.makeApiUrl('v1/world/economy/automation'))).data);
