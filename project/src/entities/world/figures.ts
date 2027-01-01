@@ -1,3 +1,29 @@
+import type { AtlasTile } from './campAtlas';
+import { plotCenter, rowHeight, spacing, type PlotGrid, type View } from './mapScene';
+
+// Both a virtual empty plot and a gap between loaded maps can take the
+// camera focus. Neither changes the identity of a yard still on screen.
+export function figureCamps(yards: Map<number, AtlasTile>, focus: number, grid: PlotGrid, view: View): number[] {
+  const priority = new Map<number, number>();
+  for (const tile of yards.values()) {
+    const id = tile.node.parent_id;
+    if (!id) continue;
+    if (tile.node.id === focus) {
+      priority.set(id, -2);
+      continue;
+    }
+    const b = tile.bounds;
+    const centre = plotCenter(grid, { x: b.x + (b.width - 1) / 2, y: b.y + (b.height - 1) / 2 });
+    const dx = Math.abs(centre.x - view.x - view.width / 2);
+    const dy = Math.abs(centre.y - view.y - view.height / 2);
+    const radius = (b.width + b.height) / 2;
+    if (dx > view.width / 2 + spacing * radius + 64 || dy > view.height / 2 + rowHeight * radius + 70) continue;
+    priority.set(id, Math.min(priority.get(id) ?? Infinity, id === focus ? -1 : dx + dy));
+  }
+  // A viewport can straddle a junction of four camps. Ignore off-screen preloads.
+  return [...priority.keys()].sort((a, b) => priority.get(a)! - priority.get(b)!).slice(0, 4);
+}
+
 // Map-local coordinates. The server expresses time relative to its snapshot.
 type Address = [number, number, number];
 type Leg = [number, number, number, number, number, number, number];

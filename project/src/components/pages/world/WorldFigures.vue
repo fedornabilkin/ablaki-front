@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, shallowRef, ref, watch } from 'vue';
+import { computed, onScopeDispose, shallowReactive, shallowRef, ref, watch } from 'vue';
 import { campsite, type AtlasTile } from '@/entities/world/campAtlas';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { plotCenter, type PlotGrid, type View } from '@/entities/world/mapScene';
-import { figureAt, figurePose, readFigures, type Figure } from '@/entities/world/figures';
+import { figureCamps, figureAt, figurePose, readFigures, type Figure } from '@/entities/world/figures';
 import { subscribeSocket } from '@/services/worldSocket';
 import config from '@/config/config';
 
@@ -12,13 +12,12 @@ const yards = computed(() => new Map(props.tiles.filter(t => {
   const parent = t.page.navigation?.breadcrumbs.at(-2);
   return !t.survey && t.node.id > 0 && parent && campsite(parent) && t.node.parent_id === parent.id;
 }).map(t => [t.node.id, t])));
-const camp = computed(() => yards.value.get(props.focus)?.node.parent_id);
-const frame = shallowRef<Figure[]>([]);
-const elapsed = ref(0);
+const camps = computed(() => figureCamps(yards.value, props.focus, props.grid, props.view));
 const reduced = typeof window === 'undefined' ? undefined : window.matchMedia?.('(prefers-reduced-motion: reduce)');
-watch(camp, (id, _, cleanup) => {
-  frame.value = [];
-  if (!id || typeof window === 'undefined') return;
+
+function follow(id: number) {
+  const frame = shallowRef<Figure[]>([]);
+  const elapsed = ref(0);
   let stopped = false, dirty = false, linked = false, last = -Infinity;
   let pending: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout>, animation = 0, due = Infinity;
@@ -79,42 +78,63 @@ watch(camp, (id, _, cleanup) => {
     clear();
     if (!document.hidden) void load();
   }
-  const unsubscribe = subscribeSocket('figures', () => ({ node: id }), data => {
-    const msg = data as { ready?: boolean; changed?: boolean } | null;
-    if (msg?.ready) {
-      linked = true;
-      if (last === -Infinity) schedule(0);
-      else reconcile();
-    } else if (msg?.changed) reconcile();
-  }, revoked => {
-    linked = false;
-    if (revoked) {
-      // This public snapshot is independent of the authenticated socket session.
-      frame.value = [];
-      cancelAnimationFrame(animation);
-    }
-    schedule(10000);
-  });
+  // Keep the single socket slot for the focused camp. Adjacent visible camps
+  // retain their frames on hand-off and use the existing bounded HTTP fallback.
+  function subscribe() {
+    const unsubscribe = subscribeSocket('figures', () => ({ node: id }), data => {
+      const msg = data as { ready?: boolean; changed?: boolean } | null;
+      if (msg?.ready) {
+        linked = true;
+        if (last === -Infinity) schedule(0);
+        else reconcile();
+      } else if (msg?.changed) reconcile();
+    }, revoked => {
+      linked = false;
+      if (revoked) clear();
+      schedule(10000);
+    });
+    return () => {
+      unsubscribe();
+      linked = false;
+      schedule(10000);
+    };
+  }
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener('online', reconcile);
   schedule(120);
-  cleanup(() => {
+  function dispose() {
     stopped = true;
     clear();
-    unsubscribe();
     document.removeEventListener('visibilitychange', visibility);
     window.removeEventListener('online', reconcile);
-  });
+  }
+  return { frame, elapsed, dispose, subscribe };
+}
+
+const feeds = shallowReactive(new Map<number, ReturnType<typeof follow>>());
+watch(camps, ids => {
+  if (typeof window === 'undefined') return;
+  for (const [id, feed] of feeds) {
+    if (ids.includes(id)) continue;
+    feed.dispose();
+    feeds.delete(id);
+  }
+  for (const id of ids) if (!feeds.has(id)) feeds.set(id, follow(id));
 }, { immediate: true });
+watch(() => camps.value[0], (id, _, cleanup) => {
+  const feed = feeds.get(id);
+  if (feed) cleanup(feed.subscribe());
+}, { immediate: true });
+onScopeDispose(() => feeds.forEach(feed => feed.dispose()));
 
 const visible = computed(() => {
   const { view, scale, grid, offset } = props;
   const size = Math.min(3, Math.max(.52, .87 / scale));
   const stacks = new Map<string, number>();
-  return frame.value.flatMap(row => {
+  return [...feeds].flatMap(([camp, { frame, elapsed }]) => frame.value.flatMap(row => {
     const [id, x, y] = figureAt(row, elapsed.value);
     const tile = yards.value.get(id);
-    if (!tile) return [];
+    if (!tile || tile.node.parent_id !== camp) return [];
     const point = plotCenter(grid, { x: x + tile.offset.x, y: y + tile.offset.y });
     if (point.x < view.x - 64 || point.x > view.x + view.width + 64 || point.y < view.y - 12 || point.y > view.y + view.height + 70) return [];
     const key = id + ':' + x + ':' + y;
@@ -124,7 +144,7 @@ const visible = computed(() => {
     const dy = Math.floor(i / 5) * 9;
     const transform = 'translate(' + (point.x - offset.x + dx * size) + ' ' + (point.y - offset.y + dy * size) + ') scale(' + size + ')';
     return [{ transform, pose: figurePose(row, elapsed.value, !!reduced?.matches) }];
-  });
+  }));
 });
 </script>
 
