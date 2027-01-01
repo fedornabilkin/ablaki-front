@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-SHA = 'd7649f8a35cbdb3e38c7af923af0bb9f1580aba4'
+SHA = 'fcb4b92564931d4df41a82bec416b20a45b140ad'
 stage = 'start'
 
 
