@@ -1,6 +1,6 @@
 # Дневник и снабжение
 
-[Отчёт с версиями и проверками данных](https://github.com/fedornabilkin/ablaki/blob/docs/65-reserve-and-lodging/docs/reports/2027-01-01-reserve-and-lodging.md). На test опубликованы [запас 0568932](https://github.com/fedornabilkin/ablaki-front/actions/runs/53194136267/job/164726400653) и [ночлег c8df002](https://github.com/fedornabilkin/ablaki-front/actions/runs/53194450801/job/164727441300). В production отдельно выпущен [интерфейс ночлега 4afc94a](https://github.com/fedornabilkin/ablaki-front/actions/runs/53194764015/job/164728586160). Изменений экономики в production нет.
+Обычный test — d13eb5b и 3de1f39. Production — a46f1fd и a589337. [Отчёт по перевозке и расходам](https://github.com/fedornabilkin/ablaki/blob/docs/68-freight/docs/reports/2027-01-02-district-freight.md). [Предыдущий отчёт о запасе и ночлеге](https://github.com/fedornabilkin/ablaki/blob/docs/65-reserve-and-lodging/docs/reports/2027-01-01-reserve-and-lodging.md).
 
 ## Группа A: Пояснения и грядка
 
@@ -77,3 +77,15 @@
 | 320 px · перед началом | 390 px · после выплаты |
 | --- | --- |
 | ![Нулевой баланс и работа без инструмента](figures/water320.png) | ![Поступление 2 Cr и состояние следующей вакансии](figures/receipt390.png) |
+
+### Межрайонная доставка · 2 января 2027, МСК
+
+- [x] В [сервере](https://github.com/fedornabilkin/ablaki/actions/runs/53212684323/job/164785765757) и [Атласе](https://github.com/fedornabilkin/ablaki-front/actions/runs/53213259516/job/164787186655) доступны рейс с одной или двумя заявками, резервирование физической порции, разделение тарифа и возврат. На синтетической БД и в Chromium подтверждены однократное исполнение, повтор, срыв пути, возврат и расход товара. Для живого рейса пока нет двух кухонь с нужными условиями.
+- [x] По рабочей истории за 96 дней разделены внутренние, регулярные и прочие поступления. Зафиксированы фактические расходы за неделю и дефицит покрытия у девяти счетов. Полную сверку за 100 дней ещё нельзя закрыть.
+- [ ] Отдельно проверить смену с 06:00, зарплату по чеку, поступление от продажи и первый посев. Подготовить расчёт добровольной взаимопомощи по новым поступлениям и проверку с реальной ценой услуги. Не переносить в production до приёмки. Затем перейти к смете дома и усадьбы.
+
+| Первый покупатель · 320 px | Второй покупатель · 390 px |
+| --- | --- |
+| ![Заявка](figures/box68-320-guest-one.png) | ![Вторая заявка](figures/box68-390-guest-two.png) |
+
+![Карточка перевозчика на 1280 px](figures/box68-1280-craft-test.png)
