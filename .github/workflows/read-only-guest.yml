@@ -1,13 +1,13 @@
-name: Verify guest map on test (read only)
+name: Verify guest map on production (read only)
 on:
   push:
-    branches: [qa/48-test-figures]
+    branches: [qa/62-public-figures]
 permissions:
   contents: read
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v7
         with:
@@ -17,5 +17,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/qa"
           "$RUNNER_TEMP/qa/bin/pip" install -q playwright==1.55.0
           google-chrome --version
-      - name: Check guest HTTP, WS and public figures
+      - name: Keep an existing guest tab over the release
+        run: '"$RUNNER_TEMP/qa/bin/python" -u deploy/rolling-guest.py'
+      - name: Check a new guest after the release
+        if: always()
         run: '"$RUNNER_TEMP/qa/bin/python" -u deploy/verify-figures.py'

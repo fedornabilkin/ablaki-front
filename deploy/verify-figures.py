@@ -1,4 +1,4 @@
-"""Read only the public guest map on ordinary test. Report aggregates only."""
+"""Read only the public guest map on production. Report aggregates only."""
 import json
 import math
 import shutil
@@ -7,9 +7,9 @@ from urllib.parse import urlsplit, parse_qs
 
 from playwright.sync_api import sync_playwright
 
-SITE = 'http://94.250.251.94:3181'
-API = 'http://94.250.251.94:3180'
-SHA = 'eacfeb0715cda1746cbc0dbbd94251f4109f4964'
+SITE = 'https://ablakin.ru'
+API = 'https://api.ablakin.ru'
+SHA = '56777934adfaa07af382b45fa6174da267da1338'
 stage = 'start'
 
 
@@ -181,11 +181,11 @@ def run(browser, width, focus, camp, *, check_focus=False):
 def main():
     with sync_playwright() as pw:
         http = pw.request.new_context()
-        mark('Read current test version')
+        mark('Read current production version')
         res = http.get(SITE+'/deploy-version.txt?deploy='+SHA, max_redirects=0)
         assert res.status == 200 and res.text().strip() == SHA
-        print('test release', SHA)
-        mark('Discover a public exterior in ordinary test')
+        print('production release', SHA)
+        mark('Discover a public exterior in production')
         focus, camp = yard(http)
         assert http.get(API+'/v1/world/activity?scope=personal', max_redirects=0).status in (401,403)
         browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'),headless=True)
@@ -202,7 +202,7 @@ def main():
         for yard_id in yards[:3]:
             run(browser,1280,yard_id,camp,check_focus=True)
         browser.close()
-        mark('Passed read-only guest check on test')
+        mark('Passed read-only guest check on production')
 
 
 if __name__ == '__main__':
