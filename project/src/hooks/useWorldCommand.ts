@@ -91,7 +91,7 @@ export function useWorldCommand(session: Ref<number>, owner: Ref<number>,
         gardenInput(value.path.substring(value.path.lastIndexOf('garden-') + 7) as GardenAction, body);
       } else if (/^\/nodes\/[1-9]\d*\/harvest-(price|buy|withdraw)$/.test(value.path)) {
         harvestInput(value.path.substring(value.path.lastIndexOf('harvest-') + 8) as HarvestAction, body);
-      } else if (/^\/beds\/[1-9]\d*\/(dig|sow|water|harvest|cancel)$/.test(value.path)) {
+      } else if (/^\/beds\/[1-9]\d*\/(dig|sow|water|mulch|harvest|cancel)$/.test(value.path)) {
         if (value.path.endsWith('/sow') && (!Number.isSafeInteger(body.crop_revision_id) || body.crop_revision_id < 1)) return;
       } else if (/^\/nodes\/[1-9]\d*\/equipment-expand$/.test(value.path)) {
         equipmentExpansionInput(body);

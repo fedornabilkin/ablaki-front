@@ -3,7 +3,7 @@ import { apiClient, readApi } from '@/services/httpClient';
 import config from '@/config/config';
 import { integer, record, parseWorldQuote } from './world';
 
-export type CultivationAction = 'dig' | 'sow' | 'water' | 'harvest' | 'cancel';
+export type CultivationAction = 'dig' | 'sow' | 'water' | 'mulch' | 'harvest' | 'cancel';
 const invalid = (): never => { throw new Error('invalid-cultivation-response'); };
 const text = (value: unknown) => typeof value === 'string' && value.length <= 120 ? value : invalid();
 const bool = (value: unknown) => typeof value === 'boolean' ? value : invalid();
@@ -14,6 +14,7 @@ export function parseCultivation(value: unknown) {
   return { bed_id: integer(row.bed_id, 1), shared: row.shared === true, occupiedByOther: row.occupied_by_other === true, owner: row.owner === undefined ? true : bool(row.owner), dug: bool(row.dug), writable: bool(row.writable), server_time: integer(row.server_time),
     cycle: c ? { id: integer(c.id, 1), crop_revision_id: integer(c.crop_revision_id, 1), name: text(c.name), state: String(c.state),
       ready_at: integer(c.ready_at), water_due_at: time(c.water_due_at), water_deadline_at: time(c.water_deadline_at), expires_at: integer(c.expires_at),
+      mulchFibre: row.owner === true && c.mulch_fibre != null ? integer(c.mulch_fibre, 1, 99) : null, mulched: c.mulched === true,
       watering_step: c.watering_step == null ? null : integer(c.watering_step, 1, 2), watering_total: c.watering_total == null ? null : integer(c.watering_total, 0, 2),
       water_missed: bool(c.water_missed), can_water: bool(c.can_water), yield_factor_bps: integer(c.yield_factor_bps, 0, 10000), event_loss_bps: c.event_loss_bps === undefined ? 0 : integer(c.event_loss_bps, 0, 10000) } : null };
 }

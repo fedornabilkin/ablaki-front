@@ -7,6 +7,15 @@ const cycle = { id: 1, crop_revision_id: 1, name: 'Морковь', state: 'need
 const bed = (changes: Record<string, unknown> = {}) => parseCultivation({ bed_id: 1, owner: true, writable: true, dug: false, server_time: 100, cycle: { ...cycle, ...changes } });
 
 describe('cultivation stage sequence', () => {
+  it('keeps the second watering on old responses and reads only an explicit owner offer', () => {
+    expect(bed({ watering_step: 2 }).cycle?.mulchFibre).toBeNull();
+    expect(bed({ watering_step: 2, mulch_fibre: 2 }).cycle?.mulchFibre).toBe(2);
+    expect(() => bed({ mulch_fibre: -1 })).toThrow();
+    const covered = bed({ mulched: true, water_due_at: null, water_deadline_at: null, watering_step: null });
+    expect(covered.cycle?.mulched).toBe(true);
+    expect(cultivationStage(covered, 280)?.kind).toBe('growing');
+    expect(cultivationStage(covered, 400)?.action).toBe('harvest');
+  });
   it('follows dig, sow, first water, wait, second water, grow, harvest, dig', () => {
     const empty = { ...bed(), cycle: null };
     expect(cultivationStage(empty, 100)?.action).toBe('dig');

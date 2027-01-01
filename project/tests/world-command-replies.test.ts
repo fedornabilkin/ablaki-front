@@ -100,7 +100,7 @@ quoted('/nodes/7/move', { reason: 'Переезд', parent_id: 6 }, { node: card
 quoted('/nodes/7/archive', { reason: 'Архив' }, { node: { ...card, status: 'archived' }, changed_node_ids: [7, 6], return_node_id: 6 }, { node: card });
 
 quoted('/beds/7/dig', {}, { changed_node_ids: [7], changed_storage_ids: [] }, { changed_node_ids: [8] });
-for (const action of ['cancel', 'sow', 'water', 'harvest']) {
+for (const action of ['cancel', 'sow', 'water', 'mulch', 'harvest']) {
   quoted('/beds/7/' + action, action === 'sow' ? { crop_revision_id: 3 } : {},
     { cycle_id: 3, changed_node_ids: [7, 6], changed_storage_ids: action === 'cancel' ? [] : [2] }, { cycle_id: 0 });
 }

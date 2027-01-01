@@ -36,3 +36,8 @@ it('explains a failed route even before a contract exists', () => {
   expect(parseAutomation(state)?.hint).toContain('прохода');
   expect(parseAutomation({ ...state, phase: 'source' })?.hint).toBeUndefined();
 });
+
+it('keeps a known work limit visible when the return home also failed', () => {
+  expect(read('needs_help', 'work_limit+blocked')?.hint).toContain('лимит');
+  expect(read('needs_help', 'unknown+blocked')?.hint).toBeUndefined();
+});
