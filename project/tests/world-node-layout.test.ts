@@ -475,3 +475,22 @@ it('limits attention to the current map and accepts legacy responses without pro
   target.children[0].details.work_progress = 101;
   expect(() => parseWorldScreen(page, 10)).toThrow();
 });
+
+it('reads actual beds and personal availability independently of the illness calendar', async () => {
+  const base = { node_id: 10, enabled: false, policy: null, server_time: 10, grace_until: null,
+    first_eligible_night: null, current_or_next_night: null, protection_forecast: null,
+    enrollment_pending: false, catching_up: false, processing_available: false, health: null,
+    history: { items: [], _meta: { totalCount: 0, perPage: 1, currentPage: 1, pageCount: 0 } } };
+  const inn = { node_id: 100, capacity: 50, free: 1, price_cr: '1.0000', booked: false };
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: base });
+  async function read(public_inn?: unknown) {
+    get.mockResolvedValueOnce({ data: { ...base, public_inn } });
+    return (await loadNights(10, 1, '', 1)).publicInn;
+  }
+  expect(await read()).toBeNull();
+  expect(await read(inn)).toMatchObject({ available: null, free: 1 });
+  expect(await read({ ...inn, available: false })).toMatchObject({ available: false, booked: false });
+  expect(await read({ ...inn, free: 0, booked: true, available: true })).toMatchObject({ free: 0, booked: true });
+  for (const invalid of [{ free: 51 }, { available: 'yes' }, { free: -1 }, { price_cr: 'NaN' }])
+    await expect(read({ ...inn, ...invalid })).rejects.toThrow();
+});

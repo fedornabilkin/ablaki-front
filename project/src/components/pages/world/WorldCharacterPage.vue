@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldInnOffer from './WorldInnOffer.vue';
 import ItemCellContent from '@/components/ItemCellContent.vue';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -101,9 +102,7 @@ section.container.character-page(aria-label="Сведения о персона�
       p(v-if="mvp") Личный баланс: #[world-credits(live exact :identity="session" :value="auth.getters['auth/credits'] ?? mvp.personalCredits")]
       p(v-if="mvp?.targetStartCredits") Стартовые средства: #[world-credits(:value="mvp.targetStartCredits")] · {{ mvp.starterPaid ? 'получены' : 'ещё не получены' }}
       router-link(v-if="housing?.current" :to="`/world/nodes/${housing.current.node_id}`") Ночлег: {{ housing.current.node_name || (housing.current.kind === 'house' ? 'дом' : 'шалаш') }}
-      p(v-else-if="nights?.publicInn")
-        router-link(:to="'/world/nodes/' + nights.publicInn.node") Общественный ночлег
-        |  · #[world-credits(:value="nights.publicInn.price")] за ночь · свободно {{ nights.publicInn.free }} из {{ nights.publicInn.capacity }}
+      world-inn-offer(v-else-if="nights?.publicInn" :offer="nights.publicInn")
       p(v-else) Ночлег не назначен.
       template(v-if="nights?.enabled")
         p {{ nights.protection_forecast ? 'Ближайшая ночь защищена' : 'Для ближайшей ночи нужна защита' }}

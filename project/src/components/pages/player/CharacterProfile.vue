@@ -10,6 +10,8 @@ import { loadHousing } from '@/services/api/worldHousing';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { demoPath, type DemoLayout } from '@/entities/world/demoScreens';
 import UserAvatar from '@/components/user/UserAvatar.vue';
+import { loadNights } from '@/services/api/worldNights';
+import WorldInnOffer from '../world/WorldInnOffer.vue';
 import WorldCredits from '../world/WorldCredits.vue';
 import WorldAutomationDiary from '../world/WorldAutomationDiary.vue';
 import WorldQuotaNotice from '../world/WorldQuotaNotice.vue';
@@ -40,6 +42,19 @@ watch(layout, value => { section.value = value === 3 ? 'goals' : 'skills'; }, { 
 const panels = computed(() => layout.value === 2 ? sections.value : sections.value.filter(t => t.id === section.value));
 const writable = ref(false), loading = ref(false), error = ref(''), homeError = ref('');
 const locked = computed(() => loading.value || runner.busy.value || !!runner.pending.value || !writable.value);
+const inn = shallowRef<Awaited<ReturnType<typeof loadNights>>['publicInn']>();
+const innError = ref('');
+const innSite = computed(() => section.value === 'home' && !loading.value && !homeError.value && !lodging.value ? home.value?.id : undefined);
+watch([innSite, session], ([site], _, onCleanup) => {
+  inn.value = undefined;
+  innError.value = '';
+  if (!site) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  loadNights(site, 1, '', 1).then(result => {
+    if (current) inn.value = result.publicInn;
+  }).catch(cause => { if (current) innError.value = worldError(cause); });
+});
 let generation = 0;
 async function load() {
   const current = ++generation;
@@ -148,6 +163,9 @@ article.sheet(:class="'profile-' + layout")
             p(v-if="goal.blockedReason") {{ goal.blockedReason }}
         template(v-if="section === 'home'")
           router-link(v-if="lodging" :to="'/world/atlas/' + lodging.node_id") {{ lodging.node_name || (lodging.kind === 'house' ? 'Дом' : 'Шалаш') }} →
+          p(v-else-if="innError" role="alert") {{ innError }}
+          world-inn-offer(v-else-if="inn" :offer="inn")
+          p(v-else-if="innSite && inn === undefined") Проверяем места…
           p(v-else-if="!loading && !homeError") Ночлег не назначен.
           router-link(to="/world/character?objects_page=1") Все объекты и хранилища →
         template(v-if="section === 'day'")
