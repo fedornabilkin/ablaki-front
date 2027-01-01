@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-SHA = 'eacfeb0715cda1746cbc0dbbd94251f4109f4964'
+SHA = '148491c6b7705620cc3efc22f9b0c5b94f49558d'
 stage = 'start'
 
 
@@ -32,6 +32,20 @@ def yard(http):
             break
         data = read(http, query)
         queue.extend('?id=' + str(n['id']) for n in data['items'] if n['type'] in ('COUNTRY','REGION','SETTLEMENT'))
+        for market in data['items']:
+            if market.get('map_kind')=='market' and market['status']=='active':
+                shelf=http.get(API+'/v1/world/atlas?view=stalls&id='+str(market['id']),timeout=12000,max_redirects=0)
+                if shelf.status==404:
+                    print('Public market closed')
+                    continue
+                assert shelf.status==200
+                offer=shelf.json()
+                assert set(offer)=={'items','categories'}
+                goods=offer['items']
+                assert all(set(item)=={'item_code','name','quantity','category'} and item['quantity']>0 for item in goods)
+                print('Public stock types',len(goods),'units',sum(i['quantity'] for i in goods),
+                      'seed or crop types',sum(i['item_code'] in ('world-carrot','world-carrot-seed') for i in goods))
+                break
         for n in data['items']:
             if n.get('plot_kind') != 'campsite' or 'бота' not in n['label'].lower():
                 continue
