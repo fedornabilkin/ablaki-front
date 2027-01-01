@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldDistrictAid from './WorldDistrictAid.vue';
 import WorldFreight from './WorldFreight.vue';
 import WorldPantry from './WorldPantry.vue';
 import type { PantryAction } from '@/services/api/worldPantry';
@@ -38,7 +39,7 @@ async function pantry(action?: PantryAction, token?: string, keep?: number) {
   const result = action ? await runner.submit('economy/food', { code: 'dry-carrot', kitchen_node_id: props.nodeId, action, token, ...(keep ? { keep } : {}) }) : await runner.retry();
   if (generation !== current) return;
   if (result) {
-    const messages: Record<string,string> = { carry: 'Морковь закреплена за рейсом.', list: 'Порция выставлена.', withdraw: 'Порция снята с продажи.', cancel: 'Отменено без списания.',
+    const messages: Record<string,string> = { aid_join: 'Участие подтверждено.', aid_leave: 'Участие прекращено.', carry: 'Морковь закреплена за рейсом.', list: 'Порция выставлена.', withdraw: 'Порция снята с продажи.', cancel: 'Отменено без списания.',
       dispatch: 'Рейс открыт. Дождитесь заказа в столовой и обновите рейс.', haul: 'Перевозчик отправился в путь.', unpack: 'Порция съедена.',
       book: 'Заказ принят. Сумма зарезервирована до доставки.', recall: 'Отмена подтверждена. Резерв снят.',
       eat: 'Порция съедена.', dry: 'Сушка начата.', buy: 'Подтвердите покупку после отсчёта.',
@@ -56,13 +57,16 @@ async function eat(code?: string, buy = false, elixir = false) {
   if (!state.value) return; const current = generation;
   const { current: window, offer, health } = state.value;
   if (buy && (!offer || !window || expired.value)) return;
-  const purchase = buy && offer && window ? { purchase: { unit_price: offer.price, starts_at: window.startsAt } } : {};
+  const aid = state.value.aid?.quote;
+  const share = buy && aid?.status === 'available' ? aid.share : null;
+  const purchase = buy && offer && window ? { purchase: { unit_price: offer.price, starts_at: window.startsAt, ...(share ? { share } : {}) } } : {};
   notice.value = '';
   const buyingElixir = elixir || (!code && runner.pending.value?.path === 'economy/buy-elixir');
-  const result = elixir && state.value.elixir ? await runner.submit('economy/buy-elixir', { node_id: props.nodeId, unit_price: state.value.elixir.price }) : code ? await runner.submit('economy/food', { code, health_revision: health.revision, kitchen_node_id: props.nodeId, ...purchase }) : await runner.retry();
+  const result = elixir && state.value.elixir ? await runner.submit('economy/buy-elixir', { node_id: props.nodeId, unit_price: state.value.elixir.price }) : code ? await runner.submit('economy/food', { code: share ? 'district-meal' : code, health_revision: health.revision, kitchen_node_id: props.nodeId, ...purchase }) : await runner.retry();
   if (current !== generation) return;
   if (result) {
-    notice.value = buyingElixir ? `Эликсир в рюкзаке. Оплачено ${formatExactCredits(result.paid_cr)} Cr.` : result.paid_cr ? `Порция съедена. Оплачено ${formatExactCredits(result.paid_cr)} Cr.` : 'Приём пищи завершён. Порция списана из рюкзака.';
+    const assisted = result.serving as { share?: string; personal?: string } | undefined;
+    notice.value = assisted?.share ? `Списано ${formatExactCredits(assisted.personal)} Cr. Доплата района ${formatExactCredits(assisted.share)} Cr.` : buyingElixir ? `Эликсир в рюкзаке. Оплачено ${formatExactCredits(result.paid_cr)} Cr.` : result.paid_cr ? `Порция съедена. Оплачено ${formatExactCredits(result.paid_cr)} Cr.` : 'Приём пищи завершён. Порция списана из рюкзака.';
     emit('changed');
   }
   if (!runner.pending.value) void load();
@@ -112,6 +116,9 @@ world-panel.kitchen-panel(:aria-label="counter ? 'Меню столовой' : '
       article
         strong {{ state.offer.name }}
         span +{{ state.offer.restore }} HP · {{ formatExactCredits(state.offer.price) }} Cr за порцию
+        small(v-if="state.aid?.quote?.status === 'available'") С вас {{ formatExactCredits(state.aid.quote.personal) }} Cr · район {{ formatExactCredits(state.aid.quote.share) }} Cr
+        small(v-else-if="state.aid?.quote?.status === 'funds'") В кассе не хватает средств на доплату.
+        small(v-else-if="state.aid?.quote?.status === 'limit'") Лимит доплат за питание исчерпан.
         n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="!writable || !open || runner.busy.value || !!runner.pending.value || loading" @click="eat(state.offer.code, true)") Купить и поесть
     .kitchen-menu(v-if="state.elixir")
       article
@@ -127,6 +134,7 @@ world-panel.kitchen-panel(:aria-label="counter ? 'Меню столовой' : '
           template(#icon)
             font-awesome-icon(icon="utensils" aria-hidden="true")
           | Поесть
+    world-district-aid(v-if="state.aid" :aid="state.aid" :disabled="!writable || loading || runner.busy.value || !!runner.pending.value" @act="pantry")
     world-freight(v-if="state.freight" :freight="state.freight" :now="now" :server-time="state.serverTime" :open="!!open" :disabled="!writable || loading || runner.busy.value || !!runner.pending.value" @act="pantry" @refresh="load")
     world-pantry(v-if="state.pantry" :shelf="state.pantry" :now="now" :server-time="state.serverTime" :open="!!open" :disabled="!writable || loading || runner.busy.value || !!runner.pending.value" @act="pantry" @refresh="load")
     n-button(v-if="runner.pending.value"  :disabled="runner.busy.value" @click="eat()") Проверить результат

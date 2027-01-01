@@ -159,13 +159,17 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
       else if (input.action === 'recall') requireChange(creditAmount(row.returned_cr));
       else if (input.action === 'haul') requireChange(positive(row.arrives_at));
       else if (input.action === 'buy' || input.action === 'dry') requireChange(row.intent === input.action && investmentAmount(row.price));
-      else requireChange(['cancel','list','withdraw','dispatch'].includes(String(input.action)));
+      else requireChange(['aid_join','aid_leave','cancel','list','withdraw','dispatch'].includes(String(input.action)));
       return;
     }
     const health = fields(row.health);
     requireChange(row.consumed_quantity === 1 && typeof input.health_revision === 'number'
       && health.revision === input.health_revision + 1);
     if (input.purchase != null) requireChange(row.paid_cr === creditAmount(fields(input.purchase).unit_price));
+    if (input.code === 'district-meal') {
+      const serving = fields(row.serving), share = investmentAmount(fields(input.purchase).share);
+      requireChange(serving.share === share && creditUnits(creditAmount(serving.personal)) + creditUnits(share) === creditUnits(creditAmount(row.paid_cr)));
+    }
   }
   if (path === 'economy/goals/claim') {
     checkWorkReceipt(row);

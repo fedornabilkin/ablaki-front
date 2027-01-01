@@ -1,7 +1,7 @@
 import { investmentAmount, creditAmount } from '@/entities/world/credits';
 import { integer, record } from './world';
 
-export type PantryAction = 'book' | 'dispatch' | 'haul' | 'unpack' | 'recall' | 'carry' | 'dry' | 'buy' | 'finish' | 'cancel' | 'list' | 'withdraw' | 'eat' | 'deliver' | 'serve';
+export type PantryAction = 'aid_join' | 'aid_leave' | 'book' | 'dispatch' | 'haul' | 'unpack' | 'recall' | 'carry' | 'dry' | 'buy' | 'finish' | 'cancel' | 'list' | 'withdraw' | 'eat' | 'deliver' | 'serve';
 function token(value: unknown, job = false) {
   if (typeof value !== 'string' || !(job ? /^[a-f0-9]{32}$/ : /^[a-f0-9]{64}$/).test(value)) throw new Error('invalid-world-response');
   return value;

@@ -1,3 +1,4 @@
+import { parseAid } from './worldAid';
 import { parseFreight } from './worldFreight';
 import { parsePantry } from './worldPantry';
 import { readApi } from '@/services/httpClient';
@@ -34,6 +35,7 @@ export function parseKitchen(value: unknown) {
   const stock = parseStock(row.servings);
   const elixir = row.elixir_offer == null ? null : record(row.elixir_offer);
   return { nodeId: integer(row.node_id, 1, 2147483647), current: window(meal.current), next: window(meal.next), used: row.meal_used,
+    ...(row.aid == null ? {} : { aid: parseAid(row.aid, parseOffer(row.offer)?.price) }),
     ...(row.freight == null ? {} : { freight: parseFreight(row.freight) }),
     ...(row.pantry == null ? {} : { pantry: parsePantry(row.pantry) }), stock, offer: stock && (!stock.available || stock.own) ? null : parseOffer(row.offer), elixir: elixir && { price: investmentAmount(elixir.unit_price), seconds: integer(elixir.dose_seconds, 1) }, health: parseHealth(row.health), serverTime: integer(row.server_time) };
 }

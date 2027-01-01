@@ -11,6 +11,7 @@ p.inn-offer
   strong(v-if="offer.booked") Ваше место оплачено
   strong(v-else-if="!offer.free") Свободных мест нет
   strong(v-else-if="offer.available === false") Недостаточно средств на ночлег
+  small(v-else-if="offer.aid?.status === 'available'") С вас #[world-credits(:value="offer.aid.personal" exact)] · район #[world-credits(:value="offer.aid.share" exact)] при заселении
   small(v-else) Без своего жилья место оплачивается ночью в самом ночлеге, если оно ещё свободно.
 </template>
 <style scoped>
