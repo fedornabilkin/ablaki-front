@@ -1,4 +1,5 @@
 import { readApi } from '@/services/httpClient';
+import { creditAmount } from '@/entities/world/credits';
 import config from '@/config/config';
 import { integer, record } from './world';
 const invalid = (): never => { throw new Error('invalid-night-response'); };
@@ -27,7 +28,8 @@ export async function loadNights(node: number, page: number, outcome: string, si
   const protection_forecast = r.protection_forecast === null ? null : bool(r.protection_forecast);
   const enrollment_pending = bool(r.enrollment_pending), catching_up = bool(r.catching_up), processing_available = bool(r.processing_available);
   const inn = r.public_inn ? record(r.public_inn) : null;
-  const publicInn = inn ? { node: id(inn.node_id), capacity: integer(inn.capacity, 1), free: integer(inn.free), price: String(inn.price_cr), booked: bool(inn.booked) } : null;
+  const publicInn = inn ? { node: id(inn.node_id), capacity: integer(inn.capacity, 1), free: integer(inn.free, 0, integer(inn.capacity, 1)),
+    price: creditAmount(inn.price_cr), booked: bool(inn.booked), available: inn.available === undefined ? null : bool(inn.available) } : null;
   if (enabled !== Boolean(rules) || (enabled && (grace_until === null || !first || !upcoming || protection_forecast === null))) invalid();
   if (rules && first && upcoming && grace_until !== null) {
     if (grace_until < rules.activated_at || first.started_at < grace_until || upcoming.ended_at <= server_time) invalid();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldInnOffer from './WorldInnOffer.vue';
 import AppDialog from '@/components/AppDialog.vue';
 import { worldActionButtonTheme, worldModalTheme } from '@/entities/world/theme';
 import { onScopeDispose, ref, shallowRef, watch } from 'vue';
@@ -14,7 +15,7 @@ let generation = 0, disposed = false;
 async function load() {
   const current = ++generation; loading.value = true; error.value = '';
   try { const result = await loadNights(props.nodeId, 1, '', 30); if (!disposed && current === generation) state.value = result; }
-  catch (cause) { if (!disposed && current === generation) error.value = worldError(cause); }
+  catch (cause) { if (!disposed && current === generation) { state.value = null; error.value = worldError(cause); } }
   finally { if (!disposed && current === generation) loading.value = false; }
 }
 watch([() => props.nodeId, () => props.session], () => {
@@ -22,7 +23,7 @@ watch([() => props.nodeId, () => props.session], () => {
   if (show.value) void load();
 }, { flush: 'sync' });
 watch(() => props.revision, () => { if (show.value) void load(); });
-watch(show, open => { if (open) void load(); else { generation++; loading.value = false; } }, { immediate: true });
+watch(show, open => { if (open) void load(); else { generation++; loading.value = false; state.value = null; } }, { immediate: true });
 watch(() => route.hash, hash => { if (hash === '#nights') show.value = true; });
 const date = (value: number) => new Date(value * 1000).toLocaleString('ru-RU');
 const hours = (value: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value / 3600);
@@ -40,15 +41,13 @@ onScopeDispose(() => { disposed = true; generation++; });
       n-alert(closable v-if="error" type="error" role="alert") {{ error }}
       n-spin(v-if="loading && !state" aria-label="Загрузка ночей и здоровья")
       template(v-if="state")
+        world-inn-offer(v-if="state.publicInn" :offer="state.publicInn")
         p(v-if="!state.enabled") Ночной календарь ещё не открыт. Болезнь за отсутствие укрытия пока не начисляется.
         template(v-else-if="state.policy && state.current_or_next_night && state.first_eligible_night")
           p Игровой день: {{ hours(state.policy.day_seconds) }} ч. Ночь: {{ hours(state.policy.night_seconds) }} ч.
           p(v-if="state.grace_until !== null") Льготный период — до {{ date(state.grace_until) }}. Первая учитываемая ночь — {{ date(state.first_eligible_night.started_at) }}.
           p {{ state.current_or_next_night.started_at <= state.server_time ? 'Текущая ночь' : 'Ближайшая ночь' }}: {{ date(state.current_or_next_night.started_at) }} — {{ date(state.current_or_next_night.ended_at) }}.
           n-alert(closable :type="state.protection_forecast ? 'success' : 'warning'") {{ state.protection_forecast ? 'Текущее назначение обеспечивает защиту на эту ночь.' : 'Текущее назначение не обеспечивает защиты на всю ночь.' }}
-          p(v-if="state.publicInn")
-            router-link(:to="'/world/nodes/' + state.publicInn.node") Общественный ночлег
-            |  · {{ Number(state.publicInn.price) }} Cr за ночь · {{ state.publicInn.booked ? 'ваше место оплачено' : 'свободно ' + state.publicInn.free + ' из ' + state.publicInn.capacity }}. Без собственного ночлега персонаж отправится сюда на отдых.
           n-alert(closable v-if="!state.processing_available" type="warning") Обработка приостановлена. Завершённые ночи будут рассчитаны после возобновления.
           n-alert(closable v-else-if="state.catching_up || state.enrollment_pending" type="info") Фоновый расчёт ещё не завершён. Показаны уже обработанные результаты.
           template(v-if="state.health")
