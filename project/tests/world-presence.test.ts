@@ -256,3 +256,17 @@ it('rechecks the selected yard when a passage opens without moving or changing t
   expect(result.destination.value?.duration_seconds).toBe(8);
   expect(calls.visit).not.toHaveBeenCalled();
 });
+
+it('walks only to the proposed common campsite, never silently continues to the disconnected yard', async () => {
+  const via = { node_id: 7, name: 'Стоянка', distance_m: 22, duration_seconds: 15 };
+  const destination = { node_id: 83, blocked: 'WALK_UNEXPLORED', via };
+  calls.load.mockResolvedValue({ ...state(11, 9), destination });
+  calls.visit.mockResolvedValue({ node_id: null, revision: 10, journey: { target_node_id: 7 } });
+  const { result } = setup({ explicitOnly: true });
+  await flush();
+  expect(calls.visit).not.toHaveBeenCalled();
+  await result.go();
+  await result.go();
+  expect(calls.visit).toHaveBeenCalledTimes(1);
+  expect(calls.visit).toHaveBeenCalledWith(7, 9, false, expect.any(AbortSignal));
+});
