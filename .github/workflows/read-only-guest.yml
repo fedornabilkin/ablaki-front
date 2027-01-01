@@ -1,0 +1,21 @@
+name: Verify guest map on test (read only)
+on:
+  push:
+    branches: [qa/48-test-figures]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare browser driver
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qa"
+          "$RUNNER_TEMP/qa/bin/pip" install -q playwright==1.55.0
+          google-chrome --version
+      - name: Check guest HTTP, WS and public figures
+        run: '"$RUNNER_TEMP/qa/bin/python" -u deploy/verify-figures.py'

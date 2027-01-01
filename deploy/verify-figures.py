@@ -1,0 +1,135 @@
+"""Read only the public guest map on ordinary test. Report aggregates only."""
+import json
+import math
+import shutil
+import sys
+from urllib.parse import urlsplit, parse_qs
+
+from playwright.sync_api import sync_playwright
+
+SITE = 'http://94.250.251.94:3181'
+API = 'http://94.250.251.94:3180'
+SHA = '78ed505e2dbe749634f1d26a27e5dc6a29613d00'
+stage = 'start'
+
+
+def mark(name):
+    global stage
+    stage = name
+    print(name, flush=True)
+
+
+def read(http, query):
+    response = http.get(API + '/v1/world/atlas' + query, timeout=12000, max_redirects=0)
+    assert response.status == 200 and 'no-store' in response.headers.get('cache-control', '')
+    return response.json()
+
+
+def yard(http):
+    queue = ['']
+    for query in queue:
+        if len(queue) > 64:
+            break
+        data = read(http, query)
+        queue.extend('?id=' + str(n['id']) for n in data['items'] if n['type'] in ('COUNTRY','REGION','SETTLEMENT'))
+        for n in data['items']:
+            if n.get('plot_kind') != 'campsite' or 'бота' not in n['label'].lower():
+                continue
+            for item in read(http, '?id=' + str(n['id']))['items']:
+                if item['type'] == 'BUILDING' and item['status'] == 'active':
+                    page = read(http, '?id=' + str(item['id']))
+                    assert page['path'][-2]['id'] == n['id']
+                    return item['id'], n['id']
+    raise AssertionError('public campsite unavailable')
+
+
+def run(browser, width, focus, camp):
+    page = browser.new_page(viewport={'width':width, 'height':840}, is_mobile=width < 600,
+                            has_touch=width < 600, service_workers='block')
+    errors, frames, subs, signals = [], [], [], []
+
+    def gate(route):
+        req = route.request
+        if not req.url.startswith((SITE+'/', API+'/')):
+            route.abort()
+        elif req.method not in ('GET','OPTIONS') or 'authorization' in req.headers:
+            errors.append(1)
+            route.abort()
+        else:
+            route.continue_()
+
+    def track(ws):
+        def sent(raw):
+            data = json.loads(raw)
+            if data.get('op') == 'sub':
+                subs.append(data['channel'])
+                if data['channel'] == 'figures':
+                    frames.append(data['key'])
+                    if data['node'] != camp:
+                        errors.append(2)
+            elif data.get('op') not in ('guest', 'unsub'):
+                errors.append(3)
+
+        def received(raw):
+            data = json.loads(raw)
+            if data.get('key') in frames:
+                if data.get('data') not in ({'ready':True}, {'changed':True}):
+                    errors.append(4)
+                signals.append(True)
+        ws.on('framesent', sent)
+        ws.on('framereceived', received)
+
+    page.route('**/*', gate)
+    page.on('websocket', track)
+    page.on('pageerror', lambda _: errors.append(5))
+    with page.expect_response(lambda r: 'view=figures' in r.url and r.request.method=='GET', timeout=24000) as result:
+        page.goto(SITE+'/?atlas='+str(focus)+'&utm_source=qa_figures', wait_until='domcontentloaded')
+        page.locator('#atlas.spectator .pan-map').first.wait_for(timeout=16000)
+    response = result.value
+    assert response.status == 200 and 'no-store' in response.headers.get('cache-control','')
+    data = response.json()
+    assert set(data) == {'figures'} and len(data['figures']) <= 100
+    for figure in data['figures']:
+        assert set(figure) <= {'at','legs'} and len(figure['at']) == 3
+        assert all(isinstance(x,int) for x in figure['at'])
+        for leg in figure.get('legs', []):
+            assert len(leg) == 7 and all(math.isfinite(x) for x in leg)
+    for _ in range(50):
+        if signals and 'chronicle' in subs:
+            break
+        page.wait_for_timeout(200)
+    page.wait_for_timeout(1300)
+    print('width', width, 'frame bytes',len(response.body()),'figures',len(data['figures']),
+          'in transit',sum('legs' in r for r in data['figures']), 'drawn',page.locator('.walker').count(),
+          'socket ready',bool(signals), 'errors',len(errors))
+    assert signals and 'chronicle' in subs and not errors
+    assert set(subs) <= {'figures','chronicle','online'}
+    assert parse_qs(urlsplit(page.url).query).get('utm_source') == ['qa_figures']
+    assert page.locator('g.walkers').count() <= 1
+    page.close()
+
+
+def main():
+    with sync_playwright() as pw:
+        http = pw.request.new_context()
+        mark('Read current test version')
+        res = http.get(SITE+'/deploy-version.txt?deploy='+SHA, max_redirects=0)
+        assert res.status == 200 and res.text().strip() == SHA
+        print('test release', SHA)
+        mark('Discover a public exterior in ordinary test')
+        focus, camp = yard(http)
+        assert http.get(API+'/v1/world/activity?scope=personal', max_redirects=0).status in (401,403)
+        browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'),headless=True)
+        for width in (390,320,1280):
+            mark('Check guest UI '+str(width))
+            run(browser,width,focus,camp)
+        browser.close()
+        mark('Passed read-only guest check on test')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        print('Failed stage:',stage, type(exc).__name__, 'line',__import__('traceback').extract_tb(sys.exc_info()[2])[-1].lineno)
+        sys.exit(1)
