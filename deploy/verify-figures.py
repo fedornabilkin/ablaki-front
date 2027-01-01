@@ -112,13 +112,19 @@ def run(browser, width, focus, camp, *, check_focus=False):
         print('focused yard', 'stationary',here,'drawn', page.locator('.walker').count())
         assert page.locator('.walker').count() >= here
     if width == 320:
+        level = page.locator('#atlas .viewport .level')
+        old = int(level.text_content().strip().split()[-1])
+        start = page.evaluate('performance.now()')
         page.locator('.trail button').last.click()
         page.wait_for_function("id=>new URL(location.href).searchParams.get('atlas')===id", arg=str(camp))
-        page.wait_for_timeout(800)
+        # History changes first. The page keeps the previous frame until the map arrives.
+        page.wait_for_function("d=>document.querySelector('#atlas .viewport .level')?.textContent.trim().endsWith(' '+d)", arg=old-1,timeout=18000)
+        print('Time to parent map in ms', round(page.evaluate('performance.now()')-start))
         assert not page.locator('.walker, .walk-to').count()
         page.go_back()
         page.wait_for_function("id=>new URL(location.href).searchParams.get('atlas')===id", arg=str(focus))
         page.wait_for_selector(f'g.centre[data-source-id="{focus}"]', timeout=14000)
+        assert int(level.text_content().strip().split()[-1]) == old
         assert not page.locator('.walk-to').count() and not errors
         assert parse_qs(urlsplit(page.url).query).get('utm_source') == ['qa_figures']
         print('Passed guest 6-5-6 and back without commands')
