@@ -33,7 +33,7 @@ const now = ref(Math.floor(Date.now() / 1000)); let offset = 0, generation = 0, 
 const visible = usePageVisibility();
 const checkedDeadlines = new Set<string>();
 let cataloguePage: number | null = null;
-const labels: Record<CultivationAction, string> = { dig: 'Вскопать грядку', sow: 'Посадить семена', water: 'Полить', harvest: 'Собрать урожай', cancel: 'Очистить грядку' };
+const labels: Record<CultivationAction, string> = { dig: 'Вскопать грядку', sow: 'Посадить семена', water: 'Полить', mulch: 'Укрыть волокном', harvest: 'Собрать урожай', cancel: 'Очистить грядку' };
 const timerTheme = { ...worldNeutralButtonTheme, opacityDisabled: '1', textColorDisabled: 'var(--text)' };
 const cycle = computed(() => state.value?.cycle), crop = computed(() => crops.value.find(c => c.id === selected.value));
 const stage = computed(() => cultivationStage(state.value, now.value));
@@ -41,6 +41,12 @@ const locked = computed(() => !visible.value || props.active === false || loadin
 const materials = computed(() => (quote.value?.value.terms.materials ?? []) as { name: string; quantity: number; have: number; available: boolean }[]);
 const tool = computed(() => quote.value?.value.terms.tool as { name: string; durability: number; wear: number; available: boolean } | undefined);
 const canConfirm = computed(() => materials.value.every(m => m.available) && tool.value?.available !== false && (quote.value?.value.terms.output as { fits?: boolean } | undefined)?.fits !== false);
+const canMulch = computed(() => state.value?.owner && state.value.writable && cycle.value?.mulchFibre && cycle.value.watering_step === 2
+  && !cycle.value.mulched && (stage.value?.kind === 'water_wait' || stage.value?.kind === 'water'));
+function dismissAlternative() {
+  quote.value = null;
+  if (primaryAction.value) void preview(primaryAction.value);
+}
 const primaryAction = computed(() => stage.value?.action ?? null);
 const ready = computed(() => quote.value?.action === primaryAction.value && canConfirm.value && !paymentRequired.value);
 const cost = computed(() => [...materials.value.map(m => `${m.quantity} ${m.name}`), ...(tool.value ? [`${tool.value.name}: ${tool.value.wear} прочности`] : [])].join(', ') || 'бесплатно');
@@ -65,13 +71,14 @@ async function load(refreshFunds = true) {
 async function preview(action: CultivationAction) {
   if (locked.value || (action === 'sow' && !selected.value)) return;
   const current = ++previewGeneration; calculating.value = true; error.value = ''; quote.value = null;
-  const input = { ...(action === 'sow' ? { crop_revision_id: selected.value } : {}), ...(personalContribution.value ? { top_up: true } : {}) };
+  const input = { ...(action === 'sow' ? { crop_revision_id: selected.value } : {}), ...(action !== 'mulch' && personalContribution.value ? { top_up: true } : {}) };
   try { const value = await previewCultivation(props.bedId, action, input); if (!disposed && current === previewGeneration) { quote.value = { action, input, value }; payerNode.value = Number(value.terms.price_cr) > 0 && typeof value.terms.payer_node_id === 'number' ? value.terms.payer_node_id : null; } }
   catch (cause) { if (!disposed && current === previewGeneration) error.value = worldError(cause); }
   finally { if (!disposed && current === previewGeneration) calculating.value = false; }
 }
 async function confirm() {
   if (!quote.value || locked.value || !canConfirm.value) return;
+  if (quote.value.action === 'mulch' && (!canMulch.value || quote.value.value.terms.mulch_fibre !== cycle.value?.mulchFibre)) return;
   const q = quote.value; quote.value = null;
   await props.command.submit(`/beds/${props.bedId}/${q.action}`, q.input, q.value);
   if (props.command.error.value) error.value = props.command.error.value;
@@ -208,6 +215,14 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
             span {{ stage.button }}
             strong(v-if="stage.until !== null") {{ countdown(stage.until - now) }}
         small(v-if="stage.until !== null") {{ primaryAction ? 'Время на действие' : 'До доступности действия' }}
+      p(v-if="cycle.mulched" role="status") Грядка укрыта. Второй полив не нужен.
+      .cultivation-actions(v-if="canMulch && quote?.action !== 'mulch'")
+        n-button(:theme-overrides="worldNeutralButtonTheme" :disabled="locked" @click="preview('mulch')")
+          template(#icon)
+            font-awesome-icon(icon="seedling" aria-hidden="true")
+          | Мульчировать
+        world-help-hint(label="Как работает мульча")
+          p Волокно из рюкзака заменяет второй полив. Погода по-прежнему влияет на урожай.
       .cultivation-actions(v-if="stage?.kind !== 'expired'")
         n-button(:theme-overrides="worldNeutralButtonTheme" quaternary :disabled="locked" @click="preview('cancel')")
           template(#icon)
@@ -226,10 +241,16 @@ world-panel.cultivation-panel(inset aria-label="Грядка" @dragover.prevent 
         world-credits(:value="price ?? '0'" cost)
       world-payment-sources(v-if="quote.action !== 'cancel' && Number(price) > 0" v-model:checked="personalContribution" :price="price" :available="availableBudget" :disabled="locked")
       p.missing(v-if="quote.action !== 'cancel' && paymentRequired") В бюджете не хватает кредитов. Выберите «Баланс аккаунта» или пополните бюджет огорода.
-      p(v-if="quote.action === 'cancel'") Посев будет убран без возврата семян и воды.
+      p(v-if="quote.action === 'cancel'") Посев будет убран без возврата потраченных ресурсов.
+      template(v-if="quote.action === 'mulch' && canMulch")
+        p Вместо второго полива потратите волокно из рюкзака. При очистке грядки оно не вернётся.
+        .cultivation-actions
+          n-button(:theme-overrides="worldActionButtonTheme" type="primary" :disabled="locked || !canConfirm || quote.value.terms.mulch_fibre !== cycle?.mulchFibre" @click="confirm") Укрыть за {{ quote.value.terms.mulch_fibre }} шт.
+          n-button(:theme-overrides="worldNeutralButtonTheme" :disabled="locked" @click="dismissAlternative") Назад
       p.missing(v-if="tool && !tool.available") Нужна исправная лопата в рюкзаке.
       p(v-if="quote.action === 'harvest'") Будет собрано: {{ quote.value.terms.output?.quantity }} шт.
-      p.missing(v-if="!canConfirm") Проверьте ресурсы, лопату и свободные ячейки склада огорода.
+      p.missing(v-if="!canConfirm && quote.action === 'mulch'") Не хватает волокна в рюкзаке.
+      p.missing(v-else-if="!canConfirm") Проверьте ресурсы, лопату и свободные ячейки склада огорода.
       n-button(:theme-overrides="worldDangerButtonTheme" v-if="quote.action === 'cancel' && stage?.kind !== 'expired'" type="error" :disabled="locked || !canConfirm" @click="confirm")
         template(#icon)
           font-awesome-icon(icon="times" aria-hidden="true")
