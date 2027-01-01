@@ -25,7 +25,10 @@ export const phases: Record<string, string> = {
   released: 'Рабочее место освобождено', paused: 'Автоматизация приостановлена',
 };
 function diaryHint(kind: string, reason: unknown) {
-  if (kind === 'needs_help') {
+  if (kind === 'needs_help' || kind === 'blocked') {
+    if (reason === 'route_unavailable') return 'Нет прохода к рабочему месту. Проверьте вход и исследованные клетки.';
+    if (reason === 'work_cooldown') return 'Источник восстанавливается. Персонаж проверит его позднее.';
+    if (reason === 'work_limit') return 'Дневной лимит добычи исчерпан. Персонаж проверит работу в следующий игровой день.';
     if (reason === 'storage_full') return 'Мини-склад заполнен. Работа продолжится, когда освободится место.';
     if (reason === 'storage_missing') return 'Мини-склад недоступен. Персонаж ждёт восстановления склада.';
   }
@@ -47,8 +50,9 @@ export function parseAutomation(value: unknown) {
   });
   // Only the current stop can explain the phase. Earlier notices stay in the history.
   const notice = diary.find(row => row.kind !== 'blocked');
-  const hint = r.phase === 'blocked' && notice?.kind === 'needs_help' && notice.node === node(r.job_node)
-    ? notice.hint : undefined;
+  const current = diary[0]?.kind === 'blocked' ? diary[0].hint : undefined;
+  const previous = notice?.kind === 'needs_help' && notice.node === node(r.job_node) ? notice.hint : undefined;
+  const hint = r.phase === 'blocked' ? current ?? previous : undefined;
   return { doses: integer(r.doses), until: integer(r.until_at), phase: r.phase, job: node(r.job_node), jobName: typeof r.job_name === 'string' ? r.job_name : undefined, serverTime: integer(r.server_time), diary, hint };
 }
 export async function loadAutomation() {

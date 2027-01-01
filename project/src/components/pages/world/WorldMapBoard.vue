@@ -272,10 +272,10 @@ function keys(e: KeyboardEvent) {
           world-map-scene(v-for="d in drawings" :key="d.depth" overview :markers="d.drawing.markers" :grid="d.drawing.grid"
             :view="view" :factor="d.factor" :scale="scale / d.factor" :depth="d.depth" :data-depth="d.depth"
             :selection="d.interactive ? selection : []" :selected="d.interactive ? selectedNode?.id : undefined"
-            :board="d.interactive ? props : d.board" :class="{ 'camp-layer': d.campLayer }"
+            :interactive="d.interactive" :board="d.interactive ? props : d.board" :class="{ 'camp-layer': d.campLayer }"
             :style="{ opacity: d.opacity, pointerEvents: d.interactive ? 'auto' : 'none' }"
             :inert="!d.interactive" :aria-hidden="!d.interactive" @choose="marker" @plot="choose")
-        world-map-scene(v-else :overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
+        world-map-scene(v-else interactive :overview="overview" :markers="scene.markers" :grid="scene.grid" :selection="selection" :view="view" :scale="scale" :selected="selectedNode?.id" :board="props" :outline="outline" @choose="marker" @plot="choose")
       template(#navigation)
         button.recenter(v-if="overview" @click="recenter" title="Центр карты" aria-label="Показать выбор на карте")
           font-awesome-icon(icon="crosshairs" aria-hidden="true")

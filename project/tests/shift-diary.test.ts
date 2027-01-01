@@ -22,3 +22,17 @@ it('accepts old rows and never renders arbitrary server reasons as text', () => 
   expect(read('needs_help', 'insufficient_budget')?.hint).toBeUndefined();
   expect(parseAutomation({ enabled: false })).toBeNull();
 });
+
+it('explains a blocked trip, cooldown or daily limit only while waiting', () => {
+  for (const [code, label] of [['route_unavailable', 'прохода'], ['work_cooldown', 'восстанавливается'], ['work_limit', 'лимит']]) {
+    expect(read('needs_help', code)?.hint).toContain(label);
+    expect(read('needs_help', code, 'travel')?.hint).toBeUndefined();
+  }
+});
+
+it('explains a failed route even before a contract exists', () => {
+  const state = { enabled: true, phase: 'blocked', job_node: null, doses: 0, until_at: 0, server_time: 1702000000,
+    diary: [{ kind: 'blocked', node_id: 8, created_at: 1702000000, facts: { reason: 'route_unavailable' } }] };
+  expect(parseAutomation(state)?.hint).toContain('прохода');
+  expect(parseAutomation({ ...state, phase: 'source' })?.hint).toBeUndefined();
+});

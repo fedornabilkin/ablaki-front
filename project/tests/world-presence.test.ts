@@ -15,6 +15,31 @@ beforeEach(() => { vi.resetAllMocks(); vi.useFakeTimers(); vi.stubGlobal('docume
 afterEach(() => { scopes.splice(0).forEach(s => s.stop()); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('character presence lifecycle', () => {
+  it('only departs on an explicit Atlas tap and never repeats it on a double tap or arrival', async () => {
+    const preview = { ...state(11, 8), destination: { node_id: 83, duration_seconds: 7 } };
+    calls.load.mockResolvedValueOnce(preview).mockResolvedValue({ ...state(83, 9), destination: { node_id: 83 } });
+    calls.visit.mockResolvedValue({ node_id: 83, revision: 9 });
+    const { result } = setup({ explicitOnly: true });
+    await flush();
+    expect(calls.visit).not.toHaveBeenCalled();
+    await Promise.all([result.go(), result.go()]);
+    await result.go();
+    expect(calls.visit).toHaveBeenCalledExactlyOnceWith(83, 8, false, expect.any(AbortSignal));
+  });
+
+  it('never submits a stale destination, a blocked exit or a legacy preview from the Atlas', async () => {
+    calls.load.mockResolvedValueOnce({ ...state(11), destination: { node_id: 82 } })
+      .mockResolvedValueOnce({ ...state(11), destination: { node_id: 84, blocked: 'WALK_UNEXPLORED' } })
+      .mockResolvedValueOnce(state(11));
+    const { node, result } = setup({ explicitOnly: true });
+    for (const id of [83,84,85]) {
+      node.value = id;
+      await flush();
+      await result.go();
+    }
+    expect(calls.visit).not.toHaveBeenCalled();
+  });
+
   it('reads fixed-point server coordinates and speed in display metres', async () => {
     const { parsePresence } = await vi.importActual<typeof import('../src/services/api/worldPresence')>('../src/services/api/worldPresence');
     const from = { world_id: 7, x_mm: -3000, y_mm: 1000 }, to = { world_id: 7, x_mm: 5000, y_mm: 1000 };
@@ -193,4 +218,55 @@ describe('character presence lifecycle', () => {
     await vi.advanceTimersByTimeAsync(120000); expect(calls.visit).toHaveBeenCalledTimes(1);
     scopes[0].stop(); expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+it('does not confuse a tile preview with the same yard on an old server or after a selection change', async () => {
+  const cell = ref({ yard: 83, x: -2, y: 1 });
+  const preview = { ...state(83, 9), destination: { node_id: 83 } };
+  calls.load.mockResolvedValueOnce(preview);
+  const { result } = setup({ explicitOnly: true, cell });
+  await flush();
+  await result.go();
+  expect(calls.visit).not.toHaveBeenCalled();
+  cell.value = { yard: 83, x: 1, y: 1 };
+  calls.load.mockResolvedValue({ ...preview, destination: { node_id: 83, cell: cell.value } });
+  await flush();
+  calls.visit.mockResolvedValue({ node_id: null, revision: 10, cell: cell.value });
+  await Promise.all([result.go(), result.go()]);
+  expect(calls.visit).toHaveBeenCalledTimes(1);
+  expect(calls.visit).toHaveBeenCalledWith(83, 9, false, expect.any(AbortSignal), cell.value);
+  cell.value = { yard: 83, x: 2, y: 1 };
+  await result.go();
+  expect(calls.visit).toHaveBeenCalledTimes(1);
+});
+
+it('rechecks the selected yard when a passage opens without moving or changing the character revision', async () => {
+  const cell = ref({ yard: 83, x: -2, y: 1 }), geometry = ref('blocked');
+  const route = { node_id: 83, cell: cell.value };
+  calls.load.mockResolvedValueOnce({ ...state(11, 9), destination: { ...route, blocked: 'WALK_UNEXPLORED' } });
+  const { result } = setup({ explicitOnly: true, cell, geometry });
+  await flush();
+  cell.value = { ...cell.value };
+  await flush();
+  expect(calls.load).toHaveBeenCalledTimes(1);
+  calls.load.mockResolvedValueOnce({ ...state(11, 9), destination: { ...route, duration_seconds: 8 } });
+  geometry.value = 'detour';
+  await flush();
+  expect(calls.load).toHaveBeenCalledTimes(2);
+  expect(result.destination.value?.duration_seconds).toBe(8);
+  expect(calls.visit).not.toHaveBeenCalled();
+});
+
+it('walks only to the proposed common campsite, never silently continues to the disconnected yard', async () => {
+  const via = { node_id: 7, name: 'Стоянка', distance_m: 22, duration_seconds: 15 };
+  const destination = { node_id: 83, blocked: 'WALK_UNEXPLORED', via };
+  calls.load.mockResolvedValue({ ...state(11, 9), destination });
+  calls.visit.mockResolvedValue({ node_id: null, revision: 10, journey: { target_node_id: 7 } });
+  const { result } = setup({ explicitOnly: true });
+  await flush();
+  expect(calls.visit).not.toHaveBeenCalled();
+  await result.go();
+  await result.go();
+  expect(calls.visit).toHaveBeenCalledTimes(1);
+  expect(calls.visit).toHaveBeenCalledWith(7, 9, false, expect.any(AbortSignal));
 });

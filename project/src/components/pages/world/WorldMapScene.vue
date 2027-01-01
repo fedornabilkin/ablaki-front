@@ -8,6 +8,7 @@ import { computed, inject, ref, shallowRef, watchEffect, watch, onMounted, onSco
 import type { MapPoint } from '@/entities/world/coordinates';
 import { buildingStage, decorations, meadowAt, objectArt, type Sheet } from '@/entities/world/mapArt';
 import { useLandscapeLoader, landscapeKey, paintLandscape } from './paintLandscape';
+import WorldFigures from './WorldFigures.vue';
 import StallAwning from './StallAwning.vue';
 import { civicCell, civicPlace, furnishing, service } from '@/entities/world/civicArt';
 import { atlasWorkKey, displayedProgress, useWorkTools } from './atlasWork';
@@ -22,7 +23,7 @@ import { lockedBed } from '@/entities/world/mapZoom';
 import { mapPick, withinMap, type MapPick } from '@/entities/world/mapSelection';
 import { diamond, landmark, markerDetails, objectKind, plotAt, plotOutline, plotCenter, plotPaths, sceneIcon, spacing, visibleMarkers, type Marker, type PlotGrid, type View } from '@/entities/world/mapScene';
 
-const props = defineProps<{ overview?: boolean; depth?: number; markers: Map<string, Marker>; view: View; factor?: number; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
+const props = defineProps<{ interactive?: boolean; overview?: boolean; depth?: number; markers: Map<string, Marker>; view: View; factor?: number; scale: number; selected?: number; grid?: PlotGrid; selection?: MapPoint[]; board?: BoardProps; outline?: MapPoint[] }>();
 const emit = defineEmits<{ choose: [id: number, mode: MapPick]; plot: [point: MapPoint, mode: MapPick] }>();
 const prefix = `world-map-${++nextScene}-`;
 const focused = ref<number>();
@@ -252,7 +253,7 @@ const visible = computed(() => visibleMarkers(props.markers, markerView.value).m
   const here = marker.nodes.find(n => board?.locationId === undefined ? n.is_here : n.id === board.locationId);
   const node = marker.nodes[index] ?? here ?? marker.nodes[0];
   const coordinates = local(node.coordinates);
-  const details = board && markerDetails({ ...node, coordinates }, board.node, board.presence, here === node);
+  const details = board && markerDetails({ ...node, coordinates }, board.node, board.presence, here === node, painted.value);
   const kind = landmark(node);
   const stage = painted.value ? buildingStage(node) : undefined;
   const sprite = painted.value ? objectArt(node, stage) : undefined;
@@ -461,7 +462,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
     g(v-if="streets" aria-hidden="true" pointer-events="none")
       path.paving(v-if="streets.stones" :d="streets.stones" :fill="'url(#' + prefix + 'paving)'")
       path.scrub(v-if="streets.earth" :d="streets.earth" :fill="'url(#' + prefix + 'soil)'")
-    polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ selected: child === selectedFootprint, locked: lockedBed(child) }" :data-node-id="child.id" :data-target-id="child.id")
+    polygon.footprint(v-for="child in footprints" :key="child.id" :points="polygon(child.footprint || [])" :class="{ selected: child === selectedFootprint, locked: !painted && lockedBed(child) }" :data-node-id="child.id" :data-target-id="child.id")
     polygon.camp-border(v-for="b in borders" :key="'camp-' + b.key" :data-camp-id="b.id" :points="b.points" :aria-label="b.label")
     g.placement(v-if="placement" pointer-events="none" aria-hidden="true")
       path.blocked(v-if="placement.blocked" :d="placement.blocked")
@@ -499,6 +500,7 @@ svg.terrain(v-if="view.width && view.height" :viewBox="[frame.x, frame.y, view.w
       svg.sprite(:transform="schematic ? 'scale(.52)' : undefined" :x="sparse ? -90 : -74" :y="sparse ? -111 : -89" :width="sparse ? 180 : 148" :height="sparse ? 154 : 132" :viewBox="sprite.box" preserveAspectRatio="none" overflow="hidden" pointer-events="none" aria-hidden="true")
         use(:href="'#' + prefix + sprite.sheet")
     use(v-else :href="'#' + prefix + icon")
+  world-figures(v-if="painted && interactive !== false && grid && board?.tiles?.length" :tiles="board.tiles" :focus="board.node.id" :offset="offset" :view="view" :grid="grid" :scale="scale")
   g.labels(v-if="paths" pointer-events="none")
     g(v-if="placement" pointer-events="none" :transform="'translate(' + selectedPlots[0].x + ' ' + selectedPlots[0].y + ') scale(' + badgeScale + ')'")
       circle(r="15" fill="#11332b")
