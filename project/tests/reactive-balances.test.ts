@@ -91,3 +91,21 @@ it('compares exact consecutive server values, including a fast reversal, and res
   await set('7.5000');
   scope.stop();
 });
+
+it('reconciles an ended hired batch without reading balances for active or pending pulses', () => {
+  const refresh = vi.fn();
+  setBalanceSession(refresh);
+  const pulse = beginWorldPayment('objects/77/mining/heartbeat');
+  const ended = { working: false, pending_quantity: 0, status: 'idle', work_id: null, employment: { owner: false } };
+  pulse({ ...ended, working: true, status: 'working', work_id: 3 });
+  pulse({ ...ended, status: 'pending', pending_quantity: 1 });
+  pulse({ ...ended, employment: { owner: true } });
+  pulse({ ...ended, employment: null });
+  expect(refresh).not.toHaveBeenCalled();
+  pulse(ended);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledWith({ personal: true, objects: true });
+  setBalanceSession(vi.fn());
+  pulse(ended);
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
