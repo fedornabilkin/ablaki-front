@@ -87,7 +87,7 @@ def check_pan(page, width, focus):
     print('Passed pan',width,'stationary samples',checks)
 
 
-def run(browser, width, focus, camp, *, check_focus=False):
+def run(browser, width, focus, camp, *, check_focus=False, observe_seconds=0):
     page = browser.new_page(viewport={'width':width, 'height':840}, is_mobile=width < 600,
                             has_touch=width < 600, service_workers='block')
     errors, frames, subs, signals = [], [], [], []
@@ -151,6 +151,29 @@ def run(browser, width, focus, camp, *, check_focus=False):
     assert parse_qs(urlsplit(page.url).query).get('utm_source') == ['qa_figures']
     assert page.locator('g.walkers').count() <= 1
     assert not page.locator('.walk-to').count()
+    if observe_seconds:
+        # Stay on a single ordinary guest page. Do not issue synthetic polls
+        # or retain any frames, addresses, times of movement or identifiers.
+        assert 1 <= observe_seconds <= 150
+        print('Passive observation started', observe_seconds, flush=True)
+        seen = page.evaluate("""async seconds => {
+            let moving = 0, displaced = 0, prev = null;
+            const until = performance.now() + seconds * 1000;
+            while (performance.now() < until) {
+                const e = document.querySelector('g.walker.walking');
+                const m = e?.getScreenCTM();
+                if (m) {
+                    moving++;
+                    if (prev && Math.hypot(m.e-prev.e, m.f-prev.f) >= .2) displaced++;
+                }
+                prev = m;
+                await new Promise(done => setTimeout(done, 125));
+            }
+            return [moving, displaced];
+        }""", observe_seconds)
+        print('Passive guest samples with walking / displacement', *seen, 'signals including ready',len(signals),'errors',len(errors))
+        assert not errors and set(subs) <= {'figures','online','chronicle'}
+        assert not page.locator('.walk-to').count()
     if check_focus:
         here = sum(1 for row in data['figures'] if 'legs' not in row and row['at'][0] == focus)
         print('focused yard', 'stationary',here,'drawn', page.locator('.walker').count())
@@ -189,6 +212,10 @@ def main():
         focus, camp = yard(http)
         assert http.get(API+'/v1/world/activity?scope=personal', max_redirects=0).status in (401,403)
         browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'),headless=True)
+        view = read(http, '?view=figures&id='+str(camp))
+        yards = sorted(set(row['at'][0] for row in view['figures']))
+        mark('Observe natural movement in one occupied public yard')
+        run(browser,390,yards[0] if yards else focus,camp,observe_seconds=140)
         for width in (390,320,1280):
             mark('Check guest UI '+str(width))
             run(browser,width,focus,camp)

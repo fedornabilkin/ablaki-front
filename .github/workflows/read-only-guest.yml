@@ -1,7 +1,7 @@
 name: Verify guest map on test (read only)
 on:
   push:
-    branches: [qa/48-test-figures]
+    branches: [qa/54-watch-public-figures]
 permissions:
   contents: read
 jobs:
