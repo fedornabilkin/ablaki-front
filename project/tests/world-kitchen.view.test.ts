@@ -1,3 +1,4 @@
+import WorldFreight from '../src/components/pages/world/WorldFreight.vue';
 import WorldPantry from '../src/components/pages/world/WorldPantry.vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, ref } from 'vue';
@@ -13,6 +14,7 @@ vi.mock('../src/services/api/worldKitchen', () => ({ loadKitchen: mocks.load }))
 vi.mock('../src/hooks/useSimpleWorldCommand', () => ({ useSimpleWorldCommand: () => mocks.runner }));
 vi.mock('../src/services/api/world', () => ({ worldError: () => 'Ошибка загрузки' }));
 clientView(WorldKitchenPanel, 'components/pages/world/WorldKitchenPanel.vue');
+clientView(WorldFreight, 'components/pages/world/WorldFreight.vue');
 clientView(WorldPantry, 'components/pages/world/WorldPantry.vue');
 clientView(WorldHelpHint, 'components/pages/world/WorldHelpHint.vue');
 const state = () => ({ nodeId: 12, serverTime: 1000, used: false, current: { code: 'breakfast', name: 'Завтрак', startsAt: 900, endsAt: 1002 }, next: { code: 'lunch', name: 'Обед', startsAt: 2000, endsAt: 2500 },
@@ -26,6 +28,18 @@ beforeEach(() => {
 afterEach(() => { app?.unmount(); app = undefined; vi.useRealTimers(); });
 function mount() { const view = mountView(WorldKitchenPanel, () => ({ nodeId: 12, owner: 1, session: 1, writable: true })); app = view.app; return view; }
 describe('kitchen serving hours', () => {
+  it('shows an exact share before an explicit order and sends no account or amount', async () => {
+    const token = 'a'.repeat(64);
+    const order = { price: '12.5000', fare: '1.6250', total: '14.1250', token, expiresAt: 20000 };
+    const trip = { state: 'loading', fee: '3.2500', quantity: 1, distance: 4210100, seconds: 2807, until: 2000, order };
+    mocks.load.mockResolvedValue({ ...state(), freight: { trip } });
+    const view = mount(); await flushView();
+    expect(viewText(view.root)).toContain('дорога 1.625 Cr');
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+    mocks.runner.submit.mockResolvedValueOnce({ pantry_action: 'book' });
+    findView(view.root, n => n.tag === 'button' && viewText(n) === 'Заказать за 14.125 Cr')!.props.onClick(); await flushView();
+    expect(mocks.runner.submit).toHaveBeenCalledWith('economy/food', { kitchen_node_id: 12, code: 'dry-carrot', action: 'book', token });
+  });
   it('confirms a physical pair or a meal with the server terms only', async () => {
     const order = { token: 'c'.repeat(64), expiresAt: 2000, price: '5.0000' };
     const meal = { ...order, token: 'a'.repeat(64), price: '4.0100' };

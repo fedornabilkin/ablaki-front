@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldFreight from './WorldFreight.vue';
 import WorldPantry from './WorldPantry.vue';
 import type { PantryAction } from '@/services/api/worldPantry';
 import WorldTravelNotice from './WorldTravelNotice.vue';
@@ -38,13 +39,15 @@ async function pantry(action?: PantryAction, token?: string, keep?: number) {
   if (generation !== current) return;
   if (result) {
     const messages: Record<string,string> = { carry: 'Морковь закреплена за рейсом.', list: 'Порция выставлена.', withdraw: 'Порция снята с продажи.', cancel: 'Отменено без списания.',
+      dispatch: 'Рейс открыт. Дождитесь заказа в столовой и обновите рейс.', haul: 'Перевозчик отправился в путь.', unpack: 'Порция съедена.',
+      book: 'Заказ принят. Сумма зарезервирована до доставки.', recall: 'Отмена подтверждена. Резерв снят.',
       eat: 'Порция съедена.', dry: 'Сушка начата.', buy: 'Подтвердите покупку после отсчёта.',
       finish: result.paid_cr ? 'Порция куплена за ' + formatExactCredits(result.paid_cr) + ' Cr.' : 'Готово 4 порции.' };
     if (result.pantry_action === 'deliver' || result.pantry_action === 'serve') {
       const sum = formatExactCredits(String(result.paid_cr));
       notice.value = result.pantry_action === 'deliver' ? 'Морковь принята. Получено ' + sum + ' Cr.' : 'Порция съедена. Списано ' + sum + ' Cr.';
     } else notice.value = messages[String(result.pantry_action)];
-    if (['finish','eat','serve','deliver','carry','cancel'].includes(String(result.pantry_action))) emit('changed');
+    if (['finish','eat','serve','deliver','carry','cancel','haul','book','recall','unpack'].includes(String(result.pantry_action))) emit('changed');
   }
   if (!runner.pending.value) void load();
 }
@@ -66,8 +69,17 @@ async function eat(code?: string, buy = false, elixir = false) {
 }
 watch(() => [props.nodeId, props.session, props.owner], () => { state.value = null; notice.value = ''; nextWindowCheck = 0; void load(); }, { immediate: true });
 // Only reconcile the displayed trip once at its server ETA. Reopening always reads a fresh snapshot.
-let checkedTrip = '';
+let checkedTrip = '', checkedFreight = '';
 watch(now, () => {
+  const trip = state.value?.freight?.trip;
+  const due = trip?.readyAt && !trip.haul ? trip.readyAt : trip?.until;
+  const key = [props.session, props.nodeId, trip?.state, due].join('.');
+  if (due && now.value >= due + (trip?.state === 'walking' ? 5 : 1) && checkedFreight !== key
+    && !loading.value && !runner.busy.value && !runner.pending.value) {
+    checkedFreight = key;
+    void load();
+    return;
+  }
   const cargo = state.value?.pantry?.cargo;
   if (cargo?.state === 'walking' && now.value >= cargo.arrivesAt && checkedTrip !== cargo.token
     && !loading.value && !runner.busy.value && !runner.pending.value) {
@@ -115,6 +127,7 @@ world-panel.kitchen-panel(:aria-label="counter ? 'Меню столовой' : '
           template(#icon)
             font-awesome-icon(icon="utensils" aria-hidden="true")
           | Поесть
+    world-freight(v-if="state.freight" :freight="state.freight" :now="now" :server-time="state.serverTime" :open="!!open" :disabled="!writable || loading || runner.busy.value || !!runner.pending.value" @act="pantry" @refresh="load")
     world-pantry(v-if="state.pantry" :shelf="state.pantry" :now="now" :server-time="state.serverTime" :open="!!open" :disabled="!writable || loading || runner.busy.value || !!runner.pending.value" @act="pantry" @refresh="load")
     n-button(v-if="runner.pending.value"  :disabled="runner.busy.value" @click="eat()") Проверить результат
     p(v-if="notice" role="status") {{ notice }}

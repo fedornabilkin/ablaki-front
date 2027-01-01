@@ -154,9 +154,12 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
         requireChange(!!investmentAmount(row.paid_cr) && (input.action === 'deliver'
           ? row.quantity === 2 && Array.isArray(row.changed_storage_ids) && row.changed_storage_ids.length === 1 && positive(row.changed_storage_ids[0])
           : row.consumed_quantity === 1));
-      } else if (input.action === 'eat') requireChange(row.consumed_quantity === 1);
+      } else if (input.action === 'eat' || input.action === 'unpack') requireChange(row.consumed_quantity === 1);
+      else if (input.action === 'book') requireChange(investmentAmount(row.held_cr));
+      else if (input.action === 'recall') requireChange(creditAmount(row.returned_cr));
+      else if (input.action === 'haul') requireChange(positive(row.arrives_at));
       else if (input.action === 'buy' || input.action === 'dry') requireChange(row.intent === input.action && investmentAmount(row.price));
-      else requireChange(['cancel','list','withdraw'].includes(String(input.action)));
+      else requireChange(['cancel','list','withdraw','dispatch'].includes(String(input.action)));
       return;
     }
     const health = fields(row.health);
