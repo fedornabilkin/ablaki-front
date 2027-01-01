@@ -135,6 +135,12 @@ function fields(value: unknown): Fields {
 export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   const [resource, target, action] = path.split('/');
   const id = Number(target);
+  if (resource === 'nodes' && action === 'estate') {
+    requireChange(row.estate_action === input.action && !!row.operation_id && !!row.changed_node_ids);
+    if (input.action === 'part') requireChange(positive(row.build_id) && positive(row.number) && row.number <= 6 && creditAmount(row.price) === row.price);
+    checkWorkReceipt(row, id);
+    return;
+  }
   if (path === 'economy/buy-elixir') {
     requireChange(positive(input.node_id) && row.quantity === 1 && row.paid_cr === creditAmount(input.unit_price));
     checkWorkReceipt(row, input.node_id);

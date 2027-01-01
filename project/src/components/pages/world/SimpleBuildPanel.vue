@@ -197,7 +197,8 @@ world-panel.build-information(:class="{ embedded }" inset v-if="resultVisible ||
           |  Прочность {{ strength }}/{{ maximum }}
         n-progress(type="line" :percentage="Math.min(100, 100 * seconds / Math.max(1, project.required_seconds))" :show-indicator="false")
       font-awesome-icon.build-sync(icon="spinner" :spin="busy || polling" :class="{ active: busy || polling }" :title="busy || polling ? 'Сверяем прогресс' : 'Прогресс синхронизирован'" aria-label="Синхронизация прогресса")
-    .build-actions
+    small(v-if="project.staged && !project.stage_ready") Следующая часть доступна в карточке «Дом и усадьба» на стоянке.
+    .build-actions(v-else)
       n-button(:theme-overrides="worldActionButtonTheme" v-if="!working" type="primary" :aria-label="repairing ? 'Ремонтировать' : 'Строить'" :disabled="busy || uncertain || !!otherWork" @click="start()")
         template(#icon)
           font-awesome-icon(:icon="repairing ? 'wrench' : 'hammer'")
@@ -206,13 +207,13 @@ world-panel.build-information(:class="{ embedded }" inset v-if="resultVisible ||
         template(#icon)
           font-awesome-icon(icon="pause")
         span.caption Остановить
-      app-popover(kind="tooltip" v-if="owner === project.owner_user_id")
+      app-popover(kind="tooltip" v-if="!project.staged && owner === project.owner_user_id")
         template(#trigger)
           n-button(:theme-overrides="worldNeutralButtonTheme" aria-label="Название и бюджет" :disabled="busy || uncertain" @click="settingsOpen = true")
             template(#icon)
               font-awesome-icon(icon="pencil-alt")
         | Название и бюджет
-      n-button(:theme-overrides="worldDangerButtonTheme" type="error" v-if="owner === project.owner_user_id" :disabled="busy || uncertain" :aria-label="repairing ? 'Завершить ремонт досрочно' : 'Отменить строительство'" @click="requestCancel")
+      n-button(:theme-overrides="worldDangerButtonTheme" type="error" v-if="!project.staged && owner === project.owner_user_id" :disabled="busy || uncertain" :aria-label="repairing ? 'Завершить ремонт досрочно' : 'Отменить строительство'" @click="requestCancel")
         template(#icon)
           font-awesome-icon(icon="times")
         span.caption {{ repairing ? 'Завершить ремонт досрочно' : 'Отменить' }}
