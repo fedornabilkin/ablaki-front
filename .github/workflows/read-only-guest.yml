@@ -4,6 +4,7 @@ on:
     branches: [qa/48-test-figures]
 permissions:
   contents: read
+  actions: read
 jobs:
   browser:
     runs-on: ubuntu-latest
@@ -17,5 +18,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/qa"
           "$RUNNER_TEMP/qa/bin/pip" install -q playwright==1.55.0
           google-chrome --version
+      - name: Recover the previously deployed test client for the old tab
+        uses: actions/download-artifact@v8
+        with:
+          run-id: 53213259516
+          github-token: ${{ github.token }}
+          name: frontend-test-3de1f3907ff09a8ad5acdf5f09129471bbc30281
+          path: previous
+      - name: Validate the old static assets
+        working-directory: previous
+        run: sha256sum -c frontend-3de1f3907ff09a8ad5acdf5f09129471bbc30281.tar.gz.sha256
       - name: Check guest HTTP, WS and public figures
         run: '"$RUNNER_TEMP/qa/bin/python" -u deploy/verify-figures.py'

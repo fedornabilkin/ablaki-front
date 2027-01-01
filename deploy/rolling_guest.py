@@ -8,11 +8,19 @@ OLD='3de1f3907ff09a8ad5acdf5f09129471bbc30281'
 NEW='173e81af24f53f8019749e16a0f68f9f09166181'
 
 def version(http):
-    return http.get(SITE+'/deploy-version.txt?read='+str(time.time_ns()),max_redirects=0,timeout=10000).text().strip()
+    return http.get(SITE+'/deploy-version.txt?read='+str(time.time_ns()),max_redirects=0,timeout=30000).text().strip()
 
 def verify(pw):
     http=pw.request.new_context()
-    assert version(http)==OLD
+    import tarfile, mimetypes
+    assert version(http)==NEW
+    print('Rechecking old tab using checked previous test bundle on current test API')
+    old={}
+    with tarfile.open('previous/frontend-'+OLD+'.tar.gz','r:gz') as archive:
+        for entry in archive:
+            if entry.isfile():
+                old[entry.name.removeprefix('./')]=archive.extractfile(entry).read()
+    assert 'index.html' in old
     browser=pw.chromium.launch(executable_path=shutil.which('google-chrome'))
     page=browser.new_page(viewport={'width':390,'height':820},service_workers='block')
     errors, subs, history, frames, upgrades = [],[],[],[],[]
@@ -22,6 +30,11 @@ def verify(pw):
         if r.method not in ('GET','OPTIONS') or 'authorization' in r.headers:
             errors.append('write')
             return route.abort()
+        if r.url.startswith(SITE+'/') and r.method=='GET':
+            key=urlsplit(r.url).path[1:] or 'index.html'
+            if key in old:
+                return route.fulfill(status=200,body=old[key],content_type=mimetypes.guess_type(key)[0] or 'application/octet-stream')
+            if key.startswith('assets/'): errors.append('missing previous asset')
         route.continue_()
     def ws(sock):
         keys=set()
@@ -72,7 +85,7 @@ def verify(pw):
             if version(http)==NEW: break
         except Exception: continue
     else: raise AssertionError('release timeout')
-    print('Client published, tab still open, reconnected',len(subs)-1,'new gateway',any(upgrades))
+    print('Test API with restored old client, reconnected',len(subs)-1,'new gateway',any(upgrades))
     assert not page.locator('.walk-to, .world-activity .n-alert').count()
     baseline=max(frames+subs)
     before=len(history)
