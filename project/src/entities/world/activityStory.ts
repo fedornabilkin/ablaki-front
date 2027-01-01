@@ -51,8 +51,8 @@ export function narrateActivity(event: Activity): string {
   switch (event.type) {
     case 'world.character.activity': {
       const actions: Record<string, string> = {
-        eating: 'ест припасы', buy_meal: 'покупает порцию и обедает', cook: 'готовит еду', buy_supplies: 'покупает продукты',
-        fetch_harvest: 'забирает урожай со склада', make_seeds: 'готовит семена', make_shovel: 'мастерит лопату',
+        eating: 'ест припасы', buy_meal: 'покупает порцию и ест', cook: 'готовит еду', buy_supplies: 'покупает припасы',
+        fetch_harvest: 'забирает припасы со склада', make_seeds: 'готовит семена', make_shovel: 'мастерит лопату',
         water: 'поливает грядку', cancel: 'убирает погибший посев', source: 'приступает к добыче ресурсов',
         build: 'приступает к строительству', repair: 'приступает к ремонту', tool_repaired: 'чинит инструмент',
         furnishing: 'чинит спальное место', chest: 'чинит сундук', rest: 'отдыхает после смены',
