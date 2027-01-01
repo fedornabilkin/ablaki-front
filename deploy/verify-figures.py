@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-SHA = 'a94735b13ec05d9b6a9d7a6f05cbb69430a321c6'
+SHA = '61078bc97b79d60cde2a687f463b958a556f3c60'
 stage = 'start'
 
 
@@ -106,6 +106,18 @@ def run(browser, width, focus, camp):
     assert set(subs) <= {'figures','chronicle','online'}
     assert parse_qs(urlsplit(page.url).query).get('utm_source') == ['qa_figures']
     assert page.locator('g.walkers').count() <= 1
+    assert not page.locator('.walk-to').count()
+    if width == 320:
+        page.locator('.trail button').last.click()
+        page.wait_for_function("id=>new URL(location.href).searchParams.get('atlas')===id", arg=str(camp))
+        page.wait_for_timeout(800)
+        assert not page.locator('.walker, .walk-to').count()
+        page.go_back()
+        page.wait_for_function("id=>new URL(location.href).searchParams.get('atlas')===id", arg=str(focus))
+        page.wait_for_selector(f'g.centre[data-source-id="{focus}"]', timeout=14000)
+        assert not page.locator('.walk-to').count() and not errors
+        assert parse_qs(urlsplit(page.url).query).get('utm_source') == ['qa_figures']
+        print('Passed guest 6-5-6 and back without commands')
     page.close()
 
 
