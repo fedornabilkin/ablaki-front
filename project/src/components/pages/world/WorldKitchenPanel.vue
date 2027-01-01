@@ -40,8 +40,11 @@ async function pantry(action?: PantryAction, token?: string, keep?: number) {
     const messages: Record<string,string> = { list: 'Порция выставлена.', withdraw: 'Порция снята с продажи.', cancel: 'Отменено без списания.',
       eat: 'Порция съедена.', dry: 'Сушка начата.', buy: 'Подтвердите покупку после отсчёта.',
       finish: result.paid_cr ? 'Порция куплена за ' + formatExactCredits(result.paid_cr) + ' Cr.' : 'Готово 4 порции.' };
-    notice.value = messages[String(result.pantry_action)];
-    if (result.pantry_action === 'finish' || result.pantry_action === 'eat') emit('changed');
+    if (result.pantry_action === 'deliver' || result.pantry_action === 'serve') {
+      const sum = formatExactCredits(String(result.paid_cr));
+      notice.value = result.pantry_action === 'deliver' ? 'Морковь принята. Получено ' + sum + ' Cr.' : 'Порция съедена. Списано ' + sum + ' Cr.';
+    } else notice.value = messages[String(result.pantry_action)];
+    if (['finish','eat','serve','deliver'].includes(String(result.pantry_action))) emit('changed');
   }
   if (!runner.pending.value) void load();
 }

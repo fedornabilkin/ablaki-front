@@ -60,6 +60,26 @@ details.pantry
           select(v-model.number="keep" aria-label="Минимум порций для себя")
             option(v-for="n in Math.min(3, shelf.count - 1)" :key="n" :value="n") {{ n }}
         n-button(:disabled="disabled || keep >= shelf.count" @click="$emit('act','list',shelf.first.token,keep)") Выставить 1 шт.
+details.community.pantry(v-if="shelf.reserve")
+  summary Общественный запас · {{ shelf.reserve.roots / 2 }} порц.
+  .pantry-body
+    .line
+      span На закупку · {{ cr(shelf.reserve.liquid) }} Cr
+      world-help-hint(label="Как пополняется общественный запас")
+        p Столовая откладывает до 1% новых поступлений за блюда после проверки расходов и свободных денег.
+        p Для сдачи принесите две свежие моркови одного сбора с чеками мини-склада. Цена ограничена стоимостью покупки и ценой каталога. В районе останется минимум по две моркови на жителя.
+        p Стоимость съеденной порции возвращается в запас. Срок хранения считают от сбора урожая.
+      n-button(size="small" :disabled="disabled" @click="$emit('refresh')") Обновить
+    span(v-if="shelf.job") Завершите или отмените заказ в кладовой.
+    template(v-else)
+      template(v-if="shelf.reserve.order && now < shelf.reserve.order.expiresAt")
+        span Морковь · годна до {{ deadline(shelf.reserve.order.expiresAt) }}
+        n-button(:disabled="disabled" @click="$emit('act','deliver',shelf.reserve.order.token)") Сдать 2 шт. · +{{ cr(shelf.reserve.order.price) }} Cr
+      span(v-else-if="!shelf.reserve.roots") {{ shelf.reserve.liquid === '0.0000' ? 'Пока нет средств на закупку.' : 'Сейчас нет доступной закупки.' }}
+      template(v-if="shelf.reserve.meal && now < shelf.reserve.meal.expiresAt")
+        span Порция · годна до {{ deadline(shelf.reserve.meal.expiresAt) }}
+        n-button(:disabled="disabled || !open" @click="$emit('act','serve',shelf.reserve.meal.token)") Поесть · −{{ cr(shelf.reserve.meal.price) }} Cr
+      span(v-else-if="shelf.reserve.meal") Срок истёк. Обновите запас.
 </template>
 <style scoped>
 .pantry { min-width: 0; border-block-start: 1px solid var(--border); font-size: .9rem; }

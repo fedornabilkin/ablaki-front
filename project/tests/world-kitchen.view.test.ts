@@ -26,6 +26,19 @@ beforeEach(() => {
 afterEach(() => { app?.unmount(); app = undefined; vi.useRealTimers(); });
 function mount() { const view = mountView(WorldKitchenPanel, () => ({ nodeId: 12, owner: 1, session: 1, writable: true })); app = view.app; return view; }
 describe('kitchen serving hours', () => {
+  it('confirms a physical pair or a meal with the server terms only', async () => {
+    const order = { token: 'c'.repeat(64), expiresAt: 2000, price: '5.0000' };
+    const meal = { ...order, token: 'a'.repeat(64), price: '4.0100' };
+    mocks.load.mockResolvedValue({ ...state(), pantry: { count: 0, capacity: 36, reserve: { order, meal, roots: 2, liquid: '5.0000' } } });
+    const view = mount(); await flushView();
+    expect(viewText(view.root)).toContain('Общественный запас · 1 порц.');
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+    for (const [action, text, quote] of [['deliver','Сдать 2 шт. · +5 Cr',order],['serve','Поесть · −4.01 Cr',meal]] as const) {
+      mocks.runner.submit.mockResolvedValueOnce({ pantry_action: action, paid_cr: quote.price });
+      findView(view.root, n => n.tag === 'button' && viewText(n) === text)!.props.onClick(); await flushView();
+      expect(mocks.runner.submit).toHaveBeenLastCalledWith('economy/food', { kitchen_node_id: 12, code: 'dry-carrot', action, token: quote.token });
+    }
+  });
   it('keeps backpack food when the counter runs out and removes an expired purchase', async () => {
     mocks.load.mockResolvedValueOnce({ ...state(), stock: { available: 0, own: false, expiresAt: null } });
     const view = mount(); await flushView();

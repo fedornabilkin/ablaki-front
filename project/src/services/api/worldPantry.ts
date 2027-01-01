@@ -1,7 +1,7 @@
-import { investmentAmount } from '@/entities/world/credits';
+import { investmentAmount, creditAmount } from '@/entities/world/credits';
 import { integer, record } from './world';
 
-export type PantryAction = 'dry' | 'buy' | 'finish' | 'cancel' | 'list' | 'withdraw' | 'eat';
+export type PantryAction = 'dry' | 'buy' | 'finish' | 'cancel' | 'list' | 'withdraw' | 'eat' | 'deliver' | 'serve';
 function token(value: unknown, job = false) {
   if (typeof value !== 'string' || !(job ? /^[a-f0-9]{32}$/ : /^[a-f0-9]{64}$/).test(value)) throw new Error('invalid-world-response');
   return value;
@@ -23,13 +23,22 @@ function batch(value: unknown) {
   if (roots !== 10) throw new Error('invalid-world-response');
   return { roots, problem: null, terms: token(row.terms), price: investmentAmount(row.price) };
 }
+function community(value: unknown) {
+  const raw = record(value), roots = integer(raw.roots, 0, 1000000);
+  const meal = raw.meal == null ? null : serving(record(raw.meal));
+  const order = raw.order == null ? null : serving(record(raw.order));
+  const liquid = creditAmount(raw.liquid);
+  if (roots % 2 || (!roots && meal) || (order && liquid === '0.0000')) throw new Error('invalid-world-response');
+  return { roots, liquid, meal, order };
+}
 export function parsePantry(value: unknown) {
   if (value == null) return null;
   const row = record(value), count = integer(row.count, 0, 44), capacity = integer(row.capacity);
   const first = row.first == null ? null : record(row.first);
   if (![36,44].includes(capacity) || !!count !== !!first || !!row.job === !!row.dry ||
     (first && (typeof first.listed !== 'boolean' || typeof first.resell !== 'boolean'))) throw new Error('invalid-world-response');
-  return { count, capacity, space: integer(row.space, 0, Math.max(0, capacity-count)),
+  return { count, capacity, ...(row.reserve == null ? {} : { reserve: community(row.reserve) }),
+    space: integer(row.space, 0, Math.max(0, capacity-count)),
     first: first && { ...serving(first), listed: first.listed === true, resell: first.resell === true },
     offer: row.offer == null ? null : serving(record(row.offer)),
     dry: row.dry == null ? null : batch(row.dry), job: row.job == null ? null : order(row.job) };
