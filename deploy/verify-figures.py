@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-SHA = '148491c6b7705620cc3efc22f9b0c5b94f49558d'
+SHA = '0568932bde2f0571e248c6c972f38f7fc1e4f26f'
 stage = 'start'
 
 
@@ -221,6 +221,9 @@ def main():
 
 if __name__ == '__main__':
     try:
+        from rolling_guest import verify
+        with sync_playwright() as pw:
+            verify(pw)
         main()
     except Exception as exc:
         print('Failed stage:',stage, type(exc).__name__, 'line',__import__('traceback').extract_tb(sys.exc_info()[2])[-1].lineno)
