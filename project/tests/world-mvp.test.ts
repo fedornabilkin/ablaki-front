@@ -203,3 +203,18 @@ describe('food and meal contracts', () => {
     expect(() => parseKitchen({ ...kitchen(), health: { ...health(), foods: [{ ...health().foods[0], repeat_limit: 0 }] } })).toThrow();
   });
 });
+
+describe('private pantry projection', () => {
+  const shelf = { count: 0, capacity: 36, space: 36, first: null, job: null, offer: null,
+    dry: { roots: 10, price: '50.0000', terms: 'a'.repeat(64) } };
+  it('preserves a legacy kitchen and accepts an exact paid basket', () => {
+    expect(parseKitchen(kitchen()).pantry).toBeUndefined();
+    expect(parseKitchen({ ...kitchen(), pantry: shelf }).pantry?.dry?.price).toBe('50.0000');
+  });
+  it('rejects incomplete amounts, simultaneous jobs or extra purchase rights', () => {
+    for (const invalid of [{ space: 37 }, { count: 1 }, { dry: { ...shelf.dry, roots: 9 } },
+      { dry: { ...shelf.dry, price: '0' } }, { job: { intent: 'dry' } }]) {
+      expect(() => parseKitchen({ ...kitchen(), pantry: { ...shelf, ...invalid } })).toThrow();
+    }
+  });
+});

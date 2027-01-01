@@ -1,3 +1,4 @@
+import WorldPantry from '../src/components/pages/world/WorldPantry.vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, ref } from 'vue';
 import { clientView, findView, flushView, mountView, viewText } from './helpers/clientView';
@@ -12,6 +13,7 @@ vi.mock('../src/services/api/worldKitchen', () => ({ loadKitchen: mocks.load }))
 vi.mock('../src/hooks/useSimpleWorldCommand', () => ({ useSimpleWorldCommand: () => mocks.runner }));
 vi.mock('../src/services/api/world', () => ({ worldError: () => 'Ошибка загрузки' }));
 clientView(WorldKitchenPanel, 'components/pages/world/WorldKitchenPanel.vue');
+clientView(WorldPantry, 'components/pages/world/WorldPantry.vue');
 clientView(WorldHelpHint, 'components/pages/world/WorldHelpHint.vue');
 const state = () => ({ nodeId: 12, serverTime: 1000, used: false, current: { code: 'breakfast', name: 'Завтрак', startsAt: 900, endsAt: 1002 }, next: { code: 'lunch', name: 'Обед', startsAt: 2000, endsAt: 2500 },
   health: { hp: 70, maximum: 100, revision: 4, foods: [{ code: 'carrot', name: 'Морковь', quantity: 2, kitchenRestore: 15 }] } });
@@ -74,5 +76,33 @@ describe('kitchen serving hours', () => {
     await vi.advanceTimersByTimeAsync(5000); await flushView(); expect(mocks.load).toHaveBeenCalledTimes(2);
     expect(viewText(view.root)).toContain('Повторить загрузку кухни');
     view.app.unmount(); app = undefined; await vi.advanceTimersByTimeAsync(20000); expect(mocks.load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('private food reserve', () => {
+  const pantry = { count: 0, capacity: 36, space: 36, first: null, job: null, offer: null,
+    dry: { roots: 10, price: '50.0000', terms: 'a'.repeat(64) } };
+  it('uses a date for a long shelf life instead of thousands of hours', async () => {
+    mocks.load.mockResolvedValue({ ...state(), pantry: { ...pantry, offer: {
+      expiresAt: 1000 + 365 * 86400, price: '12.5000', token: 'b'.repeat(64) } } });
+    const view = mount(); await flushView();
+    expect(viewText(view.root)).toContain('до ');
+    expect(viewText(view.root)).not.toContain('8760:');
+  });
+  it('sends only the server offer and waits for explicit confirmation', async () => {
+    mocks.load.mockResolvedValue({ ...state(), pantry });
+    const view = mount(); await flushView();
+    const action = (label: string) => findView(view.root, n => n.tag === 'button' && viewText(n) === label);
+    expect(viewText(view.root)).toContain('Сухой запас');
+    mocks.load.mockResolvedValue({ ...state(), pantry: { ...pantry, dry: null, job: {
+      intent: 'dry', price: '50.0000', token: 'b'.repeat(32), readyAt: 1001 } } });
+    mocks.runner.submit.mockResolvedValue({ pantry_action: 'dry' });
+    action('Начать сушку')!.props.onClick(); await flushView();
+    expect(mocks.runner.submit).toHaveBeenCalledWith('economy/food', { kitchen_node_id: 12, code: 'dry-carrot', action: 'dry', token: 'a'.repeat(64) });
+    expect(viewText(view.root)).toContain('Отменить');
+    await vi.advanceTimersByTimeAsync(1200); await flushView();
+    expect(mocks.runner.submit).toHaveBeenCalledTimes(1);
+    action('Списать 10 и получить 4')!.props.onClick(); await flushView();
+    expect(mocks.runner.submit).toHaveBeenLastCalledWith('economy/food', { kitchen_node_id: 12, code: 'dry-carrot', action: 'finish', token: 'b'.repeat(32) });
   });
 });

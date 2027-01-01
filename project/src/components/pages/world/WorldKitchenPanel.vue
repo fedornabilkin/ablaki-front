@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WorldPantry from './WorldPantry.vue';
+import type { PantryAction } from '@/services/api/worldPantry';
 import WorldTravelNotice from './WorldTravelNotice.vue';
 import WorldSectionHeading from './WorldSectionHeading.vue';
 import WorldPanel from './WorldPanel.vue';
@@ -28,7 +30,23 @@ async function load() {
   catch (cause) { if (current === generation) error.value = worldError(cause); }
   finally { if (current === generation) loading.value = false; }
 }
+async function pantry(action?: PantryAction, token?: string, keep?: number) {
+  if (!props.writable || !state.value || loading.value || runner.busy.value) return;
+  const current = generation;
+  notice.value = '';
+  const result = action ? await runner.submit('economy/food', { code: 'dry-carrot', kitchen_node_id: props.nodeId, action, token, ...(keep ? { keep } : {}) }) : await runner.retry();
+  if (generation !== current) return;
+  if (result) {
+    const messages: Record<string,string> = { list: 'Порция выставлена.', withdraw: 'Порция снята с продажи.', cancel: 'Отменено без списания.',
+      eat: 'Порция съедена.', dry: 'Сушка начата.', buy: 'Подтвердите покупку после отсчёта.',
+      finish: result.paid_cr ? 'Порция куплена за ' + formatExactCredits(result.paid_cr) + ' Cr.' : 'Готово 4 порции.' };
+    notice.value = messages[String(result.pantry_action)];
+    if (result.pantry_action === 'finish' || result.pantry_action === 'eat') emit('changed');
+  }
+  if (!runner.pending.value) void load();
+}
 async function eat(code?: string, buy = false, elixir = false) {
+  if (!code && runner.pending.value?.body?.code === 'dry-carrot') return pantry();
   if (!state.value) return; const current = generation;
   const { current: window, offer, health } = state.value;
   if (buy && (!offer || !window || expired.value)) return;
@@ -84,7 +102,8 @@ world-panel.kitchen-panel(:aria-label="counter ? 'Меню столовой' : '
           template(#icon)
             font-awesome-icon(icon="utensils" aria-hidden="true")
           | Поесть
-    n-button(v-if="runner.pending.value" :disabled="runner.busy.value" @click="eat()") Проверить результат
+    world-pantry(v-if="state.pantry" :shelf="state.pantry" :now="now" :server-time="state.serverTime" :open="!!open" :disabled="!writable || loading || runner.busy.value || !!runner.pending.value" @act="pantry" @refresh="load")
+    n-button(v-if="runner.pending.value"  :disabled="runner.busy.value" @click="eat()") Проверить результат
     p(v-if="notice" role="status") {{ notice }}
 </template>
 <style scoped>

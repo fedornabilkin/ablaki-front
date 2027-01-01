@@ -141,6 +141,17 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   }
   if (path === 'economy/food') {
     checkWorkReceipt(row, positive(input.kitchen_node_id) ? input.kitchen_node_id : undefined);
+    if (input.code === 'dry-carrot') {
+      requireChange(typeof row.operation_id === 'string' && row.token === input.token && row.pantry_action === input.action
+        && positive(input.kitchen_node_id) && Array.isArray(row.changed_node_ids));
+      if (input.action === 'finish') {
+        requireChange(row.intent === 'dry' ? row.quantity === 4 && investmentAmount(row.cost_cr) && Array.isArray(row.changed_storage_ids)
+          : row.intent === 'buy' && row.quantity === 1 && investmentAmount(row.paid_cr));
+      } else if (input.action === 'eat') requireChange(row.consumed_quantity === 1);
+      else if (input.action === 'buy' || input.action === 'dry') requireChange(row.intent === input.action && investmentAmount(row.price));
+      else requireChange(['cancel','list','withdraw'].includes(String(input.action)));
+      return;
+    }
     const health = fields(row.health);
     requireChange(row.consumed_quantity === 1 && typeof input.health_revision === 'number'
       && health.revision === input.health_revision + 1);
