@@ -20,7 +20,13 @@ export function beginWorldPayment(path: string) {
     if (path.endsWith('/heartbeat')) {
       const work = receipt.work as { ended_at?: number } | undefined;
       const build = receipt.build as { status?: string } | undefined;
-      if (!work?.ended_at && !receipt.paid_cr && build?.status !== 'completed') return;
+      // Delivery closes a hired source batch with an idle state, without a paid_cr delta.
+      // Re-read both balances even for a replay. Never infer a payout from the quoted rate.
+      const employment = receipt.employment as { owner?: boolean } | null;
+      const endedBatch = path.endsWith('/mining/heartbeat') && employment?.owner === false
+        && receipt.working === false && receipt.status === 'idle'
+        && receipt.pending_quantity === 0 && receipt.work_id === null;
+      if (!endedBatch && !work?.ended_at && !receipt.paid_cr && build?.status !== 'completed') return;
     }
     session({
       personal: !/\/(budget-grant|budget-collect|collect|pay|starter-reserve)$/.test(path),
