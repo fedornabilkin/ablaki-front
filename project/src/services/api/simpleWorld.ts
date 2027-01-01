@@ -67,6 +67,11 @@ export async function object(id: number) {
   if (result.id !== id) throw new Error('invalid-world-response');
   return result;
 }
+export async function estateBuild(nodeId: number, projectId: number) {
+  const item = build(record((await readApi(url('builds/' + number(projectId)))).data).build);
+  if (!item.staged || item.id !== projectId || item.node_id !== nodeId) throw new Error('invalid-world-response');
+  return { items: [item] };
+}
 export async function builds(params: Record<string, unknown>) {
   const result = page((await readApi(url('builds'), { params: { envelope: 1, ...params } })).data, build);
   if (params.node_id != null && result.items.some(item => item.node_id !== number(params.node_id))) throw new Error('invalid-world-response');

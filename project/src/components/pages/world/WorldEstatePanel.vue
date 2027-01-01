@@ -95,7 +95,7 @@ section.estate(aria-label="Развитие стоянки")
         p(v-if="data.paused") Работы приостановлены
         template(v-else-if="data.working")
           p Этап {{ data.count }} · осталось {{ Math.ceil((data.end - data.seconds) / 60) }} мин работы
-          world-build-panel(v-if="writable" :key="data.build" embedded :show-result="false" :node-id="data.house" :revision="revision" :session="session" :owner="owner" @changed="refresh()")
+          world-build-panel(v-if="writable" :key="data.build" :project-id="data.build" embedded :show-result="false" :node-id="data.house" :revision="revision" :session="session" :owner="owner" @changed="refresh()")
         template(v-else-if="next && data.active")
           p Этап {{ next.number }} · {{ showCost(next) }}
           small В бюджете {{ cr(data.budget) }} Cr

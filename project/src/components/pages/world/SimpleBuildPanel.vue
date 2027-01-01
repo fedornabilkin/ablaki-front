@@ -18,7 +18,7 @@ import * as api from '@/services/api/simpleWorld';
 import { worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { usePageVisibility } from '@/hooks/usePageVisibility';
-const props = withDefaults(defineProps<{ node: api.SimpleNode; owner: number; session: number; templateId?: number; embedded?: boolean; active?: boolean; showResult?: boolean }>(), { active: true, showResult: true });
+const props = withDefaults(defineProps<{ node: api.SimpleNode; owner: number; session: number; projectId?: number; templateId?: number; embedded?: boolean; active?: boolean; showResult?: boolean }>(), { active: true, showResult: true });
 const emit = defineEmits<{ changed: [] }>();
 const router = useRouter(), project = ref<api.Build | null>(null);
 const error = ref(''), working = ref(false), otherWork = ref<number | null>(null);
@@ -86,10 +86,13 @@ const animation = setInterval(() => {
 }, 100);
 const sync = setInterval(() => { if (foreground.value && !working.value && !busy.value && !uncertain.value && !polling.value && project.value?.status === 'building' && project.value.live_work?.length) void refresh(); }, 10_000);
 function halt() { working.value = false; if (timer) clearInterval(timer); timer = undefined; }
+function loadProjects() {
+  return props.projectId ? api.estateBuild(props.node.id, props.projectId) : api.builds({ node_id: props.node.id });
+}
 async function load(afterReplay = false) {
   const token = ++epoch; halt(); loading.value = true; error.value = ''; if (project.value?.node_id !== props.node.id) project.value = null;
   try {
-    const [active, projects] = await Promise.all([api.activeBuild(), api.builds({ node_id: props.node.id })]);
+    const [active, projects] = await Promise.all([api.activeBuild(), loadProjects()]);
     if (disposed || token !== epoch) return;
     if (projects.items[0]) accept(projects.items[0]); else project.value = null;
     otherWork.value = active && active.id !== project.value?.id ? active.node_id : null;
@@ -101,9 +104,9 @@ async function load(afterReplay = false) {
 async function refresh() {
   const token = epoch; polling.value = true;
   try {
-    const projects = await api.builds({ node_id: props.node.id });
+    const projects = await loadProjects();
     if (disposed || token !== epoch) return;
-    if (projects.items[0]) { accept(projects.items[0]); if (project.value?.status !== 'building') { halt(); emit('changed'); } }
+    if (projects.items[0]) { accept(projects.items[0]); if (project.value?.status !== 'building' || (props.projectId && !projects.items[0].stage_ready)) { halt(); emit('changed'); } }
   } catch (cause) { if (!disposed && token === epoch) error.value = worldError(cause); }
   finally { polling.value = false; }
 }
