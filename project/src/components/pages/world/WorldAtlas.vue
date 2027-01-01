@@ -108,7 +108,8 @@ const selected = computed(() => localMark.value?.object);
 const selection = computed(() => localMark.value?.points ?? []);
 const focus = computed(() => selected.value ?? (!selection.value.length && !gap.value ? node.value : undefined));
 const build = computed(() => focus.value && buildingStage(focus.value));
-const owner = computed(() => spectator ? 0 : Number(auth.getters?.['auth/user']?.id ?? 0));
+const observing = computed(() => spectator || !!node.value?.publicMap);
+const owner = computed(() => observing.value ? 0 : Number(auth.getters?.['auth/user']?.id ?? 0));
 // Plots, rooms and storage can have their own construction project too.
 // A closed door while building is not permission to enter the finished object.
 function pendingBuild(n?: WorldNode) {
@@ -327,10 +328,32 @@ function preview(enabled: boolean) {
   previewing.value = enabled;
   if (enabled) scrollMapIntoView();
 }
-// Keep one subscription per entry, independent of pan, zoom and neighbour prefetch.
+// Reuse the existing presence channel. Browsing, preloading and selecting never move anyone.
 const anchor = ref<number | null>(null);
-const presence = useWorldPresence(computed(() => owner.value ? anchor.value : null),
-  computed(() => auth.state.auth.revision), { readOnly: true });
+const walkTarget = computed(() => {
+  if (!owner.value || !cell.value || gap.value || subdivision.value || !screen.value?.capabilities?.world_write) return;
+  const target = isCentre.value ? pickedTile.value?.node : selected.value;
+  if (target && !target.publicMap && target.status === 'active' && accessible(target)) return target;
+});
+const presence = useWorldPresence(computed(() => owner.value ? walkTarget.value?.id ?? anchor.value : null),
+  computed(() => auth.state.auth.revision), { explicitOnly: true });
+const walk = computed(() => {
+  const n = walkTarget.value, dest = presence.destination?.value, current = presence.current?.value;
+  if (!n || !current || !dest || dest.node_id !== n.id || !presence.enabled.value) return;
+  const via = dest.blocked && dest.via;
+  const goal = via ? via.node_id : n.id;
+  if (current.node_id === goal || current.journey?.target_node_id === goal) return;
+  const reason = dest.blocked && !via ? 'Нет прохода. Проверьте вход и исследование клеток по пути.' : '';
+  const action = via ? 'Идти до площадки «' + via.name + '»' : 'Идти к объекту «' + n.label + '»';
+  const route = via || dest;
+  const hint = via ? action : 'Подойти без задания';
+  const time = current.journey ? '' : ' · ' + route.distance_m.toLocaleString('ru-RU') + ' м · ' + route.duration_seconds + ' с';
+  return { reason, label: reason || action + time, hint: hint + time };
+});
+function startWalk() {
+  if (!walk.value || walk.value.reason || loading.value || locked.value || presence.busy.value) return;
+  void presence.go();
+}
 const location = computed(() => presence.enabled.value ? presence.current.value : null);
 const visibleLocation = computed(() => location.value?.map_path?.length === 0 && !location.value.journey ? null : location.value);
 const pinLocation = computed(() => visibleLocation.value ?? presence.pendingPin?.value);
@@ -625,7 +648,7 @@ function positionDock() {
   el.toggleAttribute('data-zoom-left', pos.visible && pos.zoomLeft);
   el.style.transform = 'translate3d(' + Math.round(pos.x) + 'px,' + Math.round(pos.y) + 'px,0)';
 }
-watch([board, dock, () => selection.value[0], () => controls.value.length, dockLabel, marketNode, () => workTarget.value?.type], positionDock, { flush: 'post' });
+watch([board, dock, () => selection.value[0], () => controls.value.length, dockLabel, marketNode, walk, () => workTarget.value?.type], positionDock, { flush: 'post' });
 function rememberCamera() {
   positionDock();
   clearTimeout(pendingAddress);
@@ -919,10 +942,10 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
       section.canvas(aria-label="Карта" @pointerdown.capture="cancelEdge" @wheel.capture="cancelEdge" @keydown.capture="cancelEdge")
         header.toolbar
           .facts
-            span.occupants(v-if="spectator && !gap" :aria-label="players(count)")
+            span.occupants(v-if="observing && !gap" :aria-label="players(count)")
               font-awesome-icon(icon="users" aria-hidden="true")
               | {{ count }}
-            button.occupants(v-if="!spectator" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
+            button.occupants(v-if="!observing" type="button" aria-haspopup="dialog" :aria-label="players(count)" title="Персонажи в объекте и его ветке" :disabled="gap || !owner" @click="people = true")
               font-awesome-icon(icon="users" aria-hidden="true")
               | {{ count }}
             template(v-if="!gap && owner")
@@ -959,7 +982,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             button(:aria-expanded="panel === 'places'" :aria-label="campsite(node) ? 'Постройки' : 'Объекты'" @click="togglePanel('places')")
               font-awesome-icon(icon="house" aria-hidden="true")
               | {{ campsite(node) ? 'Постройки' : 'Объекты' }}
-            button(v-if="!spectator" :aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
+            button(v-if="!observing" :aria-expanded="panel === 'items'" aria-label="Предметы" @click="togglePanel('items')")
               font-awesome-icon(icon="cube" aria-hidden="true")
               | Предметы
           template(v-if="panel === 'places'")
@@ -985,6 +1008,9 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             @pointerdown="board?.toolStart($event)" @pointerup="board?.toolEnd($event)" @pointercancel="board?.toolEnd($event)"
             @lostpointercapture="board?.toolEnd($event)" @click.capture="board?.toolClick($event)")
             .dock-actions
+              button.walk-to(v-if="walk" type="button" :title="walk.label" :aria-label="walk.label"
+                :disabled="loading || locked || presence.busy.value || !!walk.reason" @click="startWalk")
+                font-awesome-icon(:icon="presence.busy.value ? 'spinner' : 'person-walking'" :spin="presence.busy.value" aria-hidden="true")
               button(v-if="workTarget" type="button" :title="workTarget.label" :aria-label="workTarget.label" :aria-expanded="workTarget.type === 'garden' ? undefined : workOpen" :disabled="loading || (locked && !verifyTool)" @click="toggleWork")
                 font-awesome-icon(:icon="workTarget.icon" aria-hidden="true")
               button(v-if="marketNode" type="button" :title="tradeLabel" :aria-label="tradeLabel" aria-haspopup="dialog"
@@ -1046,7 +1072,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           h2 {{ searching ? 'Загружаем участок…' : 'Нет открытого объекта' }}
           p Двигайте карту дальше или отдалите её, чтобы увидеть окрестности.
           button(@click="load()") Вернуться к исходному объекту
-        section.card(v-else-if="spectator" aria-live="polite")
+        section.card(v-else-if="observing || selected?.publicMap" aria-live="polite")
           .kicker
             font-awesome-icon(:icon="selected ? sceneIcon(selected, objectKind(selected)) : 'map'")
             | {{ selected ? 'Выбрано на карте' : 'Обзор' }}
@@ -1055,7 +1081,7 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           market-stand(v-if="stall" :node-id="node.id" :stall="stall" :owner="0" :session="session" :revision="marketRevision")
           public-ground(v-if="!selected && !stall && node.id > 0 && !subdivision" :key="node.id" :node="node.id")
           p(v-if="selected?.details.exterior") {{ canOpen ? 'Внешний вид стоянки' : 'Без доступа внутрь' }}
-          p(v-else-if="selected") {{ kind(selected) }} · Внутри {{ selected.presence_count }}
+          p(v-else-if="selected") {{ kind(selected) }}{{ selected.presence_count != null ? " · Внутри " + selected.presence_count : "" }}
           p(v-else) Объектов на карте · {{ map.items.length }}
           p(v-if="(selected ?? node).details.working") Идёт работа на стройке
           p(v-else-if="(selected ?? node).status === 'constructing'") Строится
@@ -1083,6 +1109,10 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
           p(v-else-if="ring === 1") Двор · место для декора
           p(v-else-if="ring === 2") Внешний край участка
           p.land-info(v-if="resource && !civicSelected") {{ cell ? 'Местность' : 'Преобладает' }} · {{ resource }}
+          p(v-if="walkTarget && (presence.error?.value || walk?.reason)" role="status") {{ presence.error?.value || walk?.reason }}
+          small.walk-hint(v-else-if="walk")
+            font-awesome-icon(icon="person-walking" aria-hidden="true")
+            |  {{ walk.hint }}
           p(v-if="notice" role="status") {{ notice }}
           p(v-if="command.error.value" role="alert") {{ command.error.value }}
           button(v-if="command.pending.value && !command.busy.value && writable && (command.pending.value.path.startsWith('/nodes/' + node.id + '/map-') || command.pending.value.path === '/storage/transfer' || command.pending.value.path.startsWith('/professions/') || command.pending.value.path === '/nodes/' + node.id + '/garden-expand')" @click="storage.ownPending.value ? storage.transfer() : command.retry()") Проверить предыдущую операцию
@@ -1171,7 +1201,7 @@ button:hover, button[aria-expanded=true], button[aria-pressed=true], summary:hov
 .canvas, .viewport, aside { position: relative; }
 .dock { position: absolute; left: 0; top: 0; z-index: 2; display: flex; flex-direction: column; max-width: calc(100% - 8px); background: #080909f5; border-radius: 10px; visibility: hidden; box-shadow: 0 2px 7px #0006; }
 .dock[data-side="below"] { flex-direction: column-reverse; }
-.dock-actions { display: flex; padding: 3px; gap: 3px; }
+.dock-actions { display: flex; flex-wrap: wrap; padding: 3px; gap: 3px; }
 .dock:has(.dock-caption) { min-width: 7.5rem; box-shadow: inset 0 0 0 1px var(--primary), 0 2px 7px #0006; }
 .dock-caption { display: flex; justify-content: center; align-items: center; gap: 4px; position: relative; min-height: 24px; padding: 3px 7px; color: white; font: 600 12px/1.2 Inter, system-ui, sans-serif; }
 .dock-caption span { max-width: 9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

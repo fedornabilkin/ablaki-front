@@ -15,6 +15,31 @@ beforeEach(() => { vi.resetAllMocks(); vi.useFakeTimers(); vi.stubGlobal('docume
 afterEach(() => { scopes.splice(0).forEach(s => s.stop()); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('character presence lifecycle', () => {
+  it('only departs on an explicit Atlas tap and never repeats it on a double tap or arrival', async () => {
+    const preview = { ...state(11, 8), destination: { node_id: 83, duration_seconds: 7 } };
+    calls.load.mockResolvedValueOnce(preview).mockResolvedValue({ ...state(83, 9), destination: { node_id: 83 } });
+    calls.visit.mockResolvedValue({ node_id: 83, revision: 9 });
+    const { result } = setup({ explicitOnly: true });
+    await flush();
+    expect(calls.visit).not.toHaveBeenCalled();
+    await Promise.all([result.go(), result.go()]);
+    await result.go();
+    expect(calls.visit).toHaveBeenCalledExactlyOnceWith(83, 8, false, expect.any(AbortSignal));
+  });
+
+  it('never submits a stale destination, a blocked exit or a legacy preview from the Atlas', async () => {
+    calls.load.mockResolvedValueOnce({ ...state(11), destination: { node_id: 82 } })
+      .mockResolvedValueOnce({ ...state(11), destination: { node_id: 84, blocked: 'WALK_UNEXPLORED' } })
+      .mockResolvedValueOnce(state(11));
+    const { node, result } = setup({ explicitOnly: true });
+    for (const id of [83,84,85]) {
+      node.value = id;
+      await flush();
+      await result.go();
+    }
+    expect(calls.visit).not.toHaveBeenCalled();
+  });
+
   it('reads fixed-point server coordinates and speed in display metres', async () => {
     const { parsePresence } = await vi.importActual<typeof import('../src/services/api/worldPresence')>('../src/services/api/worldPresence');
     const from = { world_id: 7, x_mm: -3000, y_mm: 1000 }, to = { world_id: 7, x_mm: 5000, y_mm: 1000 };

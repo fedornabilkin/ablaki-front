@@ -6,7 +6,7 @@ import { subscribeSocket } from '@/services/worldSocket';
 
 type WorkBlockHandler = (resume: () => Promise<void>) => Promise<boolean>;
 
-export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { readOnly?: boolean; enter?: boolean; onWorkBlocked?: WorkBlockHandler } = {}) {
+export function useWorldPresence(node: Ref<number | null>, session: Ref<number>, options: { readOnly?: boolean; explicitOnly?: boolean; enter?: boolean; onWorkBlocked?: WorkBlockHandler } = {}) {
   const enabled = ref(false), groundEnabled = ref(false), counts = ref<Record<number, number>>({}), current = ref<CharacterLocation | null>(null);
   const destination = ref<Destination | null>(null), serverTime = ref<number>(), busy = ref(false);
   const commandError = ref(''), readError = ref('');
@@ -20,7 +20,7 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
   watch([node, session], ([id, revision], previous) => {
     const token = ++generation; controller?.abort(); clearTimeout(timer); clearTimeout(arrival); unsubscribe();
     controller = new AbortController(); const signal = controller.signal;
-    pendingPin.value = options.readOnly && id && previous?.[1] === revision
+    pendingPin.value = (options.readOnly || options.explicitOnly) && id && previous?.[1] === revision
       ? (enabled.value ? current.value : pendingPin.value) : null;
     if (!pendingPin.value) serverTime.value = undefined;
     counts.value = {}; current.value = null; enabled.value = false; groundEnabled.value = false; destination.value = null; busy.value = false; commandError.value = ''; readError.value = '';
@@ -50,7 +50,8 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
     depart = async () => {
       if (options.readOnly || busy.value || !enabled.value || !current.value || !destination.value) return;
       const target = destination.value.blocked ? destination.value.via?.node_id : id;
-      if (!target) return;
+      if (!target || (options.explicitOnly && (destination.value.node_id !== node.value || node.value !== id ||
+        current.value.node_id === target || current.value.journey?.target_node_id === target))) return;
       busy.value = true; commandError.value = '';
       sequence++;
       try {
@@ -84,7 +85,7 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
         const legacyEntry = entering && !state.destination;
         entering = false;
         // The atlas follows presence while browsing. Even a heartbeat is a write.
-        if (!options.readOnly && state.enabled && (legacyEntry || state.current.node_id === id || state.current.journey?.target_node_id === id)) {
+        if (!options.readOnly && !options.explicitOnly && state.enabled && (legacyEntry || state.current.node_id === id || state.current.journey?.target_node_id === id)) {
           await visitNode(id!, state.current.revision, !legacyEntry, signal);
           if (token !== generation || request !== sequence) return;
           const fresh = await loadPresence(id!, signal);
@@ -98,7 +99,7 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
           }, revoked => {
             live = false;
             if (revoked && token === generation) {
-              if (options.readOnly) ++sequence; // Ignore in-flight HTTP from before revocation.
+              if (options.readOnly || options.explicitOnly) ++sequence; // Ignore in-flight HTTP from before revocation.
               revoke();
             }
           });
@@ -106,7 +107,7 @@ export function useWorldPresence(node: Ref<number | null>, session: Ref<number>,
       } catch (cause) {
         if (token === generation && request === sequence && !signal.aborted) {
           pendingPin.value = null;
-          if (options.readOnly && isAxiosError(cause) && [401, 403, 404].includes(cause.response?.status ?? 0)) revoke();
+          if ((options.readOnly || options.explicitOnly) && isAxiosError(cause) && [401, 403, 404].includes(cause.response?.status ?? 0)) revoke();
           readError.value = worldError(cause);
         }
       }

@@ -121,11 +121,11 @@ const conditions: Record<string, [string, string]> = {
   damaged: ['wrench', 'Повреждён'], destroyed: ['times-circle', 'Разрушен'],
 };
 
-export function markerDetails(node: WorldNode, parent: WorldNode, presence: Record<number, number> | undefined, here: boolean) {
+export function markerDetails(node: WorldNode, parent: WorldNode, presence: Record<number, number> | undefined, here: boolean, overview = false) {
   // A live zero supersedes a positive count from the initial map.
   const count = presence?.[node.id] ?? node.presence_count;
   const home = parent.type === 'SETTLEMENT' && node.type === 'PLOT' && node.owned_by_me;
-  const locked = lockedBed(node);
+  const locked = !overview && lockedBed(node);
   const signs: [string, string][] = [];
   if (home) signs.push(['flag', 'Ваша стоянка']);
   if (node.details.is_lodging) signs.push(['bed', 'Ваш ночлег']);
