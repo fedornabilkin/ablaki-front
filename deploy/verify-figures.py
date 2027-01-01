@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-SHA = '430d6c9823da9552c8c1408c78b391346701e54b'
+SHA = '48df61752be829427f2154eab5def55caf5d246c'
 stage = 'start'
 
 
@@ -41,6 +41,50 @@ def yard(http):
                     assert page['path'][-2]['id'] == n['id']
                     return item['id'], n['id']
     raise AssertionError('public campsite unavailable')
+
+
+def check_pan(page, width, focus):
+    # Only aggregate counts leave the browser. Compare SVG origins, not animated feet.
+    def sample():
+        return page.evaluate("""id => {
+            const xy = el => { const p=el.getScreenCTM(); return [p.e,p.f]; };
+            const map = document.querySelector('.pan-map').getBoundingClientRect();
+            return {centre: xy(document.querySelector('g.centre[data-source-id="'+id+'"]')),
+              walkers: [...document.querySelectorAll('g.walker:not(.walking)')].map(xy),
+              box: [map.left,map.top,map.width,map.height]};
+        }""",focus)
+    initial = sample()
+    left, top, w, h = initial['box']
+    x, y = left + w*.72, top + h*.66
+    cdp = page.context.new_cdp_session(page) if width < 600 else None
+    if cdp:
+        cdp.send('Input.dispatchTouchEvent',dict(type='touchStart',touchPoints=[dict(x=x,y=y)]))
+    else:
+        page.mouse.move(x,y)
+        page.mouse.down()
+    checks = 0
+    for i in range(1,11):
+        a,b = x-w*.37*i/10,y-w*.19*i/10
+        if cdp:
+            cdp.send('Input.dispatchTouchEvent',dict(type='touchMove',touchPoints=[dict(x=a,y=b)]))
+        else:
+            page.mouse.move(a,b)
+        page.wait_for_timeout(65)
+        if i not in (4,8,10):
+            continue
+        live=sample()
+        dx,dy = (u-v for u,v in zip(live['centre'],initial['centre']))
+        assert dx < -5
+        for u,v in initial['walkers']:
+            if left+10 < u+dx < left+w-10 and top+10 < v+dy < top+h-10:
+                assert any(math.hypot(px-u-dx,py-v-dy)<2 for px,py in live['walkers'])
+                checks += 1
+    if cdp:
+        cdp.send('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
+        cdp.detach()
+    else:
+        page.mouse.up()
+    print('Passed pan',width,'stationary samples',checks)
 
 
 def run(browser, width, focus, camp, *, check_focus=False):
@@ -111,7 +155,10 @@ def run(browser, width, focus, camp, *, check_focus=False):
         here = sum(1 for row in data['figures'] if 'legs' not in row and row['at'][0] == focus)
         print('focused yard', 'stationary',here,'drawn', page.locator('.walker').count())
         assert page.locator('.walker').count() >= here
-    if width == 320:
+        if here:
+            check_pan(page,width,focus)
+            assert not errors and not page.locator('.walk-to').count()
+    if width == 320 and not check_focus:
         level = page.locator('#atlas .viewport .level')
         old = int(level.text_content().strip().split()[-1])
         start = page.evaluate('performance.now()')
@@ -149,6 +196,9 @@ def main():
         view = read(http, '?view=figures&id='+str(camp))
         yards = sorted(set(row['at'][0] for row in view['figures'] if 'legs' not in row))
         print('occupied yards', len(yards))
+        for yard_id in yards[:1]:
+            for width in (320,390):
+                run(browser,width,yard_id,camp,check_focus=True)
         for yard_id in yards[:3]:
             run(browser,1280,yard_id,camp,check_focus=True)
         browser.close()
