@@ -43,7 +43,7 @@ def yard(http):
     raise AssertionError('public campsite unavailable')
 
 
-def run(browser, width, focus, camp):
+def run(browser, width, focus, camp, *, check_focus=False):
     page = browser.new_page(viewport={'width':width, 'height':840}, is_mobile=width < 600,
                             has_touch=width < 600, service_workers='block')
     errors, frames, subs, signals = [], [], [], []
@@ -107,6 +107,10 @@ def run(browser, width, focus, camp):
     assert parse_qs(urlsplit(page.url).query).get('utm_source') == ['qa_figures']
     assert page.locator('g.walkers').count() <= 1
     assert not page.locator('.walk-to').count()
+    if check_focus:
+        here = sum(1 for row in data['figures'] if 'legs' not in row and row['at'][0] == focus)
+        print('focused yard', 'stationary',here,'drawn', page.locator('.walker').count())
+        assert page.locator('.walker').count() >= here
     if width == 320:
         page.locator('.trail button').last.click()
         page.wait_for_function("id=>new URL(location.href).searchParams.get('atlas')===id", arg=str(camp))
@@ -135,6 +139,12 @@ def main():
         for width in (390,320,1280):
             mark('Check guest UI '+str(width))
             run(browser,width,focus,camp)
+        mark('Focus each occupied yard without exposing addresses')
+        view = read(http, '?view=figures&id='+str(camp))
+        yards = sorted(set(row['at'][0] for row in view['figures'] if 'legs' not in row))
+        print('occupied yards', len(yards))
+        for yard_id in yards[:3]:
+            run(browser,1280,yard_id,camp,check_focus=True)
         browser.close()
         mark('Passed read-only guest check on test')
 
