@@ -137,6 +137,7 @@ world-panel.mining-panel(inset aria-label="Получение ресурсов")
     world-help-hint(label="Как учитывается добыча")
       p Работа учитывается при открытой странице и связи с сервером; после обрыва — не более 60 секунд. Выдачу ресурсов подтверждает сервер.
       p(v-if="selected?.cooldown_seconds") Восстановление источника после получения: {{ formatDuration(selected.cooldown_seconds) }}.
+      p(v-if="selected?.tools?.length === 0 && state?.employment && !state.employment.owner") Можно начать с нулевым балансом. Оплата поступит, когда партия попадёт на склад. Место и деньги проверяются при старте.
       p(v-if="selected?.tool_names?.length") Нужен исправный инструмент: {{ selected.tool_names.join(', ') }}.
       p(v-if="selected?.drilling") Работает буровая: выход ресурсов ×{{ selected.drilling.output_multiplier }}, оплата партии ×{{ selected.drilling.reward_multiplier }}. Кирка не нужна. Условия уже начатой партии сохраняются; буровая должна оставаться исправной для её завершения.
       p(v-if="selected?.experience") Опыт за партию: +{{ selected.experience }}.
@@ -164,7 +165,9 @@ world-panel.mining-panel(inset aria-label="Получение ресурсов")
     p(v-if="(state.employment.reward_multiplier ?? 1) > 1") Оплата партии: #[world-credits(:value="state.employment.reward_cr")].
     p.mining-unavailable(v-if="!normalizedHireReward" role="status") Укажите оплату больше нуля, не более четырёх знаков после запятой.
     n-button(:theme-overrides="worldActionButtonTheme" :loading="runner.busy.value && pendingSettings" :disabled="employmentBlocked" @click="saveEmployment(pendingSettings)") {{ pendingSettings ? 'Повторить сохранение' : 'Сохранить условия' }}
-  p.mining-wage(v-if="state?.employment && !state.employment.owner") Оплата партии: #[world-credits(:value="state.employment.accepted_reward_cr ?? state.employment.reward_cr")].
+  p.mining-wage(v-if="state?.employment && !state.employment.owner")
+    span(v-if="selected?.tools?.length === 0") Без инструмента ·
+    |  За партию #[world-credits(:value="state.employment.accepted_reward_cr ?? state.employment.reward_cr")]
   template(v-if="state")
     p(v-if="!state.ready") Постройте буровую установку внутри шахты, чтобы начать добычу.
     template(v-else)

@@ -37,6 +37,16 @@ describe('source batch destination', () => {
       { ...base, code: 'gather-coal', tools: ['world-stone-pickaxe'], tool_names: ['Каменная кирка'], unavailable_reason: null },
     ] };
   };
+  it('shows when a paid batch needs no tool and leaves acceptance to the worker', async () => {
+    const water = { ...state().actions[0], code: 'gather-water', tools: [], tool_names: [],
+      output: [{ code: 'classic-water', name: 'Вода', quantity: 4 }] };
+    mocks.load.mockResolvedValue({ ...state(), actions: [water], employment: { owner: false, enabled: true, reward_cr: '2.0000' } });
+    const view = mountView(WorldMiningPanel, () => ({ nodeId: 4, owner: 1, session: 1, writable: true }));
+    app = view.app; await flushView();
+    expect(viewText(view.root)).toContain('Без инструмента');
+    expect(viewText(view.root)).toContain('Вода × 4');
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
   it('opens on an available batch with a stone pickaxe and submits that exact action', async () => {
     mocks.load.mockResolvedValue(mine());
     const view = mountView(WorldMiningPanel, () => ({ nodeId: 4, owner: 1, session: 1, writable: true }));
