@@ -147,6 +147,9 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
       if (input.action === 'finish') {
         requireChange(row.intent === 'dry' ? row.quantity === 4 && investmentAmount(row.cost_cr) && Array.isArray(row.changed_storage_ids)
           : row.intent === 'buy' && row.quantity === 1 && investmentAmount(row.paid_cr));
+      } else if (input.action === 'carry') {
+        requireChange(Array.isArray(row.changed_storage_ids) && row.changed_storage_ids.length === 1
+          && positive(row.changed_storage_ids[0]) && row.paid_cr == null && row.quantity == null);
       } else if (input.action === 'deliver' || input.action === 'serve') {
         requireChange(!!investmentAmount(row.paid_cr) && (input.action === 'deliver'
           ? row.quantity === 2 && Array.isArray(row.changed_storage_ids) && row.changed_storage_ids.length === 1 && positive(row.changed_storage_ids[0])

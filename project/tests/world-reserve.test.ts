@@ -16,3 +16,21 @@ describe('district reserve', () => {
     expect(() => parse(2,'5.0000',{ ...meal, token: 'no' })).toThrow();
   });
 });
+
+describe('paid kitchen cargo', () => {
+  const dry = { roots: 10, terms: 'b'.repeat(64), price: '25.0000' };
+  const offer = { ...meal, price: dry.price, state: 'offer', seconds: 30 };
+  it('allows a previous response but binds a route offer to the current price', () => {
+    expect(parsePantry({ ...empty, dry })?.cargo).toBeUndefined();
+    expect(parsePantry({ ...empty, dry, cargo: offer })?.cargo?.state).toBe('offer');
+    expect(() => parsePantry({ ...empty, dry, cargo: { ...offer, price: '24.0000' } })).toThrow();
+  });
+  it('rejects mixed phases, a copied quote in place of a ticket or a stale ETA', () => {
+    const walking = { state: 'walking', token: 'e'.repeat(32), arrives_at: 1300, expires_at: 1400 };
+    const current = { ...empty, dry: { roots: 10, problem: 'IN_TRANSIT' } };
+    expect(parsePantry({ ...current, cargo: walking })?.cargo?.state).toBe('walking');
+    expect(() => parsePantry({ ...empty, dry, cargo: walking })).toThrow();
+    expect(() => parsePantry({ ...current, cargo: { ...walking, token: offer.token } })).toThrow();
+    expect(() => parsePantry({ ...current, cargo: { ...walking, expires_at: 1300 } })).toThrow();
+  });
+});

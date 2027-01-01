@@ -13,6 +13,11 @@ function deadline(until: number) {
   return new Date(until * 1000).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 }
 const reasons: Record<string,string> = {
+  CARGO_CHANGED: 'Условия изменились. Снимите резерв и проверьте партию.',
+  CARGO_BUSY: 'Сначала завершите путь или работу.',
+  IN_TRANSIT: 'Морковь в пути.',
+  NO_ROUTE: 'Нет прямого пути. Подойдите к столовой через стоянку.',
+  TOO_LATE: 'Морковь испортится до конца сушки.',
   SOURCE_SHORT: 'Нужна свежая морковь с чеками мини-склада в рюкзаке.',
   FRESH_RESERVE: 'Свежий урожай нужен жителям района.',
   MARKET_CLOSED: 'Рынок закрыт.', DISTANT_SOURCE: 'Нужен местный урожай.',
@@ -30,6 +35,7 @@ details.pantry
       strong Сушка · 10 → 4
       world-help-hint(label="Как работает кладовая")
         p Принесите 10 оплаченных свежих морковок в столовую. На сушку уходит 3 игровые минуты, на местную покупку — 2. Оставайтесь здесь до подтверждения.
+        p В пути стопки с грузом остаются в рюкзаке. Их нельзя тратить до начала сушки или снятия резерва. Смена маршрута освобождает груз. Срок хранения не меняется.
         p Сушка не списывает деньги повторно. Лимит — треть заработка. Четыре порции хранятся здесь до 365 игровых суток. Первыми расходуются те, у которых раньше истекает срок.
         p Продажа добровольная, по себестоимости. Покупка не продлевает срок хранения. Питание доступно в часы работы кухни.
       n-button(size="small" :disabled="disabled" @click="$emit('refresh')") Обновить
@@ -40,11 +46,23 @@ details.pantry
         n-button(v-else type="primary" :disabled="disabled" @click="$emit('act','finish',shelf.job.token)") {{ shelf.job.intent === 'dry' ? 'Списать 10 и получить 4' : 'Оплатить ' + cr(shelf.job.price) + ' Cr' }}
         n-button(:disabled="disabled" @click="$emit('act','cancel',shelf.job.token)") Отменить
     template(v-else-if="shelf.dry")
-      span(v-if="shelf.dry.problem") {{ shelf.dry.roots }} / 10 · {{ reasons[shelf.dry.problem] || 'Сейчас сушка недоступна.' }}
+      template(v-if="shelf.cargo && shelf.cargo.state !== 'offer'")
+        .line(role="status")
+          template(v-if="shelf.cargo.state === 'walking'")
+            span В пути · 10 шт.
+            world-countdown(v-if="now < shelf.cargo.arrivesAt" :until="shelf.cargo.arrivesAt" :server-time="serverTime")
+          span(v-else) {{ shelf.cargo.state === 'arrived' ? 'В столовой · 10 шт.' : 'Маршрут изменился' }}
+        span Груз в рюкзаке · годен до {{ deadline(shelf.cargo.expiresAt) }}
+        n-button(:disabled="disabled" @click="$emit('act','cancel',shelf.cargo.token)") Снять резерв
+        small(v-if="shelf.cargo.state === 'walking'") Снятие резерва не прервёт путь.
+      span(v-if="shelf.dry.problem && shelf.dry.problem !== 'IN_TRANSIT'") {{ shelf.dry.roots }} / 10 · {{ reasons[shelf.dry.problem] || 'Сейчас сушка недоступна.' }}
       template(v-else-if="shelf.dry.terms && shelf.dry.price")
         span За морковь оплачено {{ cr(shelf.dry.price) }} Cr
-        n-button(:disabled="disabled" @click="$emit('act','dry',shelf.dry.terms)") Начать сушку
-      template(v-if="shelf.offer && now < shelf.offer.expiresAt && shelf.space")
+        template(v-if="shelf.cargo?.state === 'offer'")
+          span Годна до {{ deadline(shelf.cargo.expiresAt) }}
+          n-button(:disabled="disabled || now >= shelf.cargo.expiresAt" @click="$emit('act','carry',shelf.cargo.token)") Отнести на сушку · {{ shelf.cargo.seconds }} с
+        n-button(v-else :disabled="disabled || (!!shelf.cargo && now >= shelf.cargo.expiresAt)" @click="$emit('act','dry',shelf.dry.terms)") Начать сушку
+      template(v-if="(!shelf.cargo || shelf.cargo.state === 'offer') && shelf.offer && now < shelf.offer.expiresAt && shelf.space")
         span Местная порция · годна
           span(v-if="shelf.offer.expiresAt - now >= 86400")  до {{ deadline(shelf.offer.expiresAt) }}
           span(v-else)  ещё #[world-countdown(:until="shelf.offer.expiresAt" :server-time="serverTime")]
@@ -70,7 +88,7 @@ details.community.pantry(v-if="shelf.reserve")
         p Для сдачи принесите две свежие моркови одного сбора с чеками мини-склада. Цена ограничена стоимостью покупки и ценой каталога. В районе останется минимум по две моркови на жителя.
         p Стоимость съеденной порции возвращается в запас. Срок хранения считают от сбора урожая.
       n-button(size="small" :disabled="disabled" @click="$emit('refresh')") Обновить
-    span(v-if="shelf.job") Завершите или отмените заказ в кладовой.
+    span(v-if="shelf.job || (shelf.cargo && shelf.cargo.state !== 'offer')") Завершите или отмените заказ в кладовой.
     template(v-else)
       template(v-if="shelf.reserve.order && now < shelf.reserve.order.expiresAt")
         span Морковь · годна до {{ deadline(shelf.reserve.order.expiresAt) }}

@@ -37,14 +37,14 @@ async function pantry(action?: PantryAction, token?: string, keep?: number) {
   const result = action ? await runner.submit('economy/food', { code: 'dry-carrot', kitchen_node_id: props.nodeId, action, token, ...(keep ? { keep } : {}) }) : await runner.retry();
   if (generation !== current) return;
   if (result) {
-    const messages: Record<string,string> = { list: 'Порция выставлена.', withdraw: 'Порция снята с продажи.', cancel: 'Отменено без списания.',
+    const messages: Record<string,string> = { carry: 'Морковь закреплена за рейсом.', list: 'Порция выставлена.', withdraw: 'Порция снята с продажи.', cancel: 'Отменено без списания.',
       eat: 'Порция съедена.', dry: 'Сушка начата.', buy: 'Подтвердите покупку после отсчёта.',
       finish: result.paid_cr ? 'Порция куплена за ' + formatExactCredits(result.paid_cr) + ' Cr.' : 'Готово 4 порции.' };
     if (result.pantry_action === 'deliver' || result.pantry_action === 'serve') {
       const sum = formatExactCredits(String(result.paid_cr));
       notice.value = result.pantry_action === 'deliver' ? 'Морковь принята. Получено ' + sum + ' Cr.' : 'Порция съедена. Списано ' + sum + ' Cr.';
     } else notice.value = messages[String(result.pantry_action)];
-    if (['finish','eat','serve','deliver'].includes(String(result.pantry_action))) emit('changed');
+    if (['finish','eat','serve','deliver','carry','cancel'].includes(String(result.pantry_action))) emit('changed');
   }
   if (!runner.pending.value) void load();
 }
@@ -65,6 +65,16 @@ async function eat(code?: string, buy = false, elixir = false) {
   if (!runner.pending.value) void load();
 }
 watch(() => [props.nodeId, props.session, props.owner], () => { state.value = null; notice.value = ''; nextWindowCheck = 0; void load(); }, { immediate: true });
+// Only reconcile the displayed trip once at its server ETA. Reopening always reads a fresh snapshot.
+let checkedTrip = '';
+watch(now, () => {
+  const cargo = state.value?.pantry?.cargo;
+  if (cargo?.state === 'walking' && now.value >= cargo.arrivesAt && checkedTrip !== cargo.token
+    && !loading.value && !runner.busy.value && !runner.pending.value) {
+    checkedTrip = cargo.token;
+    void load();
+  }
+});
 watch(now, () => { if (now.value >= nextWindowCheck && !loading.value && state.value && ((state.value.current && now.value >= state.value.current.endsAt) || (!state.value.current && state.value.next && now.value >= state.value.next.startsAt))) { nextWindowCheck = now.value + 10; void load(); } });
 onScopeDispose(() => { generation++; });
 </script>

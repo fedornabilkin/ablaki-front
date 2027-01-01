@@ -102,6 +102,24 @@ describe('private food reserve', () => {
     expect(viewText(view.root)).toContain('до ');
     expect(viewText(view.root)).not.toContain('8760:');
   });
+  it('sends only the walk quote, hides spending in transit and can release the original lots', async () => {
+    const quote = 'c'.repeat(64), trip = 'd'.repeat(32);
+    mocks.load.mockResolvedValue({ ...state(), pantry: { ...pantry, cargo: {
+      state: 'offer', token: quote, expiresAt: 4000, seconds: 15 } } });
+    const view = mount(); await flushView();
+    const button = (label: string) => findView(view.root, n => n.tag === 'button' && viewText(n) === label);
+    expect(button('Начать сушку')).toBeFalsy();
+    mocks.load.mockResolvedValue({ ...state(), pantry: { ...pantry, dry: { roots: 10, problem: 'IN_TRANSIT' },
+      cargo: { state: 'walking', token: trip, expiresAt: 4000, arrivesAt: 1015 } } });
+    mocks.runner.submit.mockResolvedValue({ pantry_action: 'carry' });
+    button('Отнести на сушку · 15 с')!.props.onClick(); await flushView();
+    expect(mocks.runner.submit).toHaveBeenCalledWith('economy/food', { kitchen_node_id: 12, code: 'dry-carrot', action: 'carry', token: quote });
+    expect(viewText(view.root)).toContain('В пути');
+    expect(button('Начать сушку')).toBeFalsy();
+    mocks.runner.submit.mockResolvedValue({ pantry_action: 'cancel' });
+    button('Снять резерв')!.props.onClick(); await flushView();
+    expect(mocks.runner.submit).toHaveBeenLastCalledWith('economy/food', { kitchen_node_id: 12, code: 'dry-carrot', action: 'cancel', token: trip });
+  });
   it('sends only the server offer and waits for explicit confirmation', async () => {
     mocks.load.mockResolvedValue({ ...state(), pantry });
     const view = mount(); await flushView();

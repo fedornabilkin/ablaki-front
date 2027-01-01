@@ -163,7 +163,7 @@ export async function command(path: string, body: Record<string, unknown>, key: 
   checkWorkCommand(path, body, result);
   checkDirectReceipt(path, body, result);
   confirmed(result);
-  if (path.startsWith('markets/') || path.includes('/ground-') || (body.code === 'dry-carrot' && ((result.intent === 'dry' && result.quantity === 4) || result.pantry_action === 'deliver'))) announceInventoryChange();
+  if (path.startsWith('markets/') || path.includes('/ground-') || (body.code === 'dry-carrot' && ((result.intent === 'dry' && result.quantity === 4) || ['deliver','carry','cancel','dry'].includes(String(result.pantry_action))))) announceInventoryChange();
   return result;
 }
 export async function startState() {
