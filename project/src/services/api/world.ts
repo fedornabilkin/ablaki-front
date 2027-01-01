@@ -147,8 +147,25 @@ export function parseWorldCommandResult(value: unknown): WorldCommandResult {
 const url = (path: string) => config.makeApiUrl(`v1/world${path}`);
 export async function loadWorldScreen(id: number | null, pathOnly = false, atlas = false): Promise<WorldScreen> {
   const path = id === null ? '' : `/nodes/${integer(id, 1)}/navigation`;
-  const response = await readApi(url(path), pathOnly ? { params: { view: 'path' } } : atlas ? { params: { view: 'atlas' } } : {});
-  return parseWorldScreen(response.data, id, pathOnly);
+  const response = await readApi(url(path), pathOnly ? { params: { view: 'path' } } : atlas ? { params: { view: 'atlas', visual: '1' } } : {});
+  // Map-only cards must stay out of the personal tree, commands and storage.
+  if (atlas && response.data?.visual_map) {
+    return (await import('./publicAtlas')).publicScreen(response.data.visual_map, id);
+  }
+  const screen = parseWorldScreen(response.data, id, pathOnly);
+  const items = response.data?.visual_items;
+  if (atlas && screen.navigation && screen.map && Array.isArray(items) && items.length <= 500) {
+    const { visualCard } = await import('./publicAtlas');
+    const parent = screen.navigation.node;
+    screen.map.items = [...screen.map.items];
+    const seen = new Set(screen.map.items.map(row => row.id));
+    for (const row of items) {
+      const item = visualCard(row, parent.id, parent.root_id);
+      if (!seen.has(item.id)) screen.map.items.push(item);
+      seen.add(item.id);
+    }
+  }
+  return screen;
 }
 export async function loadCitySquare(id?: number) {
   const response = await readApi(url('/square'), { params: id === undefined ? {} : { id: integer(id, 1) } });
@@ -228,8 +245,9 @@ function parseFocusMap(row: Record<string, unknown>, node: WorldTreeNode): World
       if (cell.item_id === undefined) return point;
       return { ...point, ...(cell.map_art === undefined ? {} : { map_art: text(cell.map_art, 40) }), ...(cell.lodging === undefined ? {} : { lodging: boolean(cell.lodging) }), item_id: integer(cell.item_id, 1), name: text(cell.name, 120), icon: text(cell.icon, 64), description: text(cell.description, 2000), quantity: integer(cell.quantity, 1), inventory_id: nullableId(cell.inventory_id), storage_id: nullableId(cell.storage_id), characteristics: list(cell.characteristics, value => { const property = record(value); return { label: text(property.label, 120), value: text(property.value, 255) }; }, 12) };
     }, 10000) }),
-    cells: list(row.cells, value => { const cell = record(value); if (!['discovered', 'open'].includes(String(cell.state))) invalid();
-      return { x: integer(cell.x, -1000000, 1000000), y: integer(cell.y, -1000000, 1000000), state: cell.state as 'discovered' | 'open' }; }, Number.MAX_SAFE_INTEGER) };
+    cells: list(row.cells, value => { const cell = record(value); if (cell.state === 'closed') return null; // Same state as a missing cell. Never grant a purchase.
+      if (!['discovered', 'open'].includes(String(cell.state))) invalid();
+      return { x: integer(cell.x, -1000000, 1000000), y: integer(cell.y, -1000000, 1000000), state: cell.state as 'discovered' | 'open' }; }, Number.MAX_SAFE_INTEGER).filter(cell => cell !== null) };
   const bounds = node.map ?? invalid();
   Object.assign(bounds, details);
   return { ...details, bounds, node_id: node.id, items: node.children };

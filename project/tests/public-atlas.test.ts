@@ -49,5 +49,6 @@ it('shows physical beds and storage without forging unlock or inventory rights',
   }
   const playerBed = { ...map!.items[0], publicMap: undefined };
   expect(accessible(playerBed)).toBe(false);
+  expect(markerDetails(playerBed, navigation!.node, undefined, false, true).locked).toBe(false);
   expect(markerDetails(playerBed, navigation!.node, undefined, false).locked).toBe(true);
 });

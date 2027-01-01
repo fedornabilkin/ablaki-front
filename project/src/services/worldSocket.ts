@@ -1,5 +1,5 @@
 import { notifyBalances } from './balanceSignals';
-type Channel = 'world' | 'object' | 'personal' | 'chronicle' | 'inbox' | 'presence' | 'online' | 'ground';
+type Channel = 'world' | 'object' | 'personal' | 'chronicle' | 'inbox' | 'presence' | 'online' | 'ground' | 'figures';
 type Subscription = {
   channel: Channel;
   params: () => { node?: number; after?: number };
@@ -7,7 +7,7 @@ type Subscription = {
   down: (revoked: boolean) => void;
 };
 const subscriptions = new Map<number, Subscription>();
-let publicChronicle = false, ground = false;
+let publicChronicle = false, ground = false, figures = false;
 export function groundSocketReady() { return !!token && ready && ground; }
 let token = '', socket: WebSocket | null = null, ready = false, sequence = 0, failures = 0;
 let retry: ReturnType<typeof setTimeout> | undefined, pulseTimer: ReturnType<typeof setInterval> | undefined;
@@ -28,6 +28,7 @@ function subscribe(key: number, entry: Subscription) {
   // A previous gateway can serve other channels but has no safe public
   // projection. The chronicle already has a bounded HTTP fallback.
   if (entry.channel === 'chronicle' && !publicChronicle) return;
+  if (entry.channel === 'figures' && !figures) return;
   if (entry.channel === 'ground' && !groundSocketReady()) return;
   send({ op: 'sub', key, channel: entry.channel, ...entry.params() });
 }
@@ -51,6 +52,7 @@ function connect() {
       if (m.ready === true && !ready) {
         clearTimeout(deadline); ready = true; failures = 0; lastPulse = 0;
         publicChronicle = m.public_chronicle === 2;
+        figures = m.figures === 1;
         ground = m.ground === 1;
         for (const [key, entry] of subscriptions) subscribe(key, entry);
         pulse();
@@ -60,7 +62,7 @@ function connect() {
         notifyBalances({ personal: m.balances_changed.personal === true, objects: m.balances_changed.objects === true });
       } else {
         const entry = subscriptions.get(m.key);
-        if (!entry || (entry.channel === 'ground' && !groundSocketReady()) || (entry.channel === 'chronicle' && !publicChronicle)) return;
+        if (!entry || (entry.channel === 'figures' && !figures) || (entry.channel === 'ground' && !groundSocketReady()) || (entry.channel === 'chronicle' && !publicChronicle)) return;
         if (m.revoked) { subscriptions.delete(m.key); entry.down(true); }
         else entry.receive(m.data);
       }
@@ -95,12 +97,12 @@ export function setSocketSession(next: string) {
 }
 
 export function subscribeSocket(channel: Channel, params: Subscription['params'], receive: Subscription['receive'], down: Subscription['down']) {
-  if (!token && channel !== 'online' && channel !== 'chronicle') return () => {};
+  if (!token && channel !== 'online' && channel !== 'chronicle' && channel !== 'figures') return () => {};
   const key = ++sequence, entry = { channel, params, receive, down };
   subscriptions.set(key, entry);
   if (ready) subscribe(key, entry); else if (!socket && !retry) connect();
   return () => {
     if (!subscriptions.delete(key)) return;
-    if (ready && (channel !== 'ground' || groundSocketReady()) && (channel !== 'chronicle' || publicChronicle)) send({ op: 'unsub', key });
+    if (ready && (channel !== 'figures' || figures) && (channel !== 'ground' || groundSocketReady()) && (channel !== 'chronicle' || publicChronicle)) send({ op: 'unsub', key });
   };
 }

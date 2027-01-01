@@ -14,6 +14,21 @@ interface Snapshot {
   cells: { x: number; y: number; state: 'open' }[];
 }
 
+export function visualCard(row: Card, parent_id: number | null, rootId: number): WorldNode {
+  if (!Number.isSafeInteger(row.id) || row.id < 1 || !nodeTypes.includes(row.type) || !row.map
+    || !Number.isInteger(row.coordinates.x) || !Number.isInteger(row.coordinates.y)
+    || !['active', 'planned', 'constructing'].includes(row.status)) throw new Error('invalid-public-object');
+  return {
+    id: row.id, root_id: rootId, parent_id, label: row.label, name: row.label, type: row.type, code: '',
+    coordinates: row.coordinates, footprint: row.footprint, map: row.map, status: row.status,
+    presence_count: row.presence_count, visibility: 'public', revision: 0, portable: false, owned_by_me: false,
+    child_count: 0, descendant_count: 0, population_total: 0, actions: [],
+    permissions: { manage: false, administer: false, storage: false },
+    publicMap: true,
+    details: { map_kind: row.map_kind, plot_kind: row.plot_kind, working: row.working === true },
+  };
+}
+
 export function publicScreen(data: Snapshot, id: number | null, addresses = new ExteriorAddresses(), focus?: number): WorldScreen {
   const root = data.path[0];
   const base = {
@@ -23,20 +38,7 @@ export function publicScreen(data: Snapshot, id: number | null, addresses = new 
   if (!root && id === null && !data.items.length && !data.cells.length) return base;
   if (!root || root.type !== 'WORLD' || data.path.at(-1)?.id !== (id ?? root.id)
     || data.items.length > 500 || data.cells.length > 2500) throw new Error('invalid-public-map');
-  function card(row: Card, parent_id: number | null): WorldNode {
-    if (!Number.isSafeInteger(row.id) || row.id < 1 || !nodeTypes.includes(row.type) || !row.map
-      || !Number.isInteger(row.coordinates.x) || !Number.isInteger(row.coordinates.y)
-      || !['active', 'planned', 'constructing'].includes(row.status)) throw new Error('invalid-public-object');
-    return {
-      id: row.id, root_id: root.id, parent_id, label: row.label, name: row.label, type: row.type, code: '',
-      coordinates: row.coordinates, footprint: row.footprint, map: row.map, status: row.status,
-      presence_count: row.presence_count, visibility: 'public', revision: 0, portable: false, owned_by_me: false,
-      child_count: 0, descendant_count: 0, population_total: 0, actions: [],
-      permissions: { manage: false, administer: false, storage: false },
-      publicMap: true,
-      details: { map_kind: row.map_kind, plot_kind: row.plot_kind, working: row.working === true },
-    };
-  }
+  const card = (row: Card, parent: number | null) => visualCard(row, parent, root.id);
   const breadcrumbs = data.path.map((row, i) => card(row, data.path[i - 1]?.id ?? null));
   let node = breadcrumbs[breadcrumbs.length - 1];
   let items = data.items.map(row => card(row, node.id));
