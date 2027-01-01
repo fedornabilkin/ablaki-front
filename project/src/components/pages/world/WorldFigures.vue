@@ -20,11 +20,15 @@ watch(camp, (id, _, cleanup) => {
   if (!id || typeof window === 'undefined') return;
   let stopped = false, dirty = false, linked = false, last = -Infinity;
   let pending: AbortController | undefined;
-  let timer: ReturnType<typeof setTimeout>, animation = 0;
+  let timer: ReturnType<typeof setTimeout>, animation = 0, due = Infinity;
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   function schedule(delay: number) {
+    // Repeated socket failures must not postpone the first read or HTTP fallback.
+    const next = performance.now() + delay;
+    if (stopped || document.hidden || next >= due) return;
     clearTimeout(timer);
-    if (!stopped && !document.hidden) timer = setTimeout(load, delay);
+    due = next;
+    timer = setTimeout(() => { due = Infinity; void load(); }, delay);
   }
   function reconcile() {
     if (pending) dirty = true;
@@ -65,6 +69,7 @@ watch(camp, (id, _, cleanup) => {
   function clear() {
     cancelAnimationFrame(animation);
     clearTimeout(timer);
+    due = Infinity;
     pending?.abort();
     pending = undefined;
     dirty = false;
@@ -83,7 +88,11 @@ watch(camp, (id, _, cleanup) => {
     } else if (msg?.changed) reconcile();
   }, revoked => {
     linked = false;
-    if (revoked) clear();
+    if (revoked) {
+      // This public snapshot is independent of the authenticated socket session.
+      frame.value = [];
+      cancelAnimationFrame(animation);
+    }
     schedule(10000);
   });
   document.addEventListener('visibilitychange', visibility);
