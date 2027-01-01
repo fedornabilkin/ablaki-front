@@ -330,23 +330,42 @@ function preview(enabled: boolean) {
 }
 // Reuse the existing presence channel. Browsing, preloading and selecting never move anyone.
 const anchor = ref<number | null>(null);
+const walkCell = computed(() => {
+  const tile = pickedTile.value, point = cell.value;
+  if (!owner.value || gap.value || !tile || tile.survey || !point || isCentre.value || !state.value ||
+    (!point.x && !point.y) || occupied(selection.value[0]) || !screen.value?.capabilities?.world_write ||
+    tile.node.publicMap || tile.node.status !== 'active' || !accessible(tile.node)) return;
+  const parent = tile.page.navigation?.breadcrumbs.at(-2);
+  if (!parent || !campsite(parent) || parent.id !== tile.node.parent_id) return;
+  return { yard: tile.node.id, x: point.x, y: point.y };
+});
 const walkTarget = computed(() => {
   if (!owner.value || !cell.value || gap.value || subdivision.value || !screen.value?.capabilities?.world_write) return;
-  const target = isCentre.value ? pickedTile.value?.node : selected.value;
+  const target = isCentre.value || walkCell.value ? pickedTile.value?.node : selected.value;
   if (target && !target.publicMap && target.status === 'active' && accessible(target)) return target;
 });
+const walkGeometry = computed(() => {
+  const map = pickedTile.value?.map;
+  if (!walkTarget.value || !map) return;
+  // Exclude prices, balances, labels, camera changes and neighbouring map preloads.
+  return JSON.stringify([map.cells.map(c => [c.x, c.y, c.state]),
+    map.items.map(n => [n.id, n.status, n.coordinates, n.footprint]), map.equipment_cells?.map(c => [c.x, c.y])]);
+});
 const presence = useWorldPresence(computed(() => owner.value ? walkTarget.value?.id ?? anchor.value : null),
-  computed(() => auth.state.auth.revision), { explicitOnly: true });
+  computed(() => auth.state.auth.revision), { explicitOnly: true, cell: walkCell, geometry: walkGeometry });
 const walk = computed(() => {
   const n = walkTarget.value, dest = presence.destination?.value, current = presence.current?.value;
   if (!n || !current || !dest || dest.node_id !== n.id || !presence.enabled.value) return;
   const via = dest.blocked && dest.via;
   const goal = via ? via.node_id : n.id;
-  if (current.node_id === goal || current.journey?.target_node_id === goal) return;
+  const tile = walkCell.value;
+  const at = current.journey?.cell ?? current.cell;
+  if (tile && (dest.cell?.yard !== tile.yard || dest.cell.x !== tile.x || dest.cell.y !== tile.y)) return;
+  if (tile ? at?.yard === tile.yard && same(at, tile) : !at && (current.node_id === goal || current.journey?.target_node_id === goal)) return;
   const reason = dest.blocked && !via ? 'Нет прохода. Проверьте вход и исследование клеток по пути.' : '';
-  const action = via ? 'Идти до площадки «' + via.name + '»' : 'Идти к объекту «' + n.label + '»';
+  const action = via ? 'Идти до площадки «' + via.name + '»' : tile ? 'Идти на свободную клетку' : 'Идти к объекту «' + n.label + '»';
   const route = via || dest;
-  const hint = via ? action : 'Подойти без задания';
+  const hint = via || tile ? action : 'Подойти без задания';
   const time = current.journey ? '' : ' · ' + route.distance_m.toLocaleString('ru-RU') + ' м · ' + route.duration_seconds + ' с';
   return { reason, label: reason || action + time, hint: hint + time };
 });

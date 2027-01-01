@@ -219,3 +219,40 @@ describe('character presence lifecycle', () => {
     scopes[0].stop(); expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it('does not confuse a tile preview with the same yard on an old server or after a selection change', async () => {
+  const cell = ref({ yard: 83, x: -2, y: 1 });
+  const preview = { ...state(83, 9), destination: { node_id: 83 } };
+  calls.load.mockResolvedValueOnce(preview);
+  const { result } = setup({ explicitOnly: true, cell });
+  await flush();
+  await result.go();
+  expect(calls.visit).not.toHaveBeenCalled();
+  cell.value = { yard: 83, x: 1, y: 1 };
+  calls.load.mockResolvedValue({ ...preview, destination: { node_id: 83, cell: cell.value } });
+  await flush();
+  calls.visit.mockResolvedValue({ node_id: null, revision: 10, cell: cell.value });
+  await Promise.all([result.go(), result.go()]);
+  expect(calls.visit).toHaveBeenCalledTimes(1);
+  expect(calls.visit).toHaveBeenCalledWith(83, 9, false, expect.any(AbortSignal), cell.value);
+  cell.value = { yard: 83, x: 2, y: 1 };
+  await result.go();
+  expect(calls.visit).toHaveBeenCalledTimes(1);
+});
+
+it('rechecks the selected yard when a passage opens without moving or changing the character revision', async () => {
+  const cell = ref({ yard: 83, x: -2, y: 1 }), geometry = ref('blocked');
+  const route = { node_id: 83, cell: cell.value };
+  calls.load.mockResolvedValueOnce({ ...state(11, 9), destination: { ...route, blocked: 'WALK_UNEXPLORED' } });
+  const { result } = setup({ explicitOnly: true, cell, geometry });
+  await flush();
+  cell.value = { ...cell.value };
+  await flush();
+  expect(calls.load).toHaveBeenCalledTimes(1);
+  calls.load.mockResolvedValueOnce({ ...state(11, 9), destination: { ...route, duration_seconds: 8 } });
+  geometry.value = 'detour';
+  await flush();
+  expect(calls.load).toHaveBeenCalledTimes(2);
+  expect(result.destination.value?.duration_seconds).toBe(8);
+  expect(calls.visit).not.toHaveBeenCalled();
+});

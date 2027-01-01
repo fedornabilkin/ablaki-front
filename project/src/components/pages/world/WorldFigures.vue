@@ -3,7 +3,7 @@ import { computed, shallowRef, ref, watch } from 'vue';
 import { campsite, type AtlasTile } from '@/entities/world/campAtlas';
 import type { MapPoint } from '@/entities/world/coordinates';
 import { plotCenter, type PlotGrid, type View } from '@/entities/world/mapScene';
-import { figureAt, readFigures, type Figure } from '@/entities/world/figures';
+import { figureAt, figurePose, readFigures, type Figure } from '@/entities/world/figures';
 import { subscribeSocket } from '@/services/worldSocket';
 import config from '@/config/config';
 
@@ -15,13 +15,13 @@ const yards = computed(() => new Map(props.tiles.filter(t => {
 const camp = computed(() => yards.value.get(props.focus)?.node.parent_id);
 const frame = shallowRef<Figure[]>([]);
 const elapsed = ref(0);
+const reduced = typeof window === 'undefined' ? undefined : window.matchMedia?.('(prefers-reduced-motion: reduce)');
 watch(camp, (id, _, cleanup) => {
   frame.value = [];
   if (!id || typeof window === 'undefined') return;
   let stopped = false, dirty = false, linked = false, last = -Infinity;
   let pending: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout>, animation = 0, due = Infinity;
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   function schedule(delay: number) {
     // Repeated socket failures must not postpone the first read or HTTP fallback.
     const next = performance.now() + delay;
@@ -122,22 +122,25 @@ const visible = computed(() => {
     stacks.set(key, i + 1);
     const dx = ((i % 5 + 1) >> 1) * (i % 2 ? -15 : 15);
     const dy = Math.floor(i / 5) * 9;
-    return ['translate(' + (point.x - offset.x + dx * size) + ' ' + (point.y - offset.y + dy * size) + ') scale(' + size + ')'];
+    const transform = 'translate(' + (point.x - offset.x + dx * size) + ' ' + (point.y - offset.y + dy * size) + ') scale(' + size + ')';
+    return [{ transform, pose: figurePose(row, elapsed.value, !!reduced?.matches) }];
   });
 });
 </script>
 
 <template lang="pug">
 g.walkers(v-if="visible.length" pointer-events="none" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round")
-  g.walker(v-for="(pos,i) in visible" :key="i" :transform="pos" stroke="#291f21" stroke-width="1.5")
+  g.walker(v-for="(pos,i) in visible" :key="i" :transform="pos.transform" :class="{ walking: !!pos.pose }" stroke="#291f21" stroke-width="1.5")
     ellipse(rx="10" ry="3.3" cy="0" fill="#20180e" opacity=".38" stroke="none")
-    path(d="M-8 -24 Q-6 -34 0 -33 Q7 -33 8 -25 L6 -19 L9 -7 L5 -5 L5 -2 H-5 L-5 -5 L-9 -7 L-8 -18Z" fill="#fff1cb" stroke="#fff1cb" stroke-width="4")
-    path(d="M-4 -9 L-4 -2 H-6 M4 -9 L4 -2 H6" fill="none" stroke-width="4")
-    path(d="M-6 -18 Q0 -23 6 -18 L9 -6 Q0 -2 -9 -6Z" fill="#24736e")
-    path(d="M-4 -15 L-6 -8 M3 -14 L5 -8" stroke="#6bafa2" stroke-width="2")
-    path(d="M-7 -20 L-10 -11 L-4 -15 Q1 -13 7 -18 L6 -21Z" fill="#f87831")
-    circle(cy="-24" r="7.6" fill="#ffcf91")
-    path(d="M-9 -24 Q-7 -36 1 -33 Q7 -32 9 -26 L5 -24 L2 -26 Q0 -23 -9 -24Z" fill="#76452d")
-    path(d="M-5 -29 Q-2 -32 2 -31" stroke="#e5b478")
-    path(d="M-2 -22 v1 M4 -22 v1" stroke-width="2")
+    g(:transform="pos.pose?.body")
+      path.foot(d="M-4 -9 L-4 -2 H-6" :transform="pos.pose?.left" fill="none" stroke-width="4")
+      path.foot(d="M4 -9 L4 -2 H6" :transform="pos.pose?.right" fill="none" stroke-width="4")
+      path(d="M-8 -24 Q-6 -34 0 -33 Q7 -33 8 -25 L6 -19 L9 -7 L5 -5 H-5 L-9 -7 L-8 -18Z" fill="#fff1cb" stroke="#fff1cb" stroke-width="3")
+      path(d="M-6 -18 Q0 -23 6 -18 L9 -6 Q0 -2 -9 -6Z" fill="#24736e")
+      path(d="M-4 -15 L-6 -8 M3 -14 L5 -8" stroke="#6bafa2" stroke-width="2")
+      path(d="M-7 -20 L-10 -11 L-4 -15 Q1 -13 7 -18 L6 -21Z" fill="#f87831")
+      circle(cy="-24" r="7.6" fill="#ffcf91")
+      path(d="M-9 -24 Q-7 -36 1 -33 Q7 -32 9 -26 L5 -24 L2 -26 Q0 -23 -9 -24Z" fill="#76452d")
+      path(d="M-5 -29 Q-2 -32 2 -31" stroke="#e5b478")
+      path(d="M-2 -22 v1 M4 -22 v1" stroke-width="2")
 </template>

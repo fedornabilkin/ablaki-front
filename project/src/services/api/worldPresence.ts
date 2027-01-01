@@ -5,9 +5,11 @@ import config from '@/config/config';
 import { integer, record } from './world';
 
 interface Position { world_id: number; x: number; y: number }
-interface Journey { target_node_id: number; target_node_name?: string; from: Position; to: Position; started_at: number; arrives_at: number }
-export interface CharacterLocation { map_path?: number[]; node_id: number | null; node_name?: string; revision: number; position?: Position | null; journey?: Journey | null; speed_m_s?: number }
+export interface WalkCell { yard: number; x: number; y: number }
+interface Journey { cell?: WalkCell; target_node_id: number; target_node_name?: string; from: Position; to: Position; started_at: number; arrives_at: number }
+export interface CharacterLocation { cell?: WalkCell; map_path?: number[]; node_id: number | null; node_name?: string; revision: number; position?: Position | null; journey?: Journey | null; speed_m_s?: number }
 export interface Destination {
+  cell?: WalkCell;
   node_id: number; position: Position; distance_m: number; duration_seconds: number; speed_m_s: number;
   blocked?: 'WALK_UNEXPLORED';
   passage_blocked?: true;
@@ -18,9 +20,14 @@ function point(value: unknown): Position {
   const p = record(value);
   return { world_id: integer(p.world_id, 1), x: integer(p.x_mm, -Number.MAX_SAFE_INTEGER) / 1000, y: integer(p.y_mm, -Number.MAX_SAFE_INTEGER) / 1000 };
 }
+function walkCell(value: unknown): WalkCell {
+  const c = record(value);
+  return { yard: integer(c.yard, 1), x: integer(c.x, -1000000, 1000000), y: integer(c.y, -1000000, 1000000) };
+}
 function location(value: unknown): CharacterLocation {
   const row = record(value);
   const current: CharacterLocation = { node_id: row.node_id === null ? null : integer(row.node_id, 1), revision: integer(row.revision) };
+  if (row.cell !== undefined) current.cell = walkCell(row.cell);
   if (typeof row.node_name === 'string') current.node_name = row.node_name;
   if (row.map_path !== undefined) {
     const path = row.map_path;
@@ -34,14 +41,16 @@ function location(value: unknown): CharacterLocation {
       const j = record(row.journey);
       const start = integer(j.started_at);
       current.journey = { target_node_id: integer(j.target_node_id, 1), from: point(j.from), to: point(j.to), started_at: start, arrives_at: integer(j.arrives_at, start + 1) };
+      if (j.cell !== undefined) current.journey.cell = walkCell(j.cell);
       if (typeof j.target_node_name === 'string') current.journey.target_node_name = j.target_node_name;
       if (current.node_id !== null || !current.position || current.position.world_id !== current.journey.from.world_id || current.position.world_id !== current.journey.to.world_id) throw new Error('invalid-presence-response');
     }
   }
   return current;
 }
-export async function loadPresence(node: number, signal?: AbortSignal) {
-  return parsePresence((await readApi(url(node), { signal })).data);
+export async function loadPresence(node: number, signal?: AbortSignal, cell?: WalkCell) {
+  const params = cell ? { view: 'cell', x: cell.x, y: cell.y } : undefined;
+  return parsePresence((await readApi(url(node), { signal, ...(params && { params }) })).data);
 }
 export async function loadPresenceUsers(node: number, page: number, q: string) {
   const params = { view: 'users', envelope: 1, page: integer(page, 1, 1000000), q };
@@ -70,6 +79,7 @@ export function parsePresence(data: unknown) {
     if (d.blocked != null && d.blocked !== 'WALK_UNEXPLORED') throw new Error('invalid-presence-response');
     destination = { ...(d.blocked === 'WALK_UNEXPLORED' ? { blocked: d.blocked, ...(d.passage_blocked === true ? { passage_blocked: true as const } : {}) } : {}), node_id: integer(d.node_id, 1), position: point(d.position), distance_m: integer(d.distance_mm) / 1000,
       duration_seconds: integer(d.duration_seconds), speed_m_s: integer(d.speed_mm_s, 1) / 1000 };
+    if (d.cell !== undefined) destination.cell = walkCell(d.cell);
     if (destination.blocked && !destination.passage_blocked && d.via != null) {
       const via = record(d.via);
       if (typeof via.name !== 'string' || !via.name.trim() || via.node_id === destination.node_id) throw new Error('invalid-presence-response');
@@ -82,7 +92,7 @@ export function parsePresence(data: unknown) {
 function visitReceipt(data: unknown, node: number, revision: number, heartbeat: boolean) {
   const row = record(data);
   const current = location(row.current);
-  const target = current.journey?.target_node_id ?? current.node_id;
+  const target = current.journey?.target_node_id ?? current.cell?.yard ?? current.node_id;
   // A heartbeat can initialise a character. Choosing the current route keeps its revision.
   const unchanged = revision > 0 && current.revision === revision;
   const advanced = (!heartbeat || revision === 0) && current.revision === revision + 1;
@@ -98,9 +108,11 @@ function visitReceipt(data: unknown, node: number, revision: number, heartbeat: 
   return current;
 }
 
-export async function visitNode(node: number, revision: number, heartbeat: boolean, signal?: AbortSignal) {
+export async function visitNode(node: number, revision: number, heartbeat: boolean, signal?: AbortSignal, cell?: WalkCell) {
   const path = url(node);
-  const body = { revision, heartbeat, request_key: createRequestKey() };
+  if (cell && (cell.yard !== node || heartbeat)) throw new Error('invalid-walk-target');
+  const action = cell ? { cell: { x: cell.x, y: cell.y } } : { heartbeat };
+  const body = { revision, ...action, request_key: createRequestKey() };
   const send = () => apiClient.post(path, body, { signal });
   const response = await send().catch(error => {
     // Only replay an unacknowledged departure, once, in the same live session.
@@ -108,5 +120,8 @@ export async function visitNode(node: number, revision: number, heartbeat: boole
       || !['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '')) throw error;
     return send();
   });
-  return visitReceipt(response.data, node, revision, heartbeat);
+  const result = visitReceipt(response.data, node, revision, heartbeat);
+  const at = result.journey?.cell ?? result.cell;
+  if (cell && (at?.yard !== node || at.x !== cell.x || at.y !== cell.y)) throw new Error('invalid-cell-receipt');
+  return result;
 }
