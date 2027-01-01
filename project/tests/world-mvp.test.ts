@@ -177,6 +177,15 @@ describe('food and meal contracts', () => {
     expect(data.goals[0]).toMatchObject({ canClaim: false, blockedReason: 'Нужен резерв', fundingSettlement: 5 });
     expect(data.canFundGoals).toBe(true);
   });
+  it('reads real counter availability without granting a purchase on stale or malformed stock', () => {
+    const servings = { available: 1, expires_at: 250, own: false };
+    const data = { ...kitchen(), servings, offer: { code: 'carrot', name: 'Морковь', unit_price: '8.0000', restore_hp: 15 } };
+    expect(parseKitchen(kitchen()).stock).toBeNull();
+    expect(parseKitchen(data).stock).toEqual({ available: 1, expiresAt: 250, own: false });
+    expect(parseKitchen({ ...data, servings: { ...servings, own: true } }).offer).toBeNull();
+    expect(parseKitchen({ ...data, servings: { ...servings, available: 0, expires_at: null } }).offer).toBeNull();
+    expect(() => parseKitchen({ ...data, servings: { ...servings, expires_at: null } })).toThrow();
+  });
   it('preserves the shared meal window, used flag and the next meal outside serving hours', () => {
     expect(parseKitchen(kitchen())).toMatchObject({ nodeId: 12, used: false, current: { code: 'breakfast', endsAt: 200 }, next: { code: 'lunch', startsAt: 300 } });
     expect(parseKitchen({ ...kitchen(), meal_used: true, meal: { ...kitchen().meal, current: null } })).toMatchObject({ used: true, current: null, next: { code: 'lunch' } });

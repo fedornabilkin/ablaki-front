@@ -18,6 +18,8 @@ const emit = defineEmits<{ changed: [] }>();
 const state = ref<Awaited<ReturnType<typeof loadKitchen>> | null>(null), error = ref(''), notice = ref(''), loading = ref(false);
 const runner = useSimpleWorldCommand(computed(() => `${props.owner}.kitchen`), computed(() => props.session));
 const now = useServerClock(computed(() => state.value?.serverTime));
+const counter = computed(() => !!(state.value?.offer || state.value?.stock));
+const expired = computed(() => !!state.value?.stock?.expiresAt && now.value >= state.value.stock.expiresAt);
 const open = computed(() => state.value?.current && now.value < state.value.current.endsAt && !state.value.used);
 let generation = 0, nextWindowCheck = 0;
 async function load() {
@@ -29,7 +31,7 @@ async function load() {
 async function eat(code?: string, buy = false, elixir = false) {
   if (!state.value) return; const current = generation;
   const { current: window, offer, health } = state.value;
-  if (buy && (!offer || !window)) return;
+  if (buy && (!offer || !window || expired.value)) return;
   const purchase = buy && offer && window ? { purchase: { unit_price: offer.price, starts_at: window.startsAt } } : {};
   notice.value = '';
   const buyingElixir = elixir || (!code && runner.pending.value?.path === 'economy/buy-elixir');
@@ -46,8 +48,8 @@ watch(now, () => { if (now.value >= nextWindowCheck && !loading.value && state.v
 onScopeDispose(() => { generation++; });
 </script>
 <template lang="pug">
-world-panel.kitchen-panel(:aria-label="state?.offer ? 'Меню столовой' : 'Полевая кухня'")
-  world-section-heading.kitchen-heading(:title="state?.offer ? 'Меню столовой' : 'Полевая кухня'" icon="utensils" level="h3")
+world-panel.kitchen-panel(:aria-label="counter ? 'Меню столовой' : 'Полевая кухня'")
+  world-section-heading.kitchen-heading(:title="counter ? 'Меню столовой' : 'Полевая кухня'" icon="utensils" level="h3")
     world-help-hint(label="Расписание питания")
       p Завтрак 06:00–10:00 · обед 12:00–16:00 · ужин 18:00–22:00, время Москвы.
       p Один приём пищи в каждом окне на всех кухнях мира. Блюда из рюкзака здесь восстанавливают больше здоровья. Ограничение повторов еды из рюкзака не применяется, пищевое расстройство и ночная болезнь сохраняются до выздоровления.
@@ -59,7 +61,11 @@ world-panel.kitchen-panel(:aria-label="state?.offer ? 'Меню столовой
     strong {{ state.current ? `${state.current.name}${state.used ? ' уже использован' : ''}` : 'Сейчас перерыв' }}
     world-stat.kitchen-health(label="Здоровье" icon="plus") {{ state.health.hp }} / {{ state.health.maximum }}
     p(v-if="!open && state.next") {{ state.next.name }} через #[world-countdown(:until="state.next.startsAt" :server-time="state.serverTime")]
-    .kitchen-menu(v-if="state.offer")
+    template(v-if="state.stock")
+      p(v-if="!state.stock.available || expired" role="status") Готовых порций пока нет.
+      p(v-else-if="state.stock.expiresAt") В наличии {{ state.stock.available }} · годно ещё #[world-countdown(:until="state.stock.expiresAt" :server-time="state.serverTime")]
+      n-button(v-if="!state.offer || expired" size="small" :disabled="loading" @click="load") Проверить наличие
+    .kitchen-menu(v-if="state.offer && !expired")
       article
         strong {{ state.offer.name }}
         span +{{ state.offer.restore }} HP · {{ formatExactCredits(state.offer.price) }} Cr за порцию
@@ -69,7 +75,7 @@ world-panel.kitchen-panel(:aria-label="state?.offer ? 'Меню столовой
         strong Эликсир самостоятельности
         span {{ state.elixir.seconds / 3600 }} ч автономной работы · {{ formatExactCredits(state.elixir.price) }} Cr
         n-button(:theme-overrides="worldActionButtonTheme" :disabled="!writable || runner.busy.value || !!runner.pending.value || loading" @click="eat(undefined, false, true)") Купить эликсир
-    h4(v-if="state.offer") Еда из своего рюкзака
+    h4(v-if="counter") Еда из своего рюкзака
     .kitchen-menu
       article(v-for="food in state.health.foods" :key="food.code")
         strong {{ food.name }}

@@ -24,6 +24,19 @@ beforeEach(() => {
 afterEach(() => { app?.unmount(); app = undefined; vi.useRealTimers(); });
 function mount() { const view = mountView(WorldKitchenPanel, () => ({ nodeId: 12, owner: 1, session: 1, writable: true })); app = view.app; return view; }
 describe('kitchen serving hours', () => {
+  it('keeps backpack food when the counter runs out and removes an expired purchase', async () => {
+    mocks.load.mockResolvedValueOnce({ ...state(), stock: { available: 0, own: false, expiresAt: null } });
+    const view = mount(); await flushView();
+    expect(viewText(view.root)).toContain('Готовых порций пока нет');
+    expect(viewText(view.root)).toContain('Поесть');
+    mocks.load.mockResolvedValue({ ...state(), stock: { available: 1, own: false, expiresAt: 1001 },
+      offer: { code: 'carrot', name: 'Морковь', price: '8.0000', restore: 15 } });
+    findView(view.root, n => n.tag === 'button' && viewText(n) === 'Проверить наличие')!.props.onClick(); await flushView();
+    expect(viewText(view.root)).toContain('В наличии 1');
+    await vi.advanceTimersByTimeAsync(1500); await flushView();
+    expect(viewText(view.root)).not.toContain('Купить и поесть');
+    expect(mocks.runner.submit).not.toHaveBeenCalled();
+  });
   it('sends the selected kitchen and health revision, then shows the accepted meal', async () => {
     const view = mount(); await flushView();
     mocks.runner.submit.mockResolvedValue({}); mocks.load.mockResolvedValue({ ...state(), used: true });
