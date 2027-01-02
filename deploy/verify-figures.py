@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'https://ablakin.ru'
 API = 'https://api.ablakin.ru'
-SHA = '334a9287e81e423d28b3333e99953e4dbc7df859'
+SHA = '1156279992414bd6ed17794b05cab8a98435d134'
 stage = 'start'
 
 
@@ -188,6 +188,9 @@ def main():
         mark('Discover a public exterior in production')
         focus, camp = yard(http)
         assert http.get(API+'/v1/world/activity?scope=personal', max_redirects=0).status in (401,403)
+        for path in ('/v1/world/nodes/1/estate','/v1/world/economy/kitchen/1'):
+            assert http.get(API+path,max_redirects=0).status in (401,403)
+        print('Guest denied personal history, estate and kitchen')
         browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'),headless=True)
         for width in (390,320,1280):
             mark('Check guest UI '+str(width))
