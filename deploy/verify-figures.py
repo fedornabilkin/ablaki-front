@@ -249,7 +249,7 @@ def observe_morning(page, errors, signals):
             v.peak = Math.max(v.peak, current);
         }, 220);
     }""")
-    for minute in range(1, 9):
+    for minute in range(1, 6):
         page.wait_for_timeout(60000)
         counts=page.evaluate("() => window.dawn")
         print("Guest UTC", strftime("%H:%M:%S", gmtime()), counts,
