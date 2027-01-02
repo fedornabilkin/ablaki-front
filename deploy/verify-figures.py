@@ -249,12 +249,11 @@ def observe_morning(page, errors, signals):
             v.peak = Math.max(v.peak, current);
         }, 220);
     }""")
-    # Hourly job opening from test_counts 164932989030. Stop at the first
-    # observed stride, or 120 seconds after funding is due. No extra HTTP loop.
-    from time import time
-    dawn = 1798870520 + 705
-    assert dawn - 105 <= time() <= dawn + 60
-    while time() < dawn + 120:
+    # Observe only while the worker can take the three return legs.
+    # One browser, no requests outside the ordinary public client.
+    from time import monotonic
+    end = monotonic()+165
+    while monotonic() < end:
         page.wait_for_timeout(5000)
         counts = page.evaluate("() => window.dawn")
         print("Guest UTC", strftime("%H:%M:%S", gmtime()), counts,
@@ -275,7 +274,7 @@ def morning():
         focus, camp = yard(http)
         options = read(http, '?id=' + str(camp))['items']
         focus = next((r['id'] for r in options if r['status']=='active'
-                      and 'огород' in r['label'].casefold()),focus)
+                      and 'кост' in r['label'].casefold()),focus)
         browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'))
         try:
             run(browser, 1680, focus, camp, observe=True)
