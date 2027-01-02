@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'https://ablakin.ru'
 API = 'https://api.ablakin.ru'
-SHA = 'a5893375d2e3b9eb2c8235bdd5a6416bbd92e60d'
+SHA = '334a9287e81e423d28b3333e99953e4dbc7df859'
 stage = 'start'
 
 
