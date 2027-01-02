@@ -4,8 +4,8 @@ from urllib.parse import urlsplit, parse_qs
 from playwright.sync_api import sync_playwright
 
 SITE,API='http://94.250.251.94:3181','http://94.250.251.94:3180'
-OLD='173e81af24f53f8019749e16a0f68f9f09166181'
-NEW='724e954bf4ce97cdde5de45ed483a13c00240082'
+OLD='724e954bf4ce97cdde5de45ed483a13c00240082'
+NEW='ccb5f7202a487555f13593e7916d2236f2c0eb61'
 
 def version(http):
     return http.get(SITE+'/deploy-version.txt?read='+str(time.time_ns()),max_redirects=0,timeout=30000).text().strip()
