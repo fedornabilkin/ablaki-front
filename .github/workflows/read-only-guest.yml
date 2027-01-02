@@ -1,7 +1,7 @@
-name: Verify guest map on test (read only)
+name: Observe the start of a work shift as a guest on test
 on:
   push:
-    branches: [qa/48-test-figures]
+    branches: [qa/70-morning]
 permissions:
   contents: read
 jobs:
@@ -18,4 +18,4 @@ jobs:
           "$RUNNER_TEMP/qa/bin/pip" install -q playwright==1.55.0
           google-chrome --version
       - name: Check guest HTTP, WS and public figures
-        run: '"$RUNNER_TEMP/qa/bin/python" -u deploy/verify-figures.py'
+        run: '"$RUNNER_TEMP/qa/bin/python" -u deploy/verify-figures.py --morning'

@@ -101,7 +101,7 @@ def check_pan(page, width, focus):
     print('Passed pan',width,'stationary samples',checks)
 
 
-def run(browser, width, focus, camp, *, check_focus=False):
+def run(browser, width, focus, camp, *, check_focus=False, observe=False):
     page = browser.new_page(viewport={'width':width, 'height':840}, is_mobile=width < 600,
                             has_touch=width < 600, service_workers='block')
     errors, frames, subs, signals = [], [], [], []
@@ -165,6 +165,11 @@ def run(browser, width, focus, camp, *, check_focus=False):
     assert parse_qs(urlsplit(page.url).query).get('utm_source') == ['qa_figures']
     assert page.locator('g.walkers').count() <= 1
     assert not page.locator('.walk-to').count()
+    if observe:
+        observe_morning(page, errors, signals)
+        assert not page.locator('.walk-to').count() and not errors
+        page.close()
+        return
     if check_focus:
         here = sum(1 for row in data['figures'] if 'legs' not in row and row['at'][0] == focus)
         print('focused yard', 'stationary',here,'drawn', page.locator('.walker').count())
@@ -190,6 +195,86 @@ def run(browser, width, focus, camp, *, check_focus=False):
         assert parse_qs(urlsplit(page.url).query).get('utm_source') == ['qa_figures']
         print('Passed guest 6-5-6 and back without commands')
     page.close()
+
+
+def observe_morning(page, errors, signals):
+    """One guest viewport. Observe ordinary requests only. Never log names, IDs, positions or routes."""
+    from time import gmtime, strftime
+    print("Start guest observation UTC", strftime("%H:%M:%S", gmtime()), flush=True)
+    snapshots = []
+    def count(response):
+        if 'view=figures' not in response.url or response.request.method != 'GET':
+            return
+        if response.status != 200:
+            errors.append(6)
+            return
+        data = response.json()
+        if set(data) != {'figures'} or any(set(f) - {'at','legs'} for f in data['figures']):
+            errors.append(7)
+            return
+        snapshots.append(sum(bool(f.get('legs')) for f in data['figures']))
+    page.on("response", count)
+    page.set_default_timeout(16000)
+    # Count only consecutive visible frames with actual geometric displacement.
+    page.evaluate("""() => {
+        const v = window.dawn = {visible:0, moved:0, steps:0, peak:0, sampled:0};
+        const prior = new WeakMap();
+        window.morningTimer = setInterval(() => {
+            const root = document.querySelector('#atlas.spectator .pan-map');
+            if (!root || document.hidden) return;
+            v.sampled++;
+            const b = root.getBoundingClientRect();
+            let current = 0, seen = false, step = false;
+            for (const el of root.querySelectorAll('g.walker.walking')) {
+                const box = el.getBoundingClientRect();
+                if (box.right < Math.max(b.left,0) || box.left > Math.min(b.right,innerWidth) ||
+                    box.bottom < Math.max(b.top,0) || box.top > Math.min(b.bottom, innerHeight)) continue;
+                const mat = el.getScreenCTM();
+                if (!mat) continue;
+                const foot = el.querySelector('.foot')?.getAttribute('transform');
+                const prev = prior.get(el);
+                if (prev && prev.sample + 1 === v.sampled) {
+                    const change = Math.hypot(mat.e - prev.x, mat.f - prev.y);
+                    if (change > .01 && change < 100) {
+                        seen = true;
+                        if (foot && prev.foot && foot !== prev.foot) step = true;
+                    }
+                }
+                prior.set(el, {x:mat.e,y:mat.f,sample:v.sampled,foot});
+                current++;
+            }
+            if (current) v.visible++;
+            if (seen) v.moved++;
+            if (step) v.steps++;
+            v.peak = Math.max(v.peak, current);
+        }, 220);
+    }""")
+    for minute in range(1, 9):
+        page.wait_for_timeout(60000)
+        counts=page.evaluate("() => window.dawn")
+        print("Guest UTC", strftime("%H:%M:%S", gmtime()), counts,
+              "figure GET",len(snapshots),"moving responses",sum(n>0 for n in snapshots),
+              "signals",len(signals),"errors",len(errors), flush=True)
+        assert counts["sampled"] > minute * 50 and not errors
+    page.evaluate("clearInterval(window.morningTimer)")
+
+
+def morning():
+    with sync_playwright() as pw:
+        http = pw.request.new_context()
+        res = http.get(SITE+'/deploy-version.txt?deploy='+SHA, max_redirects=0)
+        assert res.status == 200 and res.text().strip() == SHA
+        print('Ordinary test', SHA)
+        focus, camp = yard(http)
+        options = read(http, '?id=' + str(camp))['items']
+        focus = next((r['id'] for r in options if r['status']=='active'
+                      and 'ночлег' in r['label'].casefold()),focus)
+        browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'))
+        try:
+            run(browser, 1280, focus, camp, observe=True)
+        finally:
+            browser.close()
+        print('Passed guest observation without writes')
 
 
 def main():
@@ -221,10 +306,13 @@ def main():
 
 if __name__ == '__main__':
     try:
-        from rolling_guest import verify
-        with sync_playwright() as pw:
-            verify(pw)
-        main()
+        if '--morning' in sys.argv:
+            morning()
+        else:
+            from rolling_guest import verify
+            with sync_playwright() as pw:
+                verify(pw)
+            main()
     except Exception as exc:
         print('Failed stage:',stage, type(exc).__name__, 'line',__import__('traceback').extract_tb(sys.exc_info()[2])[-1].lineno)
         sys.exit(1)
