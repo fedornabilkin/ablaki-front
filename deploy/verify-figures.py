@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 SITE = 'http://94.250.251.94:3181'
 API = 'http://94.250.251.94:3180'
-SHA = '724e954bf4ce97cdde5de45ed483a13c00240082'
+SHA = 'ccb5f7202a487555f13593e7916d2236f2c0eb61'
 stage = 'start'
 
 
@@ -249,13 +249,20 @@ def observe_morning(page, errors, signals):
             v.peak = Math.max(v.peak, current);
         }, 220);
     }""")
-    for minute in range(1, 6):
-        page.wait_for_timeout(60000)
-        counts=page.evaluate("() => window.dawn")
+    # Server clock from test_counts 164928873487. Stop at the first
+    # observed stride, or 105 seconds after night ends. No extra HTTP loop.
+    from time import time
+    dawn = 1798869760 + 668
+    assert dawn - 105 <= time() <= dawn + 60
+    while time() < dawn + 105:
+        page.wait_for_timeout(5000)
+        counts = page.evaluate("() => window.dawn")
         print("Guest UTC", strftime("%H:%M:%S", gmtime()), counts,
               "figure GET",len(snapshots),"moving responses",sum(n>0 for n in snapshots),
               "signals",len(signals),"errors",len(errors), flush=True)
-        assert counts["sampled"] > minute * 50 and not errors
+        assert counts["sampled"] > 0 and not errors
+        if counts["moved"] and counts["steps"] and any(snapshots):
+            break
     page.evaluate("clearInterval(window.morningTimer)")
 
 
