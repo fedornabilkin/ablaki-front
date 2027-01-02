@@ -18,7 +18,7 @@ import * as api from '@/services/api/simpleWorld';
 import { worldError } from '@/services/api/world';
 import { useSimpleWorldCommand } from '@/hooks/useSimpleWorldCommand';
 import { usePageVisibility } from '@/hooks/usePageVisibility';
-const props = withDefaults(defineProps<{ node: api.SimpleNode; owner: number; session: number; templateId?: number; embedded?: boolean; active?: boolean; showResult?: boolean }>(), { active: true, showResult: true });
+const props = withDefaults(defineProps<{ node: api.SimpleNode; owner: number; session: number; projectId?: number; templateId?: number; embedded?: boolean; active?: boolean; showResult?: boolean }>(), { active: true, showResult: true });
 const emit = defineEmits<{ changed: [] }>();
 const router = useRouter(), project = ref<api.Build | null>(null);
 const error = ref(''), working = ref(false), otherWork = ref<number | null>(null);
@@ -86,10 +86,13 @@ const animation = setInterval(() => {
 }, 100);
 const sync = setInterval(() => { if (foreground.value && !working.value && !busy.value && !uncertain.value && !polling.value && project.value?.status === 'building' && project.value.live_work?.length) void refresh(); }, 10_000);
 function halt() { working.value = false; if (timer) clearInterval(timer); timer = undefined; }
+function loadProjects() {
+  return props.projectId ? api.estateBuild(props.node.id, props.projectId) : api.builds({ node_id: props.node.id });
+}
 async function load(afterReplay = false) {
   const token = ++epoch; halt(); loading.value = true; error.value = ''; if (project.value?.node_id !== props.node.id) project.value = null;
   try {
-    const [active, projects] = await Promise.all([api.activeBuild(), api.builds({ node_id: props.node.id })]);
+    const [active, projects] = await Promise.all([api.activeBuild(), loadProjects()]);
     if (disposed || token !== epoch) return;
     if (projects.items[0]) accept(projects.items[0]); else project.value = null;
     otherWork.value = active && active.id !== project.value?.id ? active.node_id : null;
@@ -101,9 +104,9 @@ async function load(afterReplay = false) {
 async function refresh() {
   const token = epoch; polling.value = true;
   try {
-    const projects = await api.builds({ node_id: props.node.id });
+    const projects = await loadProjects();
     if (disposed || token !== epoch) return;
-    if (projects.items[0]) { accept(projects.items[0]); if (project.value?.status !== 'building') { halt(); emit('changed'); } }
+    if (projects.items[0]) { accept(projects.items[0]); if (project.value?.status !== 'building' || (props.projectId && !projects.items[0].stage_ready)) { halt(); emit('changed'); } }
   } catch (cause) { if (!disposed && token === epoch) error.value = worldError(cause); }
   finally { polling.value = false; }
 }
@@ -197,7 +200,8 @@ world-panel.build-information(:class="{ embedded }" inset v-if="resultVisible ||
           |  Прочность {{ strength }}/{{ maximum }}
         n-progress(type="line" :percentage="Math.min(100, 100 * seconds / Math.max(1, project.required_seconds))" :show-indicator="false")
       font-awesome-icon.build-sync(icon="spinner" :spin="busy || polling" :class="{ active: busy || polling }" :title="busy || polling ? 'Сверяем прогресс' : 'Прогресс синхронизирован'" aria-label="Синхронизация прогресса")
-    .build-actions
+    small(v-if="project.staged && !project.stage_ready") Следующая часть доступна в карточке «Дом и усадьба» на стоянке.
+    .build-actions(v-else)
       n-button(:theme-overrides="worldActionButtonTheme" v-if="!working" type="primary" :aria-label="repairing ? 'Ремонтировать' : 'Строить'" :disabled="busy || uncertain || !!otherWork" @click="start()")
         template(#icon)
           font-awesome-icon(:icon="repairing ? 'wrench' : 'hammer'")
@@ -206,13 +210,13 @@ world-panel.build-information(:class="{ embedded }" inset v-if="resultVisible ||
         template(#icon)
           font-awesome-icon(icon="pause")
         span.caption Остановить
-      app-popover(kind="tooltip" v-if="owner === project.owner_user_id")
+      app-popover(kind="tooltip" v-if="!project.staged && owner === project.owner_user_id")
         template(#trigger)
           n-button(:theme-overrides="worldNeutralButtonTheme" aria-label="Название и бюджет" :disabled="busy || uncertain" @click="settingsOpen = true")
             template(#icon)
               font-awesome-icon(icon="pencil-alt")
         | Название и бюджет
-      n-button(:theme-overrides="worldDangerButtonTheme" type="error" v-if="owner === project.owner_user_id" :disabled="busy || uncertain" :aria-label="repairing ? 'Завершить ремонт досрочно' : 'Отменить строительство'" @click="requestCancel")
+      n-button(:theme-overrides="worldDangerButtonTheme" type="error" v-if="!project.staged && owner === project.owner_user_id" :disabled="busy || uncertain" :aria-label="repairing ? 'Завершить ремонт досрочно' : 'Отменить строительство'" @click="requestCancel")
         template(#icon)
           font-awesome-icon(icon="times")
         span.caption {{ repairing ? 'Завершить ремонт досрочно' : 'Отменить' }}

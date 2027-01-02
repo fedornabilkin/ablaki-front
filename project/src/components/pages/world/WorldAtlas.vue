@@ -49,6 +49,7 @@ const WorldGardenPanel = defineAsyncComponent(() => import('./WorldGardenPanel.v
 const WorldRepairPanel = defineAsyncComponent(() => import('./WorldRepairPanel.vue'));
 
 const AtlasMarketDialog = defineAsyncComponent(() => import('./AtlasMarketDialog.vue'));
+const WorldEstatePanel = defineAsyncComponent(() => import('./WorldEstatePanel.vue'));
 const WorldKitchenPanel = defineAsyncComponent(() => import('./WorldKitchenPanel.vue'));
 const WorldBuildPanel = defineAsyncComponent(() => import('./WorldBuildPanel.vue'));
 
@@ -1166,11 +1167,12 @@ section.container.camp(id="atlas" ref="container" :class="{ spectator, 'home-atl
             button.back-to-map(type="button" aria-label="Вернуться к карте" @click="returnToMap")
               font-awesome-icon(icon="map")
               span Вернуться к карте
+          world-estate-panel(v-if="owner && !spectator && !gap && campsite(node) && node.owned_by_me && node.status === 'active'" :key="node.id" :site="node.id" :owner="owner" :session="session" :revision="node.revision" :writable="!!writable && !loading && !updating" @changed="updateCell()")
           details.ground-items(v-if="owner && here(node) && !gap && !subdivision && screen.capabilities.storage_v2 && presence.groundEnabled.value" :key="'ground'+node.id" @toggle="showGround = $event.target.open")
             summary Предметы на земле
             world-ground(v-if="showGround" :key="owner + ':' + node.id" :owner="owner" :session="session" :node-id="node.id" @changed="load(true)" compact)
           template(v-if="civicSelected && owner && !gap")
-            world-kitchen-panel(v-if="civicSelected === 'kitchen'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :session="session" @changed="load(true)")
+            world-kitchen-panel(v-if="civicSelected === 'kitchen'" :key="node.id" :node-id="node.id" :owner="owner" :writable="!loading && screen.capabilities.world_write" :session="session" @changed="updateCell()")
             router-link(v-if="civicSelected === 'workshop' && screen.capabilities.storage_v2" :to="'/world/workspace/' + node.id") Открыть мастерскую
           atlas-forum(v-if="forumSelected" :key="node.id + ':' + session")
           router-link(v-if="!selected && node.details.plot_kind === 'square' && node.status === 'active' && accessible(node)" :to="{ name: 'square-topics', params: { id: node.id } }") {{ forumSelected ? 'Все темы форума' : 'Доска объявлений · Форум' }}

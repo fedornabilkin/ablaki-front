@@ -1,3 +1,4 @@
+import { aidQuote } from './worldAid';
 import { readApi } from '@/services/httpClient';
 import { creditAmount } from '@/entities/world/credits';
 import config from '@/config/config';
@@ -29,7 +30,7 @@ export async function loadNights(node: number, page: number, outcome: string, si
   const enrollment_pending = bool(r.enrollment_pending), catching_up = bool(r.catching_up), processing_available = bool(r.processing_available);
   const inn = r.public_inn ? record(r.public_inn) : null;
   const publicInn = inn ? { node: id(inn.node_id), capacity: integer(inn.capacity, 1), free: integer(inn.free, 0, integer(inn.capacity, 1)),
-    price: creditAmount(inn.price_cr), booked: bool(inn.booked), available: inn.available === undefined ? null : bool(inn.available) } : null;
+    price: creditAmount(inn.price_cr), ...(inn.aid == null ? {} : { aid: aidQuote(inn.aid, creditAmount(inn.price_cr)) }), booked: bool(inn.booked), available: inn.available === undefined ? null : bool(inn.available) } : null;
   if (enabled !== Boolean(rules) || (enabled && (grace_until === null || !first || !upcoming || protection_forecast === null))) invalid();
   if (rules && first && upcoming && grace_until !== null) {
     if (grace_until < rules.activated_at || first.started_at < grace_until || upcoming.ended_at <= server_time) invalid();

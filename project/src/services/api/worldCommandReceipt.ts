@@ -135,16 +135,49 @@ function fields(value: unknown): Fields {
 export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   const [resource, target, action] = path.split('/');
   const id = Number(target);
+  if (resource === 'nodes' && action === 'estate') {
+    requireChange(row.estate_action === input.action && !!row.operation_id && !!row.changed_node_ids);
+    if (input.action === 'improve') requireChange(row.choice === input.choice && positive(row.facility_id) &&
+      Array.isArray(row.changed_node_ids) && row.changed_node_ids.includes(row.facility_id) && creditAmount(row.price) === row.price);
+    if (input.action === 'part') requireChange(positive(row.build_id) && positive(row.number) && row.number <= 6 && creditAmount(row.price) === row.price);
+    checkWorkReceipt(row, id);
+    return;
+  }
   if (path === 'economy/buy-elixir') {
     requireChange(positive(input.node_id) && row.quantity === 1 && row.paid_cr === creditAmount(input.unit_price));
     checkWorkReceipt(row, input.node_id);
   }
   if (path === 'economy/food') {
     checkWorkReceipt(row, positive(input.kitchen_node_id) ? input.kitchen_node_id : undefined);
+    if (input.code === 'dry-carrot') {
+      requireChange(typeof row.operation_id === 'string' && row.token === input.token && row.pantry_action === input.action
+        && positive(input.kitchen_node_id) && Array.isArray(row.changed_node_ids));
+      if (input.action === 'finish') {
+        requireChange(row.intent === 'dry' ? row.quantity === 4 && investmentAmount(row.cost_cr) && Array.isArray(row.changed_storage_ids)
+          : row.intent === 'buy' && row.quantity === 1 && investmentAmount(row.paid_cr));
+      } else if (input.action === 'carry') {
+        requireChange(Array.isArray(row.changed_storage_ids) && row.changed_storage_ids.length === 1
+          && positive(row.changed_storage_ids[0]) && row.paid_cr == null && row.quantity == null);
+      } else if (input.action === 'deliver' || input.action === 'serve') {
+        requireChange(!!investmentAmount(row.paid_cr) && (input.action === 'deliver'
+          ? row.quantity === 2 && Array.isArray(row.changed_storage_ids) && row.changed_storage_ids.length === 1 && positive(row.changed_storage_ids[0])
+          : row.consumed_quantity === 1));
+      } else if (input.action === 'eat' || input.action === 'unpack') requireChange(row.consumed_quantity === 1);
+      else if (input.action === 'book') requireChange(investmentAmount(row.held_cr));
+      else if (input.action === 'recall') requireChange(creditAmount(row.returned_cr));
+      else if (input.action === 'haul') requireChange(positive(row.arrives_at));
+      else if (input.action === 'buy' || input.action === 'dry') requireChange(row.intent === input.action && investmentAmount(row.price));
+      else requireChange(['aid_join','aid_leave','cancel','list','withdraw','dispatch'].includes(String(input.action)));
+      return;
+    }
     const health = fields(row.health);
     requireChange(row.consumed_quantity === 1 && typeof input.health_revision === 'number'
       && health.revision === input.health_revision + 1);
     if (input.purchase != null) requireChange(row.paid_cr === creditAmount(fields(input.purchase).unit_price));
+    if (input.code === 'district-meal') {
+      const serving = fields(row.serving), share = investmentAmount(fields(input.purchase).share);
+      requireChange(serving.share === share && creditUnits(creditAmount(serving.personal)) + creditUnits(share) === creditUnits(creditAmount(row.paid_cr)));
+    }
   }
   if (path === 'economy/goals/claim') {
     checkWorkReceipt(row);

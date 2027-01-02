@@ -177,6 +177,15 @@ describe('food and meal contracts', () => {
     expect(data.goals[0]).toMatchObject({ canClaim: false, blockedReason: 'Нужен резерв', fundingSettlement: 5 });
     expect(data.canFundGoals).toBe(true);
   });
+  it('reads real counter availability without granting a purchase on stale or malformed stock', () => {
+    const servings = { available: 1, expires_at: 250, own: false };
+    const data = { ...kitchen(), servings, offer: { code: 'carrot', name: 'Морковь', unit_price: '8.0000', restore_hp: 15 } };
+    expect(parseKitchen(kitchen()).stock).toBeNull();
+    expect(parseKitchen(data).stock).toEqual({ available: 1, expiresAt: 250, own: false });
+    expect(parseKitchen({ ...data, servings: { ...servings, own: true } }).offer).toBeNull();
+    expect(parseKitchen({ ...data, servings: { ...servings, available: 0, expires_at: null } }).offer).toBeNull();
+    expect(() => parseKitchen({ ...data, servings: { ...servings, expires_at: null } })).toThrow();
+  });
   it('preserves the shared meal window, used flag and the next meal outside serving hours', () => {
     expect(parseKitchen(kitchen())).toMatchObject({ nodeId: 12, used: false, current: { code: 'breakfast', endsAt: 200 }, next: { code: 'lunch', startsAt: 300 } });
     expect(parseKitchen({ ...kitchen(), meal_used: true, meal: { ...kitchen().meal, current: null } })).toMatchObject({ used: true, current: null, next: { code: 'lunch' } });
@@ -192,5 +201,20 @@ describe('food and meal contracts', () => {
     expect(() => parseKitchen({ ...kitchen(), meal: { ...kitchen().meal, current: { ...breakfast, code: 'snack' } } })).toThrow();
     expect(() => parseKitchen({ ...kitchen(), meal: { ...kitchen().meal, current: { ...breakfast, ends_at: breakfast.starts_at } } })).toThrow();
     expect(() => parseKitchen({ ...kitchen(), health: { ...health(), foods: [{ ...health().foods[0], repeat_limit: 0 }] } })).toThrow();
+  });
+});
+
+describe('private pantry projection', () => {
+  const shelf = { count: 0, capacity: 36, space: 36, first: null, job: null, offer: null,
+    dry: { roots: 10, price: '50.0000', terms: 'a'.repeat(64) } };
+  it('preserves a legacy kitchen and accepts an exact paid basket', () => {
+    expect(parseKitchen(kitchen()).pantry).toBeUndefined();
+    expect(parseKitchen({ ...kitchen(), pantry: shelf }).pantry?.dry?.price).toBe('50.0000');
+  });
+  it('rejects incomplete amounts, simultaneous jobs or extra purchase rights', () => {
+    for (const invalid of [{ space: 37 }, { count: 1 }, { dry: { ...shelf.dry, roots: 9 } },
+      { dry: { ...shelf.dry, price: '0' } }, { job: { intent: 'dry' } }]) {
+      expect(() => parseKitchen({ ...kitchen(), pantry: { ...shelf, ...invalid } })).toThrow();
+    }
   });
 });

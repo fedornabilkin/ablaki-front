@@ -11,7 +11,7 @@ import { checkWorkReceipt } from './worldWorkReceipt';
 
 export interface SimpleNode { description?: string; id: number; parent_id: number | null; name: string; hierarchy_level: number; node_type: string; building_kind: string | null; owner_user_id: number | null; status: string; revision: number }
 export interface BuildResult { finished_at: number; participants: { user_id: number; name: string; owner: boolean; seconds: number; paid_cr: string }[]; labor_budget_cr: string; paid_cr: string; released_cr: string; object_price_cr: string; spent_cr: string; material_refund_percent: number }
-export interface Build { result?: BuildResult; id: number; node_id: number; owner_user_id: number; status: string; required_seconds: number; worked_seconds: number; labor_budget: string; parent_id?: number; can_reduce_budget?: boolean; minimum_labor_budget?: string; builder_limit?: number | null; job_kind?: string; initial_condition?: number; max_condition?: number; condition?: number; funding_node_id?: number; budget_available?: string; world_time_rate?: number; server_time?: number; live_work?: { accounted_at: number; last_seen_at: number }[] }
+export interface Build { staged?: boolean; stage_ready?: boolean; stage_end?: number; result?: BuildResult; id: number; node_id: number; owner_user_id: number; status: string; required_seconds: number; worked_seconds: number; labor_budget: string; parent_id?: number; can_reduce_budget?: boolean; minimum_labor_budget?: string; builder_limit?: number | null; job_kind?: string; initial_condition?: number; max_condition?: number; condition?: number; funding_node_id?: number; budget_available?: string; world_time_rate?: number; server_time?: number; live_work?: { accounted_at: number; last_seen_at: number }[] }
 export interface Template { map_kind?: string; id: number; name: string; description?: string; build_seconds: number; minimum_labor_budget?: string; material_summary: string; kind?: string; available?: boolean; compatible?: boolean; unavailable_reason?: string; builder_elixir_used?: boolean; world_build_seconds?: number; world_time_rate?: number; economy?: { profile_version: number; price_cr: string; terms_digest: string } }
 const number = (value: unknown): number => {
   const result = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
@@ -26,8 +26,10 @@ export function node(value: unknown): SimpleNode {
 }
 export function build(value: unknown): Build {
   const row = record(value);
+  if (row.staged !== undefined && typeof row.staged !== 'boolean') throw new Error('invalid-world-response');
   if (row.can_reduce_budget !== undefined && typeof row.can_reduce_budget !== 'boolean') throw new Error('invalid-world-response');
-  return { ...(row.parent_id == null ? {} : {parent_id: number(row.parent_id)}), ...(row.can_reduce_budget === undefined ? {} : {can_reduce_budget: row.can_reduce_budget}), id: number(row.id), node_id: number(row.node_id), owner_user_id: number(row.owner_user_id), status: text(row.status),
+  return { ...(row.staged ? { staged: true, stage_ready: row.stage_ready === true, stage_end: number(row.stage_end) } : {}),
+    ...(row.parent_id == null ? {} : {parent_id: number(row.parent_id)}), ...(row.can_reduce_budget === undefined ? {} : {can_reduce_budget: row.can_reduce_budget}), id: number(row.id), node_id: number(row.node_id), owner_user_id: number(row.owner_user_id), status: text(row.status),
     required_seconds: number(row.required_seconds), worked_seconds: number(row.worked_seconds), labor_budget: money(row.labor_budget),
     ...(row.minimum_labor_budget === undefined ? {} : { minimum_labor_budget: money(row.minimum_labor_budget), builder_limit: row.builder_limit === null ? null : number(row.builder_limit) }),
     ...(row.job_kind === undefined ? {} : { job_kind: text(row.job_kind), initial_condition: number(row.initial_condition) }),
@@ -64,6 +66,11 @@ export async function object(id: number) {
   const result = node((await readApi(url(`objects/${id}`))).data);
   if (result.id !== id) throw new Error('invalid-world-response');
   return result;
+}
+export async function estateBuild(nodeId: number, projectId: number) {
+  const item = build(record((await readApi(url('builds/' + number(projectId)))).data).build);
+  if (!item.staged || item.id !== projectId || item.node_id !== nodeId) throw new Error('invalid-world-response');
+  return { items: [item] };
 }
 export async function builds(params: Record<string, unknown>) {
   const result = page((await readApi(url('builds'), { params: { envelope: 1, ...params } })).data, build);
@@ -163,7 +170,7 @@ export async function command(path: string, body: Record<string, unknown>, key: 
   checkWorkCommand(path, body, result);
   checkDirectReceipt(path, body, result);
   confirmed(result);
-  if (path.startsWith('markets/') || path.includes('/ground-')) announceInventoryChange();
+  if (path.endsWith('/estate') || path.startsWith('markets/') || path.includes('/ground-') || (body.code === 'dry-carrot' && ((result.intent === 'dry' && result.quantity === 4) || ['deliver','carry','cancel','dry'].includes(String(result.pantry_action))))) announceInventoryChange();
   return result;
 }
 export async function startState() {

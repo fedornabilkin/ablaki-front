@@ -48,3 +48,13 @@ it('keeps collecting own supplies distinct from a purchase and a canteen receipt
   expect(phases.buy_meal).toContain('поел');
   expect(read('fetch_harvest', undefined, 'sow')?.hint).toBeUndefined();
 });
+
+it('shows a completed food haul with the quantity and the recorded wage only', () => {
+  const state = parseAutomation({ enabled: true, phase: 'deliver_crop', doses: 0, until_at: 0, server_time: 1702000100, diary: [
+    { kind: 'deliver_crop', created_at: 1702000100, node_id: 7, facts: { quantity: 2, earned_cr: '1.5000' } },
+    { kind: 'travel', created_at: 1702000000, node_id: 7 },
+  ] });
+  expect(phases.deliver_crop).toContain('на склад');
+  expect(state?.diary[0]).toMatchObject({ quantity: 2, earned: '1.5000' });
+  expect(state?.diary[1].earned).toBeNull();
+});
