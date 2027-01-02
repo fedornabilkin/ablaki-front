@@ -137,6 +137,8 @@ export function checkDirectReceipt(path: string, input: Fields, row: Fields) {
   const id = Number(target);
   if (resource === 'nodes' && action === 'estate') {
     requireChange(row.estate_action === input.action && !!row.operation_id && !!row.changed_node_ids);
+    if (input.action === 'improve') requireChange(row.choice === input.choice && positive(row.facility_id) &&
+      Array.isArray(row.changed_node_ids) && row.changed_node_ids.includes(row.facility_id) && creditAmount(row.price) === row.price);
     if (input.action === 'part') requireChange(positive(row.build_id) && positive(row.number) && row.number <= 6 && creditAmount(row.price) === row.price);
     checkWorkReceipt(row, id);
     return;

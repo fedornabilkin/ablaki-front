@@ -18,6 +18,18 @@ function cost(input: unknown) {
   return { fee: creditAmount(v.fee), goods };
 }
 
+function facility(value: unknown) {
+  const r = record(value), point = record(r.cell);
+  const code = r.code;
+  if (code !== 'water-source' && code !== 'workshop-building' && code !== 'warehouse') return invalid();
+  const price = cost(r), node = integer(r.node, 0, 2147483647), project = integer(r.project, 0, 2147483647);
+  const selected = flag(r.selected), usable = flag(r.usable);
+  if ((node && (creditUnits(price.fee) || Object.keys(price.goods).length)) ||
+    (!node && (selected || project || usable)) || (project && usable)) return invalid();
+  return { code, node, project, selected, usable, ...price, wear: integer(r.wear, 0, 10000),
+    x: integer(point.x, -1000000, 1000000), y: integer(point.y, -1000000, 1000000) };
+}
+
 export function parseEstate(input: unknown, site: number) {
   const r = record(input);
   if (id(r.site_id) !== site || (r.kind !== 'estate' && r.kind !== 'house')
@@ -42,7 +54,12 @@ export function parseEstate(input: unknown, site: number) {
   const done = flag(r.done), working = flag(r.working), paused = flag(r.paused);
   if (done && (r.kind !== 'estate' || count !== 6) || working && !count ||
     r.action !== null && r.action !== (paused ? 'resume' : working ? 'pause' : 'part')) invalid();
-  return { site, count, paid, credited, full, left, parts, homes, done, working, paused, cell,
+  const facilities = r.improvements === undefined ? [] : Array.isArray(r.improvements) && done ? r.improvements.map(facility) : invalid();
+  if (new Set(facilities.map(v => v.code)).size !== facilities.length ||
+    (facilities.some(v => v.selected) && facilities.length !== 1)) return invalid();
+  const stages = r.yard_schedule === true, wall = stages && flag(r.wall), yard = stages && flag(r.yard);
+  if (stages && (r.kind !== 'estate' || (wall && count < 1) || (yard && (!wall || count < 2)))) return invalid();
+  return { facilities, stages, wall, yard, site, count, paid, credited, full, left, parts, homes, done, working, paused, cell,
     at: flag(r.at_site), verified: flag(record(r.credited).verified), house: integer(r.house_id, 0, 2147483647),
     active: r.action != null, budget: creditAmount(r.budget), short: creditAmount(r.personal),
     token: r.token, estate: r.kind === 'estate', changed: flag(r.changed), pause: flag(r.may_pause),

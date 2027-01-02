@@ -40,3 +40,16 @@ describe('Estate statement', () => {
     expect(() => checkDirectReceipt(path, input, { ...row, changed_node_ids: [104] })).toThrow();
   });
 });
+
+it('rejects mismatched facilities and preserves old offers', () => {
+  const original = offer();
+  expect(parseEstate(original, 102).facilities).toEqual([]);
+  expect(() => parseEstate({ ...original, improvements: [{}] }, 102)).toThrow();
+  const input = { action: 'improve', choice: 'water-source' };
+  const row = { operation_id: 'a'.repeat(32), changed_node_ids: [102, 120], estate_action: 'improve', choice: input.choice,
+    facility_id: 120, price: '0.0000' };
+  checkDirectReceipt('nodes/102/estate', input, row);
+  for (const change of [{ choice: 'warehouse' }, { facility_id: 101 }, { changed_node_ids: [120] }]) {
+    expect(() => checkDirectReceipt('nodes/102/estate', input, { ...row, ...change })).toThrow();
+  }
+});
