@@ -249,12 +249,12 @@ def observe_morning(page, errors, signals):
             v.peak = Math.max(v.peak, current);
         }, 220);
     }""")
-    # Server clock from test_counts 164928873487. Stop at the first
-    # observed stride, or 105 seconds after night ends. No extra HTTP loop.
+    # Hourly job opening from test_counts 164932989030. Stop at the first
+    # observed stride, or 120 seconds after funding is due. No extra HTTP loop.
     from time import time
-    dawn = 1798869760 + 668
+    dawn = 1798870520 + 705
     assert dawn - 105 <= time() <= dawn + 60
-    while time() < dawn + 105:
+    while time() < dawn + 120:
         page.wait_for_timeout(5000)
         counts = page.evaluate("() => window.dawn")
         print("Guest UTC", strftime("%H:%M:%S", gmtime()), counts,
@@ -275,10 +275,10 @@ def morning():
         focus, camp = yard(http)
         options = read(http, '?id=' + str(camp))['items']
         focus = next((r['id'] for r in options if r['status']=='active'
-                      and 'ночлег' in r['label'].casefold()),focus)
+                      and 'огород' in r['label'].casefold()),focus)
         browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'))
         try:
-            run(browser, 1280, focus, camp, observe=True)
+            run(browser, 1680, focus, camp, observe=True)
         finally:
             browser.close()
         print('Passed guest observation without writes')
