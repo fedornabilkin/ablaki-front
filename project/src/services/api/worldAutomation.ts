@@ -17,15 +17,17 @@ export const phases: Record<string, string> = {
   supply_travel: 'Идёт за ежедневными ресурсами', gather: 'Собрал ежедневные ресурсы',
   food_travel: 'Идёт за продуктами или к месту работы с едой', dig: 'Вскопал грядку', sow: 'Посадил семена',
   water: 'Полил грядку', harvest: 'Собрал урожай', cancel: 'Убрал погибший урожай', cook: 'Приготовил еду',
-  buy_supplies: 'Купил продукты на складе', buy_meal: 'Купил порцию и поел в столовой', inn_stay: 'Оплатил место в общественном ночлеге',
+  buy_supplies: 'Купил припасы на складе', buy_meal: 'Купил порцию и поел в столовой', inn_stay: 'Оплатил место в общественном ночлеге',
   make_shovel: 'Изготовил огородную лопату',
-  make_seeds: 'Подготовил семена', fetch_harvest: 'Забрал продукты со склада', crop_growing: 'Ждёт созревания урожая',
+  make_seeds: 'Подготовил семена', fetch_harvest: 'Забрал свои припасы со склада', crop_growing: 'Ждёт созревания урожая',
   food_recovery: 'Ждёт следующего безопасного приёма пищи', needs_help: 'Нужна помощь игрока', resumed: 'Вернулся к самостоятельным действиям',
   build_paid: 'Оплата строительных работ', repair_paid: 'Оплата ремонта',
   released: 'Рабочее место освобождено', paused: 'Автоматизация приостановлена',
 };
 function diaryHint(kind: string, reason: unknown) {
   if (kind === 'needs_help' || kind === 'blocked') {
+    // A second blocked reason describes the failed return to lodging.
+    if (typeof reason === 'string' && reason.endsWith('+blocked')) reason = reason.slice(0, -8);
     if (reason === 'route_unavailable') return 'Нет прохода к рабочему месту. Проверьте вход и исследованные клетки.';
     if (reason === 'work_cooldown') return 'Источник восстанавливается. Персонаж проверит его позднее.';
     if (reason === 'work_limit') return 'Дневной лимит добычи исчерпан. Персонаж проверит работу в следующий игровой день.';

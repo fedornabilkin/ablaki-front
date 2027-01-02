@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseAutomation } from '@/services/api/worldAutomation';
+import { parseAutomation, phases } from '@/services/api/worldAutomation';
 
 function read(kind: string, reason?: string, phase = 'blocked') {
   const entry = { kind, created_at: 1702000000, node_id: 7, facts: reason ? { reason } : null };
@@ -35,4 +35,16 @@ it('explains a failed route even before a contract exists', () => {
     diary: [{ kind: 'blocked', node_id: 8, created_at: 1702000000, facts: { reason: 'route_unavailable' } }] };
   expect(parseAutomation(state)?.hint).toContain('прохода');
   expect(parseAutomation({ ...state, phase: 'source' })?.hint).toBeUndefined();
+});
+
+it('keeps a known work limit visible when the return home also failed', () => {
+  expect(read('needs_help', 'work_limit+blocked')?.hint).toContain('лимит');
+  expect(read('needs_help', 'unknown+blocked')?.hint).toBeUndefined();
+});
+
+it('keeps collecting own supplies distinct from a purchase and a canteen receipt', () => {
+  expect(phases.fetch_harvest).toContain('свои припасы');
+  expect(phases.buy_supplies).toContain('Купил');
+  expect(phases.buy_meal).toContain('поел');
+  expect(read('fetch_harvest', undefined, 'sow')?.hint).toBeUndefined();
 });
